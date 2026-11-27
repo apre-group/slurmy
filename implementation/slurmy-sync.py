@@ -180,7 +180,7 @@ def rsync_job(host: str, job_id: str, destination: Path, timeout: float, *, mirr
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=timeout + 120,
+            timeout=timeout + 600,
             check=False,
             text=True,
         )
