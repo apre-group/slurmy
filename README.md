@@ -454,3 +454,19 @@ receive a unique suffix; existing download folders are never reused. The stable
 internal job ID still selects the remote results. Explicit output paths retain
 the existing behavior; relative paths resolve from your current directory. Debug downloads require rsync,
 just like the debug button in the interface.
+
+
+### Running on This Computer
+
+Clear the SSH host field to select **(local backend)**. A blank host (or `--host local` in the download CLI) uses native local execution, without SSH or SLURM. Native local execution supports **Linux and macOS**. Install the project requirements (`python3 -m pip install -r requirements.txt`), which include `psutil` for macOS process accounting. Linux uses Bash, `taskset`, `setsid`, `timeout`, `tar`, `awk`, `tee`, and the included Linux runsolver. macOS uses the system Bash and Slurmy’s native Python supervisor; it does not require GNU coreutils or a newer Bash. Compiler/build-tool requirements depend on your chosen solvers.
+
+**Connection** configures the physical-core budget, memory budget, maximum concurrent batches, and local TPTP directory. That directory contains version folders such as `TPTP-v10.0.0`; ordinary local problem and axiom sources work too. Local workflows may leave axiom sources empty when their problems need no extra axioms.
+
+Prepare and dispatch builds configured resources locally, commits runtime/problem inputs to a separate job directory, and runs batches within the shared local budgets. Builds receive `MAKEFLAGS`, `CMAKE_BUILD_PARALLEL_LEVEL`, and `SLURM_CPUS_PER_TASK` as a compatibility variable; this does not invoke SLURM. Unchanged-source build reuse is supported. Batches run pairs sequentially; different batches can run in parallel. Other applications can still use the same hardware. Linux pins solver processes to allocated CPUs. macOS uses core slots for admission control and supplies solver parallelism variables; it cannot pin processes to specific CPUs, so a solver that ignores its thread settings can use additional cores. Neither backend claims OS-wide reservations.
+
+Local jobs use the same history, output inspection, postprocessing, batching inspection and download formats. Stop terminates active work and keeps finished results. Resume retries unfinished pairs from the job's committed inputs. Keep the computer awake; after a crash, an interrupted job is resumable. Local jobs and settings are stored under `web-app/.state/local-backend/`, separately from cluster jobs. Preparing again changes the next job, not jobs already dispatched. Switching back to a cluster requires preparing its submission again.
+
+
+On macOS, the bundled runsolver configuration is handled by a native compatibility supervisor rather than executing or compiling the Linux binary. It preserves separate raw stdout/stderr, timestamped combined output and EOF (when enabled), watcher/variable files, result statistics, computer information, and postprocessing. CPU and RSS memory limits are sampled across the process tree; wall limits use a monotonic clock. These are not Linux cgroup guarantees, and extremely short-lived child processes can fall between samples. Unsupported runsolver options cause a preparation error instead of being silently ignored. Custom native resource limiters remain usable.
+
+Solvers must be macOS executables (including Apple Silicon-compatible builds where applicable), scripts, or configured local source builds. Selecting an ELF/Linux solver produces an explicit error; exporting a workflow does not make a Linux executable portable to macOS. Local jobs prepared on one operating system must be prepared again on another. The `Local backends` GitHub Actions workflow runs native execution and supervisor tests on both Ubuntu and macOS.

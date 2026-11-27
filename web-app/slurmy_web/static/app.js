@@ -19,6 +19,8 @@ const outcomeColors={'not finished':'#87938f','theorem':'#278866','unsatisfiable
 const szsCatalog=Object.assign(Object.create(null),JSON.parse(document.querySelector('#szs-catalog')?.textContent||'{}'));
 for(const [alias,info] of Object.entries(szsCatalog))outcomeColors[alias.toLowerCase()]=outcomeColors[info.name.toLowerCase()]||({'solver-error':'#bb555b','time-limit':'#e7b251','memory-limit':'#bb684a','resource-limit':'#9f5241'}[info.category]||(info.ontology==='Success'?'#278866':'#b58d48'));
 function szsLabel(value){const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);const info=szsCatalog[parts?'Assumed':value];if(!info||(!parts&&info.name!==value))return value;const code=parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:info.code;return `${parts?value:info.name} (${code})`;}
+function szsCode(value){const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);return parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:(szsCatalog[value]?.code||value);}
+
 const otherOutcomeColors=['#6d70b7','#a66b8b','#628b51','#ac7650','#568d9c','#a5a047'];
 let selectedOutcomes=[];
 const outcomeSelected=item=>selectedOutcomes.some(selected=>selected.label===item.label&&selected.source===item.source);
@@ -31,6 +33,7 @@ function updateOutcomeFilter(){
 function chooseOutcome(item){
  selectedOutcomes=outcomeSelected(item)?selectedOutcomes.filter(selected=>selected.label!==item.label||selected.source!==item.source):[...selectedOutcomes,{label:item.label,source:item.source}];
  taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
+ if($('#remote-data'))$('#remote-data').open=true;
  $('#remote-data')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 $('#clear-outcome-filter')?.addEventListener('click',()=>{selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();});
@@ -137,7 +140,8 @@ function initCollapsibles(){
 window.initCollapsibles=initCollapsibles;
 initTableSorting();
 initCollapsibles();
-$('#host-form')?.addEventListener('submit',event=>{event.preventDefault();const url=new URL(location.href);url.searchParams.set('host',$('#host').value);location.href=url;});
+$('#host')?.addEventListener('change',()=>{if(!$('#host').value.trim())$('#host-form').requestSubmit();});
+$('#host-form')?.addEventListener('submit',event=>{event.preventDefault();const url=new URL(location.href);url.searchParams.set('host',$('#host').value.trim());location.href=url;});
 
 let operationTimer, currentOperationId=null, operationHidden=false, jobAction=null;
 function jobActionControls(){
@@ -255,7 +259,7 @@ function scheduleStaleWarning(){
 }
 let jobStatusTooltip = null;
 function taskStatus(task){
- const status=badge(task.state||'Unknown');status.classList.add('task-status');status.tabIndex=0;
+ const status=badge(task.state||'Unknown');status.textContent=szsCode(task.state||'Unknown');status.classList.add('task-status');status.tabIndex=0;
  const lines=[`Status: ${task.state||'Unknown'}`];
  if(task.szs_code)lines.push(`SZS: ${task.szs_code} · ${task.szs_ontology}`);
  if(task.finished!==undefined)lines.push(task.finished?'Finished solver-problem pair.':'Not finished.');
@@ -616,14 +620,14 @@ $('#workflow-file-replacement')?.addEventListener('change',async event=>{
 const connectionPanel=$('#connection-settings');
 connectionPanel?.addEventListener('toggle',async event=>{
  if(event.newState!=='open')return;
- text('#connection-host',$('#host').value);text('#connection-status','Loading settings…');
- try{const value=await api('/api/connection?'+params({host:$('#host').value}));$('#connection-mode').value=value.mode;$('#connection-url').value=value.url;$('#connection-version').value=value.version;connectionFields();text('#connection-status','');}catch(error){text('#connection-status',error.message);}
+ text('#connection-host',$('#host').value||'this computer');text('#connection-status','Loading settings…');
+ try{const value=await api('/api/connection?'+params({host:$('#host').value}));if(value.mode==='local'){for(const [id,key] of [['local-max-cores','max_cores'],['local-max-batches','max_parallel_batches'],['local-memory','memory_mib'],['local-tptp-root','tptp_root']])$('#'+id).value=value[key];text('#connection-status','');return;}$('#connection-mode').value=value.mode;$('#connection-url').value=value.url;$('#connection-version').value=value.version;connectionFields();text('#connection-status','');}catch(error){text('#connection-status',error.message);}
 });
 function connectionFields(){$('#connection-api-fields').hidden=$('#connection-mode').value!=='rest';}
 $('#connection-mode')?.addEventListener('change',connectionFields);
 $('#connection-save')?.addEventListener('click',async()=>{
  const button=$('#connection-save');button.disabled=true;
- try{await api('/api/connection?'+params({host:$('#host').value}),{mode:$('#connection-mode').value,url:$('#connection-url').value,version:$('#connection-version').value});text('#connection-status','Saved. New requests use this connection.');}
+ try{await api('/api/connection?'+params({host:$('#host').value}),(host==='local'?{max_cores:$('#local-max-cores').value,max_parallel_batches:$('#local-max-batches').value,memory_mib:$('#local-memory').value,tptp_root:$('#local-tptp-root').value}:{mode:$('#connection-mode').value,url:$('#connection-url').value,version:$('#connection-version').value}));text('#connection-status','Saved. New requests use this connection.');}
  catch(error){text('#connection-status',error.message);}finally{button.disabled=false;}
 });
 $('#connection-test')?.addEventListener('click',async()=>{
