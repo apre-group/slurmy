@@ -42,10 +42,16 @@ const countSort = {key: 'solver', direction: 'asc'};
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
 function labelFor(item) { return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(item.label):item.label)) + (item.source ? ` (${item.source})` : ''); }
+function tableLabel(item) {
+  const code = item.source === 'resource limiter' && ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]);
+  const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
+  const source = item.source === 'resource limiter' ? 'limiter' : item.source;
+  return name + (source ? ` (${source})` : '');
+}
 function renderTable() {
   table.replaceChildren(); legend.replaceChildren();
   const head = make('thead'), header = make('tr');
-  for (const [index, title] of ['Solver', ...statuses.map(item => (window.szsCode?window.szsCode(item.label):item.label) + (item.source?` (${item.source})`:'')), 'Total'].entries()) {
+  for (const [index, title] of ['Solver', ...statuses.map(tableLabel), 'Total'].entries()) {
     const key = index === 0 ? 'solver' : index === statuses.length + 1 ? 'total' : `status-${index - 1}`;
     const cell = make('th'), control = make('button', `${title} ${countSort.key === key ? countSort.direction === 'asc' ? '↑' : '↓' : '↕'}`);
     cell.scope = 'col';
