@@ -111,6 +111,10 @@ PY
         bash ./prepare_axioms.sh
     fi
 fi
+if [[ -f ./problem_axioms.py ]]; then
+    SUBMISSION_PHASE='preparing adjacent problem axioms'
+    python3 ./problem_axioms.py "$JOB_DIR"
+fi
 SUBMISSION_PHASE='reading solver-problem pair metadata'
 source ./csv.sh
 TOTAL_CALLS=$(sed -n 's/.*"task_count": *\([0-9][0-9]*\).*/\1/p' metadata.json | head -n 1)

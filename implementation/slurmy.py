@@ -452,6 +452,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                     "batch_policy": "one solver-problem pair at a time per batch; all orderings group by matching core, socket, thread and sharing requests; batches may mix solver configurations",
                     "get_computer_info": get_computer_info,
                     "shared_axiom_root": shared_axioms,
+                    "default_axiom_root": shared_axioms or os.environ.get("SLURMY_TPTP_ROOT") or TPTP_DEFAULT_ROOT,
                     "buffers": {"per_call_seconds": 80 if get_computer_info else 30, "per_call_memory_mib": 128, "batch_seconds": 60}}
         (assets / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
         (assets / "manifest.jsonl").write_text("".join(json.dumps(t) + "\n" for t in tasks))
@@ -558,6 +559,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         (assets / "submission_settings.sh").write_text(f'MAX_OUTSTANDING_DEFAULT={max_outstanding}\nBUILD_COUNT_DEFAULT={sum(build.recipe is not None for build in builds)}\nLOCAL_PROBLEM_FILES_DEFAULT={len(problems)}\nCLUSTER_PROBLEM_FILES_DEFAULT={len({task["problem"] for task in tasks if task["remote_problem"]})}\n', encoding='utf-8')
         shutil.copyfile(REPO / "implementation/job_names.py", assets / "job_names.py")
         shutil.copyfile(REPO / "implementation/tools/GetComputerInfo", assets / "GetComputerInfo")
+        shutil.copyfile(REPO / "implementation/problem_axioms.py", assets / "problem_axioms.py")
         (assets / "szs.sh").write_text(szs.shell_library())
         shutil.copyfile(REPO/'implementation/szs.py',assets/'szs.py')
         shutil.copyfile(REPO/'implementation/postprocessing.py',assets/'postprocessing.py')

@@ -220,3 +220,24 @@ class LocalBackendTests(unittest.TestCase):
         from check_threads import check_requested
         self.assertGreaterEqual(check_requested('local','unused',1),1)
         with self.assertRaises(ValueError):check_requested('local','unused',10000)
+
+    def test_starexec_wrapper_works_unchanged_with_adjacent_shared_or_custom_axioms(self):
+        from slurmy_archives import TPTP_DEFAULT_VERSION
+        self.solver.write_text('#!/bin/bash\nset -e\nexport TPTP=$(dirname "$1")\ncat "$TPTP/Axioms/SET001-0.ax"\n')
+        original=self.solver.read_bytes()
+        for source in ('shared','custom'):
+            with self.subTest(source=source):
+                root=self.directory/('TPTP' if source=='shared' else 'custom')
+                axioms=root/TPTP_DEFAULT_VERSION/'Axioms';axioms.mkdir(parents=True)
+                (axioms/'SET001-0.ax').write_text('% SZS status Theorem\n')
+                if source=='shared':local.save_settings(dict(max_cores=1,max_parallel_batches=1,memory_mib=128,tptp_root=str(root)))
+                else:(self.workflow/'axiom-globs.txt').write_text(str(axioms/'*.ax')+'\n')
+                identifier=self.run_job();self.wait_state(identifier,{'done','incomplete'})
+                job=collect(identifier).find_job(identifier)
+                self.assertEqual(job.state,'DONE');self.assertEqual(job.completed,3)
+                self.assertEqual({result.szs_status for result in job.results.values()},{'Theorem'})
+                staged=local.job_path(identifier)/'rootfs'/str(self.problem.parent).lstrip('/')
+                self.assertTrue((staged/'Axioms').is_symlink())
+                self.assertEqual((staged/'Axioms/SET001-0.ax').read_text(),'% SZS status Theorem\n')
+                self.assertEqual(self.solver.read_bytes(),original)
+                self.assertFalse((self.problem.parent/'Axioms').exists())

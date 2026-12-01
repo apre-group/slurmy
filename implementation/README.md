@@ -323,11 +323,13 @@ Keep runtime dependencies within declared resource roots. For TPTP
 `include('Axioms/NAME.ax')`, `--axioms-file` packages custom axioms and points
 `TPTP` at their parent. Otherwise Slurmy uses the cluster's shared TPTP root
 when available; `SLURMY_TPTP_ROOT` can override the implicit default.
-Solver wrapper scripts should preserve that environment variable. In particular,
-a StarExec wrapper containing `export TPTP=$(dirname "$1")` overrides Slurmy's
-axiom selection and can make E look for `Axioms/` beside the problem file.
-Use `export TPTP="${TPTP:-$(dirname "$1")}"` to retain Slurmy's selected root
-while keeping the wrapper's fallback outside Slurmy. An explicitly
+Slurmy also places an `Axioms` link beside staged problem files, pointing to
+these selected axioms. StarExec wrappers such as `run_E` that set
+`TPTP=$(dirname "$1")` therefore work without modification. Links are prepared
+once per staged directory before execution, and are reused on resume. Existing
+neighboring files/directories and original source inputs are left intact;
+cluster-local problem directories are never modified. The command still receives
+the original staged problem path and filename. An explicitly
 selected full-collection axiom glob takes precedence over that environment setting.
 
 </blockquote>

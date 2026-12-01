@@ -289,6 +289,9 @@ def commit_inputs(job):
         else:shutil.copy2(path,target)
     if (job/'prepare_axioms.py').exists():
         subprocess.run([sys.executable,str(job/'prepare_axioms.py')],env={**os.environ,'JOB_DIR':str(job)},check=True)
+    from problem_axioms import prepare as prepare_problem_axioms
+    from slurmy_archives import TPTP_DEFAULT_VERSION
+    prepare_problem_axioms(job,Path(settings()['tptp_root'])/TPTP_DEFAULT_VERSION)
 
 
 def dispatch(workflow,name=None):
