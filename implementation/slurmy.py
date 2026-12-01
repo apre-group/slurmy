@@ -123,8 +123,8 @@ def read_pairs(filename: Path, host=None, partition=None) -> list[dict]:
                 problem=path_at(row["problem"],filename.parent)
                 if not problem.is_file():raise SlurmyError(f"{label}: problem does not exist: {problem}")
                 local_problems[row["problem"]]=problem
-            if cluster_problem and not tptp_collection_root(str(problem)):
-                raise SlurmyError(f"{label}: invalid cluster TPTP problem: {problem}")
+            if cluster_problem and (not problem.is_absolute() or '..' in problem.parts or any(ord(c)<32 for c in str(problem))):
+                raise SlurmyError(f"{label}: invalid cluster problem: {problem}")
             if not row["problem"]:
                 raise SlurmyError(f"{label}: problem does not exist: {problem}")
             solver_root=solver_directories.get(row["solver_directory"])
@@ -256,6 +256,8 @@ def shared_axiom_root(filename: Path | None) -> str | None:
     patterns = [line.strip() for line in filename.read_text(encoding='utf-8').splitlines() if line.strip()]
     if len(patterns) != 1:
         return None
+    if patterns[0].startswith('cluster:/') and patterns[0].endswith('/Axioms/**/*.ax'):
+        return patterns[0][len('cluster:'):-len('/Axioms/**/*.ax')]
     match = re.fullmatch(r'tptp://(TPTP-[A-Za-z0-9_.-]+)/Axioms/\*\*/\*\.ax', patterns[0])
     return f'{TPTP_ROOT}/{match[1]}' if match else None
 
@@ -270,7 +272,7 @@ def read_axioms(filename: Path | None, progress=None, host=None) -> tuple[list[P
     for line in filename.read_text(encoding='utf-8').splitlines():
         if not line.strip():
             continue
-        pattern = line.strip() if line.strip().startswith('tptp://') else str(path_at(line.strip(), filename.parent))
+        pattern = line.strip() if line.strip().startswith(('tptp://','cluster:')) else str(path_at(line.strip(), filename.parent))
         for source, relative in expand_axiom_source(pattern, host or os.environ.get('SLURMY_HOST','datalab'), progress=progress):
             if relative in destinations.values() and destinations.get(source) != relative:
                 raise SlurmyError(f'custom axioms would overwrite the same Axioms/{relative}; choose one source')

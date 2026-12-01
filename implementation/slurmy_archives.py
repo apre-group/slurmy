@@ -1,4 +1,4 @@
-"""Expand problem paths and archives into safe, packageable local files."""
+"""Expand local archives and cluster file sources into workflow inputs."""
 from __future__ import annotations
 from ssh_transport import connection_options
 
@@ -147,6 +147,16 @@ def expand_cluster_tptp_many(patterns: list[str], host: str) -> dict[str, list[s
 
 
 def expand_axiom_source(pattern: str, host: str = 'datalab', materialize=True, progress=None):
+    if pattern.startswith('cluster:'):
+        absolute=cluster_path(pattern)
+        paths=remote_paths(host,absolute,axioms=True).get(absolute,[])
+        if not paths:raise ValueError('No cluster axioms matched '+absolute)
+        output=[]
+        for value in paths:
+            path=Path(value);parts=path.parts
+            relative=Path(*parts[parts.index('Axioms')+1:]) if 'Axioms' in parts else Path(path.name)
+            output.append((path if host=='local' else Path('tptp:'+value),relative))
+        return output
     if not pattern.startswith('tptp://'):
         return expand_axiom_pattern(pattern, materialize=materialize, progress=progress)
     relative = tptp_relative(pattern)
@@ -302,3 +312,68 @@ def expand_problem_pattern(pattern: str, materialize: bool = True, progress=None
     for path in files:
         problems.extend(archive_problems(path, materialize, progress) if is_archive(path) else [path])
     return sorted(set(problems))
+
+
+def cluster_path(value):
+    """Absolute remote path; cluster: is a storage tag, not part of the filename."""
+    if not isinstance(value,str):raise ValueError('Enter an absolute cluster path.')
+    value = value.removeprefix('cluster:')
+    if not value.startswith('/') or any(ord(c)<32 or ord(c)==127 for c in value):
+        raise ValueError('Enter an absolute cluster path without control characters.')
+    return value
+
+
+def remote_paths(host, value, browse=False, axioms=False):
+    script = r'''import base64,glob,json,os,sys
+value=json.loads(base64.b64decode(sys.argv[1]));browse=value['browse'];paths=value['paths']
+if browse:
+ path=os.path.normpath(paths[0])
+ if not os.path.isdir(path):raise SystemExit('Cluster directory does not exist: '+path)
+ items=[]
+ try:
+  for entry in os.scandir(path):
+   try:
+    directory=entry.is_dir()
+    if directory or (entry.is_file() and entry.name.endswith(('.p','.tptp','.ax'))):
+     items.append(dict(name=entry.name,path=entry.path,directory=directory))
+   except OSError:continue
+ except OSError as error:raise SystemExit(str(error))
+ items.sort(key=lambda item:(not item['directory'],item['name'].casefold()))
+ print(json.dumps(dict(directory=path,parent=os.path.dirname(path),items=items[:1000],truncated=len(items)>1000)))
+else:
+ result={}
+ for pattern in paths:
+  result[pattern]=sorted(set(path for path in glob.iglob(pattern,recursive=True) if os.path.isfile(path) and os.access(path,os.R_OK) and path.endswith(tuple(value['suffixes']))))
+ print(json.dumps(result))
+'''
+    paths=[cluster_path(path) for path in (value if isinstance(value,list) else [value])]
+    payload=base64.b64encode(json.dumps(dict(paths=paths,browse=browse,suffixes=AXIOM_SUFFIXES if axioms else PROBLEM_SUFFIXES)).encode()).decode()
+    command=['python3','-',payload]
+    if host!='local':command=['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,*command]
+    try:result=subprocess.run(command,input=script.encode(),capture_output=True,timeout=120,check=False)
+    except (OSError,subprocess.TimeoutExpired) as error:raise ValueError(f'Could not access cluster paths: {error}') from error
+    if result.returncode:raise ValueError(result.stderr.decode(errors='replace').strip() or 'Could not access cluster paths.')
+    return json.loads(result.stdout)
+
+
+def browse_cluster_paths(directory,host):
+    if not directory:
+        if host=='local':
+            from local_backend import settings
+            directory=str(Path(settings()['tptp_root'])/TPTP_DEFAULT_VERSION)
+        else:directory=TPTP_DEFAULT_ROOT
+    directory=cluster_path(directory)
+    if any(c in directory for c in '*?['):raise ValueError('Browse a directory; add a glob after selecting it.')
+    return remote_paths(host,directory,browse=True)
+
+
+def expand_cluster_paths_many(patterns,host):
+    unique=list(dict.fromkeys(patterns))
+    if not unique:return {}
+    result=remote_paths(host,unique)
+    output={}
+    for pattern in unique:
+        paths=result.get(cluster_path(pattern),[])
+        if not paths:raise ValueError('No cluster problems matched '+cluster_path(pattern))
+        output[pattern]=[('' if host=='local' else 'tptp:')+path for path in paths]
+    return output

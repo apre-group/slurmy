@@ -88,7 +88,7 @@ def replace(directory, name, content, progress=None):
             data.update(mode='interactive', configurations=workflows.imported_rows(temporary, True), configurations_file='')
         elif name in {'problem-globs.txt', 'axiom-globs.txt'}:
             patterns = [line.strip() for line in content.splitlines() if line.strip()]
-            patterns = [value if value.startswith('tptp://') else str(workflows.path_at(value, directory)) for value in patterns]
+            patterns = [value if value.startswith(('tptp://','cluster:')) else str(workflows.path_at(value, directory)) for value in patterns]
             if name == 'problem-globs.txt':
                 if patterns!=data.get('globs'):data['problem_selections']=[]
                 data['globs'] = patterns

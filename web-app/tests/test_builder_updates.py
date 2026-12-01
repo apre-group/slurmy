@@ -38,7 +38,7 @@ class BuilderUpdateTests(unittest.TestCase):
         self.assertNotIn(b'name="postprocessor_override"',response.data)
         self.assertIn(b'value="workflow">From workflow (Built-in SZS Parser)',response.data)
         self.assertIn(b'placeholder="From workflow (30 seconds)"',response.data)
-        self.assertIn(b'tptp://TPTP-v10.0.0/Axioms/**/*.ax',response.data)
+        self.assertIn(b'/share/datasets/TPTP/TPTP-v10.0.0/Axioms/**/*.ax',response.data)
         self.assertIn(b'Add another axiom source',response.data)
 
     def test_copy_problem_sources_preserves_uri_and_deduplicates(self):

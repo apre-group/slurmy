@@ -1,7 +1,7 @@
 """Validate browser input and write the same portable specifications as the CLI."""
 from __future__ import annotations
 
-from slurmy_archives import expand_cluster_tptp_many
+from slurmy_archives import expand_cluster_tptp_many, expand_cluster_paths_many
 import problem_selection
 from .workflow_paths import ALIASES, workflow_file
 
@@ -55,6 +55,8 @@ def expand_repo_root(value):
 def problem_glob(value, materialize=True, progress=None, host='datalab'):
     if not isinstance(value, str) or not value.strip():
         raise ValueError('Enter a problem path or glob.')
+    if value.startswith('cluster:'):
+        return value, expand_cluster_paths_many([value],host)[value]
     if value.startswith('tptp://'):
         return value, expand_cluster_tptp(value, host)
     pattern = str(expand_repo_root(value.strip()) or path_at(value.strip(), BASE))
@@ -297,6 +299,7 @@ def specification(data, destination_override=None, progress=None):
             progress('phase', 'Finding selected problems and inspecting archives', 0, 0)
         selected_globs=data.get('globs', [])
         cluster_matches=expand_cluster_tptp_many([value for value in selected_globs if isinstance(value,str) and value.startswith('tptp://')],host) if sum(isinstance(value,str) and value.startswith('tptp://') for value in selected_globs)>1 else {}
+        cluster_matches.update(expand_cluster_paths_many([value for value in selected_globs if isinstance(value,str) and value.startswith('cluster:')],host))
         for value in selected_globs:
             pattern, matches = ((value,cluster_matches[value]) if isinstance(value,str) and value in cluster_matches else problem_glob(value, progress=progress, host=host))
             patterns.append(pattern)
@@ -322,7 +325,7 @@ def specification(data, destination_override=None, progress=None):
     for value in data.get('axiom_globs', []):
         if not isinstance(value, str) or not value.strip():
             raise ValueError('Enter an axiom path or glob.')
-        pattern = value.strip() if value.strip().startswith('tptp://') else str(expand_repo_root(value.strip()) or path_at(value.strip(), BASE))
+        pattern = value.strip() if value.strip().startswith(('tptp://','cluster:')) else str(expand_repo_root(value.strip()) or path_at(value.strip(), BASE))
         expand_axiom_source(pattern, host, materialize=False)
         axiom_patterns.append(pattern)
     recipes = {}
@@ -682,9 +685,9 @@ def migrate_user_runs():
             if resource.get('script'):
                 recipe, arguments = build_script(resource['script'], old_base)
                 resource['script'] = shlex.join([str(recipe), *arguments])
-        data['globs'] = [value if value.startswith('tptp://') else str(expand_repo_root(value) or path_at(value, old_base))
+        data['globs'] = [value if value.startswith(('tptp://','cluster:')) else str(expand_repo_root(value) or path_at(value, old_base))
                          for value in data.get('globs', [])]
-        data['axiom_globs'] = [value if value.startswith('tptp://') else str(expand_repo_root(value) or path_at(value, old_base))
+        data['axiom_globs'] = [value if value.startswith(('tptp://','cluster:')) else str(expand_repo_root(value) or path_at(value, old_base))
                                 for value in data.get('axiom_globs', [])]
         if data.get('limiter_mode') == 'inline':
             invocation = data.get('limiter', '')
@@ -831,7 +834,7 @@ def decisions(directory, check_paths=True):
         return match.group(1) if match else default
     config_file, globs_file = workflow_file(directory, 'solvers.csv'), directory / 'problem-globs.txt'
     axiom_file = directory / 'axiom-globs.txt'
-    axiom_globs = [line if line.startswith('tptp://') else str(expand_repo_root(line) or path_at(line, directory))
+    axiom_globs = [line if line.startswith(('tptp://','cluster:')) else str(expand_repo_root(line) or path_at(line, directory))
                    for line in axiom_file.read_text().splitlines() if line.strip()] if axiom_file.is_file() else []
     glob_values = [line.strip() for line in globs_file.read_text().splitlines() if line.strip()] if globs_file.is_file() else []
     if not glob_values:
@@ -841,7 +844,7 @@ def decisions(directory, check_paths=True):
     if config_file.is_file() and glob_values:
         configs = imported_rows(config_file, True, check_paths)
         mode = 'interactive'
-        globs = [value if value.startswith('tptp://') else str(expand_repo_root(value) or path_at(value, directory))
+        globs = [value if value.startswith(('tptp://','cluster:')) else str(expand_repo_root(value) or path_at(value, directory))
                  for value in glob_values]
         jobpairs = ''
     else:

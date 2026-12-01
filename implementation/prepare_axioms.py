@@ -22,12 +22,6 @@ def prepare(job: Path):
             raise ValueError('Invalid packaged axiom path.')
         if remote:
             source = Path(source_path)
-            parts = source_path.parts
-            if len(parts)<7 or parts[:4] != ('/','share','datasets','TPTP') or not parts[4].startswith('TPTP-') or parts[5] != 'Axioms':
-                raise ValueError('Invalid shared axiom path.')
-            collection = Path(*parts[:5]).resolve()
-            if not source.resolve().is_relative_to(collection):
-                raise ValueError('Shared axiom escapes its TPTP collection.')
         else:
             source = root / str(source_path).lstrip('/')
         target = target_root / relative_path

@@ -384,4 +384,21 @@ class PortableWorkflowTests(unittest.TestCase):
         self.assertEqual(actual,"'/new location/bin/solver' --input '/new location/problem.p'")
 
 
+    def test_arbitrary_cluster_problem_exports_and_imports_as_local_input(self):
+        import sys
+        with (self.workflow/'solver-problem-pairs.csv').open() as stream:rows=list(csv.DictReader(stream))
+        rows[0]['problem']='tptp:'+str(self.problem)
+        (self.workflow/'solver-problem-pairs.csv').write_text(workflows.csv_text(rows))
+        actual=subprocess.run
+        def fetch(command,**kwargs):
+            return actual([sys.executable,'-',command[-1]],**kwargs)
+        with patch.object(portable.subprocess,'run',side_effect=fetch):
+            bundle=portable.export_bundle(self.workflow,'test-host')
+        self.addCleanup(bundle.close)
+        imported,count=portable.import_bundle(bundle,'cluster-path-import')
+        self.assertEqual(count,1)
+        pair=read_pairs(imported/'solver-problem-pairs.csv')[0]
+        self.assertFalse(pair['remote_problem'])
+        self.assertEqual(Path(pair['problem']).read_text(),'cnf(a,axiom,p).')
+
 if __name__=='__main__':unittest.main()

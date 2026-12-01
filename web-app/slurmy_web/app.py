@@ -597,6 +597,7 @@ def create_app():
         session.setdefault('csrf', secrets.token_hex(32))
         return render_template(template, host=host(), csrf=session['csrf'], local_platform=__import__('platform').system(),
                                tptp_version=TPTP_DEFAULT_VERSION, tptp_default_root=TPTP_DEFAULT_ROOT,
+                               tptp_base_root=__import__('local_backend').settings()['tptp_root'] if host()=='local' else '/share/datasets/TPTP',
                                szs_catalog={alias: dict(name=name, code=code, ontology=szs.ontology(name), category=szs.execution_status(name))
                                             for name,code in szs.STATUSES.items() for alias in (name,code)}, **kwargs)
 
@@ -764,6 +765,7 @@ def create_app():
                     if collection:
                         version = Path(collection).name if Path(collection).name.startswith('TPTP-') else 'TPTP-v9.2.1'
                         value = 'tptp://' + version + '/' + str(Path(value[5:]).relative_to(collection))
+                    else:value = 'cluster:'+value[5:]
                 globs.append(value)
         from problem_selection import names
         selections = data.get('problem_selections') or []
@@ -1083,7 +1085,7 @@ def create_app():
         if data.get('kind') == 'glob':
             if data.get('role') == 'axiom':
                 value = data.get('value', '')
-                pattern = value if value.startswith('tptp://') else str(workflows.path_at(value, workflows.BASE))
+                pattern = value if value.startswith(('tptp://','cluster:')) else str(workflows.path_at(value, workflows.BASE))
                 from slurmy_archives import expand_axiom_source
                 matches = [str(path) for path, _ in expand_axiom_source(pattern, host(), materialize=False)]
             else:
@@ -1160,6 +1162,12 @@ def create_app():
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError(f'Cannot inspect compute-node topology: {exc}') from exc
         return jsonify(sockets=sockets, cores_per_socket=per_socket)
+
+    @app.post('/api/browse-cluster')
+    def browse_cluster():
+        from slurmy_archives import browse_cluster_paths
+        data=request.get_json() or {}
+        return jsonify(browse_cluster_paths(data.get('directory') or '', workflows.alias(data.get('host') or host())))
 
     @app.post('/api/browse-tptp')
     def browse_tptp():

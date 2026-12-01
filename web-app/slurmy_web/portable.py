@@ -144,9 +144,7 @@ def export_bundle(directory, host):
         root = tptp_collection_root(problem)
         if not root and '/Axioms/' in problem:
             root = tptp_collection_root(problem.replace('/Axioms/', '/Problems/', 1))
-        if not root:
-            raise ValueError('Unsupported shared problem path.')
-        remote_roots.add(root)
+        if root:remote_roots.add(root)
     shared_roots = remote_roots if not axioms else set()
     payload = dict(postprocessor=global_post,command_assets=sorted(command_assets),problem_order=data.get('_problem_order',[]),format=FORMAT, name=directory.name, rows=rows, editor_mode=data['mode'], pair_order=data.get('pair_order') or 'solver-major',
                    builds=[{k: str(v) if isinstance(v, Path) else v for k, v in asdict(build).items()} for build in builds],
@@ -160,7 +158,7 @@ def export_bundle(directory, host):
             remote_archive = Path(tmp) / 'shared.tar'
             # Only selected problems and their version's axiom library are read remotely.
             request = base64.b64encode(json.dumps(dict(problems=sorted(remote), roots=sorted(remote_roots),
-                                                       local_includes=local_includes, include_shared=not bool(axioms),
+                                                       local_includes=local_includes, file_roots={path:str(Path(path).parent) for path in remote}, include_shared=not bool(axioms),
                                                        default_root=TPTP_DEFAULT_ROOT)).encode()).decode()
             script = r'''import base64,json,os,re,sys,tarfile
 spec=json.loads(base64.b64decode(sys.argv[1]))
@@ -168,7 +166,7 @@ roots=spec['roots']
 def root_for(path):
  for root in roots:
   if path.startswith(root+'/'): return root
- raise SystemExit('Invalid shared problem path')
+ return spec.get('file_roots',{}).get(path) or sys.exit('Invalid cluster problem path')
 queue=[(path,root_for(path)) for path in spec['problems']]
 default=spec['default_root']
 for include in spec['local_includes']:
@@ -192,7 +190,9 @@ with tarfile.open(fileobj=sys.stdout.buffer,mode='w|',dereference=True) as archi
   with open(path,encoding='utf-8',errors='replace') as source: text=source.read()
   text=re.sub(r'/\*.*?\*/|%[^\n]*','',text,flags=re.S)
   for include in re.findall(r"\binclude\s*\(\s*['\"]([^'\"]+)['\"]",text):
-   if spec['include_shared']:queue.append((os.path.join(root,include),root))
+   if spec['include_shared']:
+    include_root=default if include.startswith('Axioms/') and not os.path.isfile(os.path.join(root,include)) else root
+    queue.append((os.path.join(include_root,include),include_root))
 '''
             if remote or local_includes:
                 with remote_archive.open('wb') as target:

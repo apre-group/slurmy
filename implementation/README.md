@@ -501,7 +501,8 @@ problem sources. CSV replacement remains available through generated workflow
 files; older explicit-pair definitions keep their saved semantics when edited.
 Problem sources can be copied from another workflow, with duplicate globs omitted.
 The axiom editor uses the same source rows and local/cluster browsing as problems,
-prefilled with `tptp://TPTP-v10.0.0/Axioms/**/*.ax`. Existing custom sources are
+prefilled with `/share/datasets/TPTP/TPTP-v10.0.0/Axioms/**/*.ax` and the
+Cluster location selected. Existing custom sources are
 retained when editing; workflows with implicit shared axioms show the default glob.
 A single full-collection glob uses the selected shared collection directly, even
 when problems come from another version, avoiding copies of the whole axiom set.
@@ -509,7 +510,7 @@ Replace the row for a different collection or subset, or add rows to combine sou
 Both problem and axiom sources can be copied from existing workflows; the picker
 previews their globs, keeps current rows, and skips duplicates already selected.
 Local and cluster TPTP browsing are supported for both problems and custom axioms.
-Custom shared axioms use `tptp://VERSION/Axioms/...`, are copied on the cluster
+Custom shared axioms use an absolute cluster path and are copied on the cluster
 into the job-local axiom tree, and are included as real files in portable exports.
 Picker addresses navigate on Enter or blur.
 
@@ -793,3 +794,19 @@ finished solver result and original logs, while exposing its exit code and
 error separately. Disabling postprocessing adds no processing allowance.
 Workflow definitions, generated CSVs, duplication and portable export/import
 retain the effective processor and any solver overrides.
+
+
+Cluster Problem and Axiom Paths
+------------------------------
+
+Each source in the workflow editor has a Local/Cluster choice. Cluster sources
+use ordinary absolute paths, including globs, and the browser can navigate any
+directory your SSH account can access. The default collection is
+`/share/datasets/TPTP/TPTP-v10.0.0`. Local browsing still uses your own computer.
+
+The saved text files tag cluster globs as `cluster:/absolute/path` to distinguish
+them from local paths. The editor adds/removes that tag automatically; do not
+type it in the path field. Existing `tptp://` workflows remain supported and
+appear as absolute paths when opened in the editor. Remote problems are used in
+place, while selected custom axioms are assembled on the cluster. Portable
+workflow downloads include selected remote files so imports can use local copies.
