@@ -41,3 +41,28 @@ assert.equal(szsCode('myCustomStatus'),'myCustomStatus');
 assert.equal(szsLabel('myCustomStatus'),'myCustomStatus');
 '''
         subprocess.run(['node','-e',script],check=True,capture_output=True,text=True)
+
+    def test_exact_counts_table_is_outside_3d_panel_and_button_is_first(self):
+        with patch.object(web.workflows,'migrate_user_runs'):
+            app=web.create_app()
+        html=app.test_client().get('/jobs/example?host=local').text
+        self.assertLess(html.index('id="toggle-outcome-table"'),html.index('id="toggle-outcome-cube"'))
+        table_panel=html.index('<div id="outcome-table-panel"')
+        cube_end=html.index('</div>\n<div id="outcome-table-panel"')
+        self.assertGreater(table_panel,cube_end)
+        self.assertIn('id="outcome-cube-table"',html[table_panel:])
+
+    def test_updated_templates_reload_in_the_same_server(self):
+        import os,tempfile
+        from jinja2 import FileSystemLoader
+        from flask import render_template
+        with patch.object(web.workflows,'migrate_user_runs'):
+            app=web.create_app()
+        with tempfile.TemporaryDirectory() as folder:
+            template=Path(folder)/'reload.html';template.write_text('old layout')
+            app.jinja_env.loader=FileSystemLoader(folder)
+            with app.app_context():
+                self.assertEqual(render_template('reload.html'),'old layout')
+                stamp=template.stat().st_mtime
+                template.write_text('new layout');os.utime(template,(stamp+2,stamp+2))
+                self.assertEqual(render_template('reload.html'),'new layout')

@@ -15,7 +15,7 @@ const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
 let renderer;
 try { renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true}); }
 catch (error) {
-  viewport.insertAdjacentText('beforeend', '3D graphics are unavailable in this browser. The exact counts remain available below.');
+  viewport.insertAdjacentText('beforeend', '3D graphics are unavailable in this browser. Use the table button to view exact counts.');
   canvas.hidden = true;
 }
 const controls = renderer && new OrbitControls(camera, canvas);
@@ -293,6 +293,13 @@ function update(items, resetView = true) {
 }
 window.renderOutcomeCube = update;
 update(window.outcomeCubeData || []);
+const tableToggle = document.querySelector('#toggle-outcome-table');
+const tablePanel = document.querySelector('#outcome-table-panel');
+tableToggle.addEventListener('click', () => {
+  tablePanel.hidden = !tablePanel.hidden;
+  tableToggle.setAttribute('aria-expanded', String(!tablePanel.hidden));
+  tableToggle.textContent = tablePanel.hidden ? 'View exact counts as a table' : 'Hide exact counts table';
+});
 toggle.addEventListener('click', () => {
   panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', String(!panel.hidden));
   toggle.textContent = panel.hidden ? 'Explore all statuses in 3D' : 'Hide 3D comparison';

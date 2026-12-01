@@ -435,7 +435,7 @@ def create_app():
     app = Flask(__name__)
     app.request_class = SlurmyRequest
     startup_web_version = web_version()
-    app.config.update(SECRET_KEY=secrets.token_hex(32), MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+    app.config.update(TEMPLATES_AUTO_RELOAD=True, SECRET_KEY=secrets.token_hex(32), MAX_CONTENT_LENGTH=2 * 1024 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                       TRUSTED_HOSTS=['127.0.0.1', 'localhost'])
     cache = SnapshotCache()

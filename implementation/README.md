@@ -322,7 +322,12 @@ for listed problems and packaged resources are translated into the cluster's
 Keep runtime dependencies within declared resource roots. For TPTP
 `include('Axioms/NAME.ax')`, `--axioms-file` packages custom axioms and points
 `TPTP` at their parent. Otherwise Slurmy uses the cluster's shared TPTP root
-when available; `SLURMY_TPTP_ROOT` can override the implicit default. An explicitly
+when available; `SLURMY_TPTP_ROOT` can override the implicit default.
+Solver wrapper scripts should preserve that environment variable. In particular,
+a StarExec wrapper containing `export TPTP=$(dirname "$1")` overrides Slurmy's
+axiom selection and can make E look for `Axioms/` beside the problem file.
+Use `export TPTP="${TPTP:-$(dirname "$1")}"` to retain Slurmy's selected root
+while keeping the wrapper's fallback outside Slurmy. An explicitly
 selected full-collection axiom glob takes precedence over that environment setting.
 
 </blockquote>
@@ -737,13 +742,18 @@ small scheduler helper scripts for older jobs and preserves completed results.
 ## Postprocessing Solver Output
 
 In **Solvers → Workflow Postprocessing**, select the bundled SZS parser, a custom
-postprocessor, or **None**. Solvers inherit this workflow setting unless you check
-**Override workflow postprocessing for this solver**. Custom software is specified
+postprocessor, or **None**. Solvers use **From workflow** by default; choosing
+another mode overrides it for that solver. Custom software is specified
 by its local folder and entrypoint command, for example `python3 parse.py`,
 `bash parse.sh`, or `./parser`. The folder is uploaded with the workflow's other
 resources. Commands run from that folder on the compute node after the prover
 finishes. Slurmy appends two quoted filename arguments: raw prover stdout first,
 then raw prover stderr. The files exist even when a stream is empty.
+Alternatively, place `{{stdout}}` and `{{stderr}}` in the command's arguments;
+using either disables automatic filename arguments. `{{solver}}` is the solver
+configuration name. Solver limit placeholders and `{{problem}}` are also
+available. Leave placeholders unquoted: Slurmy inserts shell-safe values.
+For example: `python3 parse.py --solver {{solver}} --out {{stdout}} --err {{stderr}}`.
 
 Postprocessor stdout may contain any report text. Lines of this form also define
 result fields; whitespace around `=` is optional:

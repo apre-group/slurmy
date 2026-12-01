@@ -191,6 +191,8 @@ def effective_postprocessor(row, data, base=None, check_paths=False):
 
 def validate_postprocessor_command(command, directory, allowed_roots=(), allow_external=False):
     """Inspect executable and interpreter script paths without running them."""
+    from slurmy import render
+    render(command or '', {key:'value' for key in ('stdout','stderr','solver','problem','cpu_limit','wc_limit','cores','cpus','mem_limit','mem_limit_mib')})
     result = validate_solver_command(command, directory)
     root = Path(directory).resolve()
     if not isinstance(allowed_roots, (list, tuple)):

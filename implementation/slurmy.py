@@ -410,7 +410,9 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         if task['postprocessor_mode']=='custom':
             post_words=shlex.split(task['postprocessor_command'])
             post_paths=[Path(word) for word in post_words if word.startswith('/') and any(Path(word).is_relative_to(root) for root in packaged_roots)]
-            task['remote_postprocessor_command']=render(relocate(task['postprocessor_command'],post_paths),values)
+            post_values={**values, 'stdout':'"$1"', 'stderr':'"$2"', 'solver':shlex.quote(task['solver'])}
+            task['remote_postprocessor_command']=render(relocate(task['postprocessor_command'],post_paths),post_values)
+            task['postprocessor_explicit_streams']=bool({'stdout','stderr'} & set(PLACEHOLDER.findall(task['postprocessor_command'])))
         task["remote_command"] = solver_environment.exports(task["environment"], values) + render(relocate(omit_unlimited_arguments(task["command"], task), command_paths), values)
         values["solver_command"] = '/bin/bash "$CALL_DIR/solver.sh"'
         for name in ("watcher_log", "var_file", "solver_log"):
@@ -488,7 +490,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                     if task['postprocessor_mode']=='default':
                         post_script='#!/usr/bin/env bash\nexec python3 "$JOB_DIR/default_postprocessor.py" "$1" "$2"\n'
                     elif task['postprocessor_mode']=='custom':
-                        post_script=('#!/usr/bin/env bash\nset -e\ncd -- '+remote_path(Path(task['postprocessor_directory']))+'\n'+task['remote_postprocessor_command']+' "$1" "$2"\n')
+                        post_script=('#!/usr/bin/env bash\nset -e\ncd -- '+remote_path(Path(task['postprocessor_directory']))+'\n'+task['remote_postprocessor_command']+('' if task['postprocessor_explicit_streams'] else ' "$1" "$2"')+'\n')
                     else:post_script='#!/usr/bin/env bash\nexit 0\n'
                     emit('postprocess.sh',post_script)
 

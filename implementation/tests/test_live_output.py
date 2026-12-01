@@ -177,5 +177,33 @@ print('postprocessor diagnostic',file=sys.stderr)
         self.assertIn(b'diagnostic',logs['solver-combined'])
         self.assertTrue(logs['solver-combined'].endswith(b'EOF\n'))
 
+    def test_postprocessor_named_stream_placeholders_do_not_append_duplicate_inputs(self):
+        script="""import argparse,pathlib
+p=argparse.ArgumentParser()
+p.add_argument('--solver');p.add_argument('--out');p.add_argument('--err');p.add_argument('--cpu')
+a=p.parse_args()
+assert a.solver=='test' and a.cpu=='0'
+assert pathlib.Path(a.out).read_text()=='hello\\n'
+assert pathlib.Path(a.err).read_text()=='diagnostic'
+print('SZS data status=Theorem')
+"""
+        _,row,_=self.run_capture("/bin/bash -c 'printf \"hello\\n\"; printf diagnostic >&2'",
+            postprocessor_code=script,
+            postprocessor_command='/usr/bin/python3 ./post.py --solver {{solver}} --out {{stdout}} --err {{stderr}} --cpu {{cpu_limit}}')
+        self.assertEqual(row['postprocess_status'],'Theorem')
+        self.assertEqual(row['postprocess_return_code'],'0')
+
+    def test_solver_placeholder_keeps_legacy_automatic_stream_arguments(self):
+        script="""import pathlib,sys
+assert len(sys.argv)==4 and sys.argv[1]=='test'
+assert pathlib.Path(sys.argv[2]).read_text()=='hello'
+assert pathlib.Path(sys.argv[3]).read_text()=='diagnostic'
+print('SZS data status=Theorem')
+"""
+        _,row,_=self.run_capture("/bin/bash -c 'printf hello; printf diagnostic >&2'",
+            postprocessor_code=script,postprocessor_command='/usr/bin/python3 ./post.py {{solver}}')
+        self.assertEqual(row['postprocess_status'],'Theorem')
+        self.assertEqual(row['postprocess_return_code'],'0')
+
 
 if __name__ == '__main__': unittest.main()
