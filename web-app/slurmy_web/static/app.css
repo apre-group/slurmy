@@ -17,3 +17,7 @@
 
 /* Preserve canonical SZS spelling and custom status names in the counts table. */
 #outcome-cube-table th, #outcome-cube-table .sort-button { text-transform: none; }
+/* Job page: action buttons first, refresh status on its own line below; labels never wrap inside a button. */
+.heading.job-heading{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10px}
+.job-heading .tools{margin:0;align-self:stretch;justify-content:flex-end}
+.job-heading .tools button{white-space:nowrap}
