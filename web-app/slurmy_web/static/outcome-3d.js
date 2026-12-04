@@ -43,43 +43,76 @@ const countSort = {key: 'solver', direction: 'asc'};
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
 function labelFor(item) { return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(item.label):item.label)) + (item.source ? ` (${item.source})` : ''); }
 function tableLabel(item) {
-  const code = item.source === 'resource limiter' && ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]);
+  const code = item.source === 'resource limiter' ? ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]) : item.source === 'execution' ? ({'Solver error':'ERR'}[item.label]) : undefined;
   const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
   const source = item.source === 'resource limiter' ? 'limiter' : item.source;
   return name + (source ? ` (${source})` : '');
 }
-function renderTable() {
-  table.replaceChildren(); legend.replaceChildren();
+let restTable = null;
+// Success statuses come from the solver (not the limiter) and sit under Success in the SZS ontology.
+function isSuccess(item) {
+  if (item.source && item.source !== 'solver') return false;
+  const catalog = typeof szsCatalog !== 'undefined' ? szsCatalog : {};
+  return catalog[item.label]?.ontology === 'Success';
+}
+function sumOf(x, indexes) { return indexes.reduce((sum, z) => sum + counts[x][z], 0); }
+function fillCountTable(target, columns, rows, caption) {
+  target.replaceChildren();
+  if (caption) target.append(make('caption', caption));
   const head = make('thead'), header = make('tr');
-  for (const [index, title] of ['Solver', ...statuses.map(tableLabel), 'Total'].entries()) {
-    const key = index === 0 ? 'solver' : index === statuses.length + 1 ? 'total' : `status-${index - 1}`;
-    const cell = make('th'), control = make('button', `${title} ${countSort.key === key ? countSort.direction === 'asc' ? '↑' : '↓' : '↕'}`);
+  for (const column of [{key: 'solver', title: 'Solver', sortTitle: 'Solver'}, ...columns]) {
+    const cell = make('th'), control = make('button', `${column.title} ${countSort.key === column.key ? countSort.direction === 'asc' ? '↑' : '↓' : '↕'}`);
     cell.scope = 'col';
-    if (countSort.key === key) cell.setAttribute('aria-sort', countSort.direction === 'asc' ? 'ascending' : 'descending');
+    if (countSort.key === column.key) cell.setAttribute('aria-sort', countSort.direction === 'asc' ? 'ascending' : 'descending');
     control.type = 'button'; control.className = 'sort-button secondary';
-    control.title = `Sort by ${index>0&&index<=statuses.length?labelFor(statuses[index-1]):title}`; control.setAttribute('aria-label', `Sort by ${title}`);
+    control.title = `Sort by ${column.sortTitle}`; control.setAttribute('aria-label', `Sort by ${column.title}`);
     control.addEventListener('click', () => {
-      countSort.direction = countSort.key === key && countSort.direction === 'asc' ? 'desc' : 'asc';
-      countSort.key = key; renderTable();
+      countSort.direction = countSort.key === column.key && countSort.direction === 'asc' ? 'desc' : 'asc';
+      countSort.key = column.key; renderTable();
     });
     cell.append(control); header.append(cell);
   }
-  head.append(header); table.append(head);
+  head.append(header); target.append(head);
   const body = make('tbody');
+  rows.forEach(x => {
+    const row = make('tr'), name = make('th', solvers[x]); name.scope = 'row'; row.append(name);
+    for (const column of columns) {
+      const cell = make('td', column.value(x).toLocaleString());
+      if (column.summary) cell.className = 'outcome-count-summary';
+      row.append(cell);
+    }
+    body.append(row);
+  });
+  target.append(body);
+}
+function renderTable() {
+  legend.replaceChildren();
+  if (!restTable) {
+    const wrap = make('div'); wrap.className = 'table-scroll';
+    restTable = make('table'); restTable.id = 'outcome-cube-table-rest'; restTable.className = 'outcome-count-table';
+    wrap.append(restTable); table.closest('.table-scroll').after(wrap);
+  }
+  table.classList.add('outcome-count-table');
+  const all = statuses.map((_, z) => z);
+  const successes = all.filter(z => isSuccess(statuses[z]));
+  const lastSuccess = successes.length ? successes[successes.length - 1] : -1;
+  const statusColumn = z => ({key: `status-${z}`, title: tableLabel(statuses[z]), sortTitle: labelFor(statuses[z]), value: x => counts[x][z]});
+  const total = {key: 'total', title: 'Total', sortTitle: 'Total of all statuses', value: x => sumOf(x, all), summary: true};
+  const successTotal = {key: 'success', title: 'Success', sortTitle: `Total of Success statuses (${successes.map(z => tableLabel(statuses[z])).join(', ')})`, value: x => sumOf(x, successes), summary: true};
+  // Split after the last Success column: the Success table ends with the Success total and the overall total; the rest follow.
+  const first = lastSuccess < 0 ? [...all.map(statusColumn), total] : [...all.slice(0, lastSuccess + 1).map(statusColumn), successTotal, total];
+  const rest = all.slice(lastSuccess + 1);
+  const second = lastSuccess < 0 || !rest.length ? null : rest.map(statusColumn);
+  const sortColumn = [...first, ...(second || [])].find(column => column.key === countSort.key);
+  if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
   const rows = solvers.map((_, x) => x);
   rows.sort((a, b) => {
     if (countSort.key === 'solver') return (countSort.direction === 'asc' ? 1 : -1) * solvers[a].localeCompare(solvers[b]);
-    const value = x => countSort.key === 'total' ? counts[x].reduce((sum, count) => sum + count, 0) : counts[x][Number(countSort.key.slice(7))];
-    return (countSort.direction === 'asc' ? 1 : -1) * (value(a) - value(b)) || solvers[a].localeCompare(solvers[b]);
+    return (countSort.direction === 'asc' ? 1 : -1) * (sortColumn.value(a) - sortColumn.value(b)) || solvers[a].localeCompare(solvers[b]);
   });
-  rows.forEach(x => {
-    const solver = solvers[x];
-    const row = make('tr'), name = make('th', solver); name.scope = 'row'; row.append(name);
-    counts[x].forEach(count => row.append(make('td', count.toLocaleString())));
-    row.append(make('td', counts[x].reduce((sum, count) => sum + count, 0).toLocaleString()));
-    body.append(row);
-  });
-  table.append(body);
+  fillCountTable(table, first, rows, second ? 'Success statuses' : null);
+  restTable.closest('.table-scroll').hidden = !second;
+  if (second) fillCountTable(restTable, second, rows, 'Other statuses');
   statuses.forEach((status, z) => {
     const item = make('span'), swatch = make('i'), grip = make('span', '⠿');
     swatch.style.background = status.color;
@@ -173,6 +206,7 @@ function moveLegendStatus(key, to) {
   preferredStatusOrder = [...keys, ...preferredStatusOrder.filter(saved => !keys.includes(saved))];
   try { localStorage.setItem('slurmy-cube-status-order', JSON.stringify(preferredStatusOrder)); } catch {}
   update(latestItems, false);
+  window.refreshOutcomeList?.();
   [...legend.children].find(item => item.dataset.statusKey === key)?.focus();
   const message = document.querySelector('#outcome-cube-reorder-status');
   if (message) message.textContent = `${labelFor(statuses[to])} moved to position ${to + 1}.`;

@@ -384,6 +384,10 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 .outcome-row-button { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--ink); text-align: left; font-weight: inherit; cursor: pointer; }
 .outcome-row-button:hover, .outcome-row-button:focus-visible { background: color-mix(in srgb, var(--green) 10%, var(--white)); filter: none; }
 .outcome-row-button.selected { background: color-mix(in srgb, var(--green) 18%, var(--white)); box-shadow: inset 3px 0 var(--green); }
+.outcome-group-heading { padding: 14px 10px 6px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.outcome-group-heading:first-child { padding-top: 2px; }
+.outcome-summary-row { font-weight: 650; }
+.outcome-summary-row .outcome-name { padding-left: 22px; }
 .outcome-filter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; color: var(--green); font-size: 13px; font-weight: 650; }
 .outcome-filter button { padding: 6px 10px; font-size: 12px; }
 .outcome-cube-action { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
@@ -408,6 +412,13 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 #outcome-cube-table { margin-top: 10px; }
 #outcome-cube-table th, #outcome-cube-table td { text-align: right; white-space: nowrap; }
 #outcome-cube-table th:first-child, #outcome-cube-table td:first-child { text-align: left; }
+/* Exact counts: compact columns, Success table then the other statuses. */
+.outcome-count-table { width: auto; margin-top: 10px; }
+.outcome-count-table caption { caption-side: top; text-align: left; font-size: 12px; font-weight: 650; color: var(--muted); padding: 4px 0 6px; }
+.outcome-count-table th, .outcome-count-table td { padding: 6px 8px; text-align: right; white-space: nowrap; }
+.outcome-count-table th:first-child, .outcome-count-table td:first-child { text-align: left; }
+.outcome-count-table .sort-button { padding: 2px 3px; white-space: nowrap; text-transform: none; }
+.outcome-count-table td.outcome-count-summary { font-weight: 650; }
 .outcome-name { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; min-width: 0; overflow-wrap: anywhere; }
 .outcome-source { color: var(--muted); font-size: 12px; }
 .outcome-swatch { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 3px; }

@@ -37,15 +37,36 @@ function chooseOutcome(item){
  $('#remote-data')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 $('#clear-outcome-filter')?.addEventListener('click',()=>{selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();});
+function successOutcome(item){return (!item.source||item.source==='solver')&&szsCatalog[item.label]?.ontology==='Success';}
+// Mirrors orderCubeStatuses in outcome-3d.js, which keeps the order in the same localStorage key.
+function orderOutcomeStatuses(items){
+ let preferred=[];try{const saved=JSON.parse(localStorage.getItem('slurmy-cube-status-order')||'[]');if(Array.isArray(saved))preferred=saved.filter(key=>typeof key==='string');}catch{}
+ const ordered=[...items];
+ ordered.sort((a,b)=>{if(!preferred.length)return Number(b.label==='Not finished')-Number(a.label==='Not finished');const rank=item=>{const index=preferred.indexOf(JSON.stringify([item.label,item.source||'']));return index<0?preferred.length:index;};return rank(a)-rank(b);});
+ return ordered;
+}
+window.refreshOutcomeList=()=>renderOutcomes(jobData?.outcomes);
 function renderOutcomes(outcomes){
  const chart=$('#outcome-chart'),breakdown=$('#outcome-breakdown');if(!chart||!breakdown)return;
- const items=(outcomes||[]).filter(item=>Number.isFinite(item.count)&&item.count>0);
+ const counted=(outcomes||[]).filter(item=>Number.isFinite(item.count)&&item.count>0);
+ // Same order and split as the exact-counts tables: Success statuses first, then the saved status order
+ // (dragged in the 3D view), split after the last Success status.
+ const ordered=orderOutcomeStatuses([...counted.filter(successOutcome),...counted.filter(item=>!successOutcome(item))]);
+ const lastSuccess=ordered.reduce((found,item,index)=>successOutcome(item)?index:found,-1);
+ const items=ordered,successful=ordered.slice(0,lastSuccess+1);
  const total=items.reduce((sum,item)=>sum+item.count,0);
  window.SlurmyPie.setSegments(chart,[]);
  chart.replaceChildren();breakdown.replaceChildren();chart.classList.toggle('is-empty',total===0);
  if(!total){chart.style.background='';chart.setAttribute('aria-label','No solver-problem pair outcomes yet');breakdown.append(el('p','No solver-problem pair outcomes yet.','muted'));window.outcomeCubeData=[];window.renderOutcomeCube?.([]);return;}
  let start=0,other=0;const segments=[];const labels=[];
- for(const item of items){
+ const successCount=ordered.filter(successOutcome).reduce((sum,item)=>sum+item.count,0);
+ const groupHeading=title=>breakdown.append(el('div',title,'outcome-group-heading'));
+ // Summary lines mirror the last two columns of the Success exact-counts table.
+ const summaryRow=(title,count)=>{const row=el('div',undefined,'outcome-row outcome-summary-row');row.append(el('span',title,'outcome-name'),el('span',count.toLocaleString(),'outcome-count'),el('strong',`${(count/total*100).toFixed(1)}%`,'outcome-percent'));breakdown.append(row);};
+ const summaries=()=>{summaryRow('Success',successCount);summaryRow('Total',total);};
+ for(const [index,item] of items.entries()){
+  if(successful.length&&index===0)groupHeading('Success statuses');
+  if(successful.length&&index===successful.length){summaries();groupHeading('Other statuses');}
   const color=outcomeColors[item.label.toLowerCase()]||outcomeColors[item.label.split('(')[0].toLowerCase()]||otherOutcomeColors[other++%otherOutcomeColors.length];
   item.color=color;
   const end=start+item.count/total*100;segments.push(`${color} ${start}% ${end}%`);start=end;
@@ -54,6 +75,7 @@ function renderOutcomes(outcomes){
   row.append(name,el('span',item.count.toLocaleString(),'outcome-count'),el('strong',`${percent.toFixed(1)}%`,'outcome-percent'));breakdown.append(row);
   labels.push(`${szsLabel(item.label)}${item.source?` (${item.source})`:''}: ${item.count} (${percent.toFixed(1)}%)`);
  }
+ if(successful.length&&successful.length===items.length)summaries();
  chart.style.background=`conic-gradient(${segments.join(',')})`;
  chart.setAttribute('aria-label',`Solver-problem pair outcomes for ${total} solver-problem pairs. ${labels.join('; ')}`);
  window.SlurmyPie.setSegments(chart,items.map((item,index)=>({fraction:item.count/total,label:labels[index]})));
