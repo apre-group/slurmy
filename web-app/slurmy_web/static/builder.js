@@ -42,6 +42,8 @@ if(document.body.dataset.page==='new'){
   updateLimiterStatus();
  }return node;}
  $('#add-solver-resource').addEventListener('click',()=>{addResource('solver',{mode:'script',artifact:''});visibility();});
+ function setCardCollapsed(card,collapsed){card.classList.toggle('collapsed',collapsed);const toggle=card.querySelector(':scope > .collapse-header .collapse-toggle');if(toggle){toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=`${collapsed?'Expand':'Collapse'} section`;}if(card.matches('.configuration'))configurationTitle(card);}
+ function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);}
  function configurationTitle(card){const name=card.querySelector('[name="solver_name"]').value.trim(),caption=$('h3',card);const toggle=$('.collapse-toggle',caption);caption.textContent=name?`${name} Configuration`:'Solver Configuration';if(toggle){toggle.setAttribute('aria-label',`${card.classList.contains('collapsed')?'Expand':'Collapse'} ${caption.textContent}`);caption.prepend(toggle);}}
  function nameFileContents(files){return files.map(file=>file.content).join('\n');}
  function renderNameFiles(row){
@@ -159,7 +161,7 @@ if(document.body.dataset.page==='new'){
  function setSourceValue(input,value){
   const remote=/^(tptp:\/\/|cluster:)/.test(value);
   if(input._sourceSelect)input._sourceSelect.value=remote?'cluster':'local';
-  input.value=remote?clusterDisplay(value):value;
+  input.value=remote?clusterDisplay(value):value.startsWith('local:')?value.slice(6):value;
  }
  function sourceValue(input){return input._sourceSelect?.value==='cluster'?'cluster:'+input.value.trim():input.value;}
  function fill(node,values){for(const [name,value] of Object.entries(values||{})){const field=node.querySelector(`[name="${name}"]`);if(field){if(field.type==='checkbox')field.checked=value===true;else if(['glob','axiom_glob'].includes(name))setSourceValue(field,value??'');else if(name==='cores')setCoreRequest(field,value??'1');else field.value=name==='problem_selection'&&Array.isArray(value)?value.join('\n'):name.startsWith('omit_')?String(value||false).toLowerCase():(value??'');field.refreshShell?.();}}if(node.matches('.glob-row'))initializeProblemNames(node,values);if(node.matches('.configuration')){initializePostprocessor(node,values);configurationTitle(node);updateSolverStatus(node);queueMicrotask(()=>validateSolverCommand(node));queueMicrotask(()=>validatePostprocessor(node));queueMicrotask(()=>validateEnvironment(node));queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}}
@@ -190,7 +192,7 @@ if(document.body.dataset.page==='new'){
 
  $('[name="limiter_mode"]').value='inline';$('[name="limiter_file"]').value='';
  if(!editing&&!initial.limiter){$('[name="limiter_mode"]').value='inline';$('[name="limiter"]').value=`${repoRoot}/implementation/build/runsolver/runsolver --cpu-limit {{cpu_limit}} --wall-clock-limit {{wc_limit}} --rss-swap-limit {{mem_limit_mib}} --timestamp --add-eof --watcher-data {{watcher_log}} --var {{var_file}} --solver-data {{solver_log}} {{solver_command}}`;}
- for(const values of initial.configurations||[]){const card=add('configuration-template','configurations');fill(card,{...values,solver_name:values.solver_name||values.command?.trim().split(/\s+/)[0]?.split('/').pop()||''});const resource=(initial.resources||[]).find(item=>item.role==='solver'&&item.root===values.solver_directory);if(resource)fill(card,{build_mode:resource.mode,build_source:resource.source,build_script:resource.script,build_policy:resource.build_policy||'always'});}
+ for(const values of initial.configurations||[]){const card=add('configuration-template','configurations');fill(card,{...values,solver_name:values.solver_name||values.command?.trim().split(/\s+/)[0]?.split('/').pop()||''});const resource=(initial.resources||[]).find(item=>item.role==='solver'&&item.root===values.solver_directory);if(resource)fill(card,{build_mode:resource.mode,build_source:resource.source,build_script:resource.script,build_policy:resource.build_policy||'always'});setCardCollapsed(card,true);}
  const globs=initial.globs?.length?initial.globs:[];for(const [index,value] of globs.entries())fill(add('glob-template','globs'),value===null?null:{glob:value,problem_selection:initial.problem_selections?.[index]||'',problem_selection_mode:initial.problem_selection_modes?.[index],problem_selection_files:initial.problem_selection_files?.[index]});
  for(const value of initial.axiom_globs?.length?initial.axiom_globs:document.body.dataset.host==='local'?[]:[`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/Axioms/**/*.ax`])fill(add('axiom-glob-template','axiom-globs'),{axiom_glob:value});
  let limiterLoaded=false;
@@ -290,9 +292,8 @@ if(document.body.dataset.page==='new'){
    const row=el('div',undefined,'path-input-row');input.replaceWith(row);
    if(['glob','axiom_glob'].includes(input.name))input.setAttribute('aria-label',input.name==='glob'?'Problem path or glob':'Axiom path or glob');
    if(['glob','axiom_glob'].includes(input.name)&&rootValue('host')!=='local'){
-    const source=el('select');source.setAttribute('aria-label',input.name==='glob'?'Problem location':'Axiom location');
-    source.add(new Option('Local','local'));source.add(new Option('Cluster','cluster'));input._sourceSelect=source;
-    source.addEventListener('change',()=>{delete input.dataset.validated;validatePath(input);});row.append(source);
+    // Location is decided by which browser picked the path (or a typed cluster:/local: prefix), not by a separate control.
+    let location='local';input._sourceSelect={get value(){return location;},set value(next){location=next==='cluster'?'cluster':'local';}};
    }
    row.append(input,choose);
    if(['glob','axiom_glob'].includes(input.name))row.append(button(rootValue('host')==='local'?'Browse local TPTP…':'Browse cluster…',()=>{
@@ -589,9 +590,9 @@ if(document.body.dataset.page==='new'){
   const status=$('.validation',input.closest('label'));if(!input.value.trim()){if(status)status.textContent='';const card=input.closest('.configuration');if(card)updateSolverStatus(card);return false;}
   const selection=()=>input.name==='glob'?input.closest('.glob-row').querySelector('[name="problem_selection"]')?.value||'':'';
   const originalSelection=selection();
-  if(/^(tptp:\/\/|cluster:)/.test(input.value))setSourceValue(input,input.value);const original=input.value,originalSource=sourceValue(input);if(status){status.className='validation';status.textContent='Checking…';}
+  if(/^(tptp:\/\/|cluster:|local:)/.test(input.value))setSourceValue(input,input.value);const original=input.value,originalSource=sourceValue(input);if(status){status.className='validation';status.textContent='Checking…';}
   const finish=beginWork(input.name==='glob'?'Checking problem path or archive…':input.name==='axiom_glob'?'Checking axiom path or archive…':'Checking local path…');
-  try{const result=await api('/api/validate-path?'+params({host:rootValue('host')}),{kind:input.dataset.path,role:input.name==='axiom_glob'?'axiom':'problem',value:originalSource,selection:originalSelection});if(input.value!==original||sourceValue(input)!==originalSource||selection()!==originalSelection)return false;if(status){status.className='validation valid';status.textContent=result.count?`${result.count} files matched · ${clusterDisplay(result.path)}`:`Found · ${clusterDisplay(result.path)}`;}input.dataset.validated=original;const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return true;}
+  try{const result=await api('/api/validate-path?'+params({host:rootValue('host')}),{kind:input.dataset.path,role:input.name==='axiom_glob'?'axiom':'problem',value:originalSource,selection:originalSelection});if(input.value!==original||sourceValue(input)!==originalSource||selection()!==originalSelection)return false;if(status){status.className='validation valid';const where=input._sourceSelect?(input._sourceSelect.value==='cluster'?'on cluster · ':'local · '):'';status.textContent=result.count?`${result.count} files matched · ${where}${clusterDisplay(result.path)}`:`Found · ${where}${clusterDisplay(result.path)}`;}input.dataset.validated=original;const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return true;}
   catch(error){if(input.value===original&&sourceValue(input)===originalSource&&selection()===originalSelection&&status){status.className='validation invalid';status.textContent=error.message;}delete input.dataset.validated;const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return false;}
   finally{finish();}
  }
@@ -779,15 +780,15 @@ if(document.body.dataset.page==='new'){
   if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration'))await validateEnvironment(card);
   if(step===1&&rootValue('mode')==='interactive'&&!await validatePostprocessor($('#workflow-postprocessing'))){$('#workflow-postprocessing').open=true;throw new Error('Correct the workflow postprocessor folder and command.');}
   const inputs=[...sections[step].querySelectorAll('input,textarea,select')].filter(n=>n.type!=='hidden'&&!n.closest('[hidden]'));
-  for(const input of inputs){if(!input.value.trim()&&!input.dataset.optional){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');if(details)details.open=true;input.focus();throw new Error('Fill in each visible setting before continuing.');}if(!input.checkValidity()){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');if(details)details.open=true;input.reportValidity();throw new Error('Please correct the highlighted field.');}}
-  for(const input of inputs.filter(n=>n.dataset.path&&n.value.trim())){if(input.dataset.validated!==input.value&&!await validatePath(input)){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');if(details)details.open=true;throw new Error('Correct the path highlighted above.');}}
+  for(const input of inputs){if(!input.value.trim()&&!input.dataset.optional){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.focus();throw new Error('Fill in each visible setting before continuing.');}if(!input.checkValidity()){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.reportValidity();throw new Error('Please correct the highlighted field.');}}
+  for(const input of inputs.filter(n=>n.dataset.path&&n.value.trim())){if(input.dataset.validated!==input.value&&!await validatePath(input)){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;throw new Error('Correct the path highlighted above.');}}
   if(step===1&&rootValue('mode')==='interactive'){syncGlobalPostprocessor();if($('#workflow-postprocessing').dataset.state!=='valid'){$('#workflow-postprocessing').open=true;throw new Error('Complete workflow postprocessing before continuing.');}}
   if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration')){
-   if(!await validatePostprocessor(card)){const section=card.querySelector('[data-solver-section="postprocessing"]');section.open=true;throw new Error('Correct the custom postprocessor folder and command.');}
-   if(!await validateSolverCommand(card))throw new Error('Correct the solver executable highlighted under Command.');
-   updateSolverStatus(card);const section=card.querySelector('.solver-card-section[data-state="invalid"]');if(section&&!section.hidden){section.open=true;section.querySelector('input,textarea,select')?.focus();throw new Error('Complete the highlighted solver section before continuing.');}
+   if(!await validatePostprocessor(card)){revealCard(card);const section=card.querySelector('[data-solver-section="postprocessing"]');section.open=true;throw new Error('Correct the custom postprocessor folder and command.');}
+   if(!await validateSolverCommand(card)){revealCard(card);throw new Error('Correct the solver executable highlighted under Command.');}
+   updateSolverStatus(card);const section=card.querySelector('.solver-card-section[data-state="invalid"]');if(section&&!section.hidden){revealCard(card);section.open=true;section.querySelector('input,textarea,select')?.focus();throw new Error('Complete the highlighted solver section before continuing.');}
   }
-  if(step===1&&rootValue('mode')==='interactive'&&[...document.querySelectorAll('#configurations .configuration')].some(card=>card.dataset.state==='invalid'))throw new Error('Give each solver configuration a distinct name.');
+  if(step===1&&rootValue('mode')==='interactive'&&[...document.querySelectorAll('#configurations .configuration')].some(card=>card.dataset.state==='invalid')){document.querySelectorAll('#configurations .configuration[data-state="invalid"]').forEach(revealCard);throw new Error('Give each solver configuration a distinct name.');}
   if(step===2){updateProblemStatus();const section=sections[step].querySelector('.problem-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted problem or axiom section before continuing.');}}
   if(step===4||step===5)await checkSubmissionFit();
   if(step===3){updateLimiterStatus();const section=sections[step].querySelector('.limiter-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted limiter section before continuing.');}}

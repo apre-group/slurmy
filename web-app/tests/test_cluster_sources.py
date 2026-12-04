@@ -18,6 +18,9 @@ setSourceValue(input,'cluster:/projects/team/*.p');
 assert.equal(input.value,'/projects/team/*.p');assert.equal(sourceValue(input),'cluster:/projects/team/*.p');
 setSourceValue(input,'/projects/team/*.p');
 assert.equal(input._sourceSelect.value,'local');assert.equal(sourceValue(input),'/projects/team/*.p');
+setSourceValue(input,'cluster:/projects/team/*.p');
+setSourceValue(input,'local:/projects/team/*.p');
+assert.equal(input._sourceSelect.value,'local');assert.equal(input.value,'/projects/team/*.p');assert.equal(sourceValue(input),'/projects/team/*.p');
 document.body.dataset.tptpRoot='/Users/me/TPTP';
 assert.equal(clusterDisplay('tptp://TPTP-v10.0.0/Problems/SET/*.p'),'/Users/me/TPTP/TPTP-v10.0.0/Problems/SET/*.p');
 '''

@@ -31,6 +31,24 @@ class ClusterPathTests(unittest.TestCase):
         sources=archives.expand_axiom_source('cluster:'+str(self.root/'*.ax'),'cluster-test')
         self.assertEqual(sources,[(Path('tptp:'+str(self.axiom)),Path('custom.ax'))])
 
+    def test_pairs_cli_expands_cluster_globs_from_globs_file(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('cluster_pairs',Path(__file__).parent.parent/'slurmy-pairs.py')
+        pairs=importlib.util.module_from_spec(spec);spec.loader.exec_module(pairs)
+        workflow=self.root/'workflow';workflow.mkdir()
+        configs=workflow/'solvers.csv'
+        columns=[c for c in COLUMNS if c!='problem']
+        with configs.open('w',newline='') as stream:
+            writer=csv.DictWriter(stream,fieldnames=columns);writer.writeheader()
+            writer.writerow(dict(solver_name='test',command='/bin/true',solver_directory=str(self.root),wc_limit=1,cpu_limit=1,mem_limit='1MiB',cores=1,threads_per_core=1,cpus='auto'))
+        globs=workflow/'problem-globs.txt';globs.write_text('cluster:'+str(self.root/'*.p')+'\n')
+        output=workflow/'pairs.csv'
+        argv=['slurmy-pairs.py','--configurations',str(configs),'--problem-globs-file',str(globs),'--output',str(output)]
+        with patch.object(sys,'argv',argv),patch.dict('os.environ',{'SLURMY_HOST':'cluster-test'}):
+            self.assertEqual(pairs.main(),0)
+        with output.open(newline='') as stream:
+            self.assertEqual([row['problem'] for row in csv.DictReader(stream)],['tptp:'+str(self.problem)])
+
     def test_symlink_navigation_can_leave_the_initial_directory(self):
         outside=self.root/'outside';outside.mkdir();(outside/'other.p').write_text('')
         start=self.root/'start';start.mkdir();(start/'link').symlink_to(outside,target_is_directory=True)

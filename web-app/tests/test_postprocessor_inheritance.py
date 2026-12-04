@@ -49,6 +49,7 @@ workflow.timeout.value='';assert(!positiveTimeout(workflow));
         script=r'''const assert=require('assert');
 const input={value:'',type:'number',dataset:{optional:'true'},closest:()=>null,focus(){},checkValidity(){return this.value===''||(/^[1-9][0-9]*$/.test(this.value)&&Number(this.value)<=600);},reportValidity(){}};
 const step=0,sections=[{querySelectorAll:()=>[input]}];
+function revealCard(){}
 function validate(){'''+validation+r'''}
 validate();input.value='30';validate();
 for(const value of ['0','1.5','601','bad']){input.value=value;assert.throws(validate,/correct the highlighted field/);}

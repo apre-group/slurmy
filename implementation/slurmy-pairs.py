@@ -12,16 +12,18 @@ import sys
 import tempfile
 
 from slurmy import COLUMNS, PAIR_ORDERS, SlurmyError, order_jobpairs, path_at, read_pairs
-from slurmy_archives import expand_problem_pattern, expand_cluster_tptp_many
+from slurmy_archives import expand_problem_pattern, expand_cluster_tptp_many, expand_cluster_paths_many
 
 
 def expand(configurations: list[Path], patterns: list[str], output: Path,
            order: str = "solver-major", selections=None) -> int:
     sources = []
-    cluster_matches=expand_cluster_tptp_many([p for p in patterns if p.startswith('tptp://')],os.environ.get('SLURMY_HOST','datalab'))
+    host=os.environ.get('SLURMY_HOST','datalab')
+    cluster_matches=expand_cluster_tptp_many([p for p in patterns if p.startswith('tptp://')],host)
+    cluster_matches.update(expand_cluster_paths_many([p for p in patterns if p.startswith('cluster:')],host))
     for pattern in patterns:
         matches = (cluster_matches[pattern]
-                   if pattern.startswith('tptp://') else expand_problem_pattern(pattern))
+                   if pattern in cluster_matches else expand_problem_pattern(pattern))
         sources.append(matches)
     problems=problem_selection.merge(sources,selections)
     rows = []
@@ -76,7 +78,7 @@ def main() -> int:
     try:
         patterns = [p for group in args.problems for p in group]
         if args.problem_globs_file:
-            patterns.extend(line if line.startswith('tptp://') else str(path_at(line, args.problem_globs_file.resolve().parent))
+            patterns.extend(line.strip() if line.strip().startswith(('tptp://','cluster:')) else str(path_at(line, args.problem_globs_file.resolve().parent))
                             for line in args.problem_globs_file.read_text().splitlines() if line.strip())
         if not patterns:
             raise SlurmyError("provide --problems or --problem-globs-file")
