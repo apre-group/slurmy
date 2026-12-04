@@ -21,3 +21,6 @@
 .heading.job-heading{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10px}
 .job-heading .tools{margin:0;align-self:stretch;justify-content:flex-end}
 .job-heading .tools button{white-space:nowrap}
+/* Solver-problem pair output opens as an overlay over the results. */
+#call-output.output-dialog{width:min(1400px,calc(100vw - 96px));max-height:calc(100vh - 96px);margin:auto;padding:28px 36px}
+#call-output.output-dialog pre.output{max-height:60vh;overflow:auto}

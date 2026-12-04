@@ -390,16 +390,16 @@ function refreshLabel(data){
 }
 async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
 async function openOutput(task){
- const panel=$('#call-output');panel.hidden=false;$('#stream').closest('label').hidden=false;text('#output-title',`Solver-Problem Pair ${task.id} · ${task.solver}`);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;panel.scrollIntoView({behavior:'smooth',block:'start'});
+ const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;text('#output-title',`Solver-Problem Pair ${task.id} · ${task.solver}`);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/output/${task.id}?`+params({}));selectedOutput=data;if($('#stream').value==='solver_combined'&&!data.streams.solver_combined?.exists)$('#stream').value='solver';renderOutput();}catch(error){text('#output-text',error.message);}
 }
 async function openDiagnostic(task){
- const panel=$('#call-output');panel.hidden=false;$('#stream').closest('label').hidden=true;
+ const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=true;
  text('#output-title',`Solver-Problem Pair ${task.id} · Batch Diagnostic`);
  highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command}\nWorking directory: ${task.directory}`);
  $('#command').hidden=false;text('#output-info',task.reason);
  text('#output-text',task.diagnostic||'No SLURM log is available for this batch yet.');
- selectedOutput=null;panel.scrollIntoView({behavior:'smooth',block:'start'});
+ selectedOutput=null;
  if(!task.diagnostic&&task.diagnostic_available){
   text('#output-text','Loading batch log…');
   try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/diagnostic/${task.id}?`+params({}));text('#output-text',data.text);}catch(error){text('#output-text',error.message);}
@@ -407,7 +407,11 @@ async function openDiagnostic(task){
 }
 function renderOutput(){if(!selectedOutput)return;const stream=selectedOutput.streams[$('#stream').value];text('#output-text',stream?.exists?(stream.content||'(Empty file)'):'(No file was saved)');text('#output-info',`${stream?.explanation||'Stream unavailable.'}${stream?.exists?` · ${memory(stream.size)}`:''}${stream?.truncated?' · Truncated: beginning and end shown':''}`);}
 $('#stream')?.addEventListener('change',renderOutput);
-$('#close-output')?.addEventListener('click',()=>{$('#call-output').hidden=true;selectedOutput=null;});
+function showOutputDialog(panel){if(!panel.open)panel.showModal();panel.scrollTop=0;}
+$('#close-output')?.addEventListener('click',()=>$('#call-output').close());
+// Escape closes natively; a click on the backdrop (outside the dialog box) closes too.
+$('#call-output')?.addEventListener('click',event=>{if(event.target!==event.currentTarget)return;const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)event.currentTarget.close();});
+$('#call-output')?.addEventListener('close',()=>{selectedOutput=null;});
 function taskPlacement(task,jobId){
  if(!task.slurm_id)return '—';
  if(task.finished||task.node_historical)return task.node?`${task.node} · ${task.slurm_id}`:task.slurm_id;
