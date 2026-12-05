@@ -39,6 +39,14 @@
 .workflow-card-footer > small { flex: 1 1 135px; margin: 0; line-height: 1.5; }
 .workflow-card-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 8px; margin-left: auto; }
 .workflow-card-actions button { padding: 7px 11px; }
+/* Workflow cards: as many per row as fit; the three actions always stay on one line.
+   The minimum card width is sized to hold Duplicate, Download and Delete side by side. */
+.workflow-group > .experiment-grid { grid-template-columns: repeat(auto-fill, minmax(min(324px, 100%), 1fr)); gap: 12px; padding: 14px; }
+.workflow-group .experiment-card { padding: 12px 14px; }
+.workflow-group .workflow-card-footer { gap: 6px 10px; padding-top: 8px; }
+.workflow-group .workflow-card-actions { flex-wrap: nowrap; gap: 6px; }
+.workflow-group .workflow-card-actions button { padding: 5px 8px; font-size: 13px; white-space: nowrap; }
+.workflow-group .workflow-card-footer > small { order: 1; flex: 1 0 100%; text-align: right; }
 .submission-phase { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.35; }
 
 .workflow-group .count {
