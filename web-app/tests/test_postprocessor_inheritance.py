@@ -20,7 +20,7 @@ const card={id:'solver',mode:{value:'workflow',querySelector:()=>option,refreshS
 const $=()=>workflow,postField=(node,name)=>node[name];
 '''+functions+r'''
 inheritPostprocessorLabels(card);
-assert.equal(option.textContent,'From workflow (Built-in SZS Parser)');
+assert.equal(option.textContent,'From workflow (Built-in SZS postprocessor)');
 assert.equal(card.timeout.placeholder,'From workflow (30 seconds)');
 assert.equal(card.timeout.value,'');assert(positiveTimeout(card));
 workflow.mode.value='custom';workflow.timeout.value='45';inheritPostprocessorLabels(card);

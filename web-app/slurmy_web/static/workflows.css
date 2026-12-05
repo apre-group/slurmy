@@ -685,3 +685,5 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .about-identity { margin-bottom:24px; }
 
 #builder.save-step .wizard-actions { margin-top:0; padding-top:0; border-top:0; justify-content:space-between; }
+/* Breathing room above the postprocessor timeout field. */
+.postprocessor-timeout { margin-top: 18px; }

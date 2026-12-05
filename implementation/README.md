@@ -744,7 +744,7 @@ small scheduler helper scripts for older jobs and preserves completed results.
 
 ## Postprocessing Solver Output
 
-In **Solvers → Workflow Postprocessing**, select the bundled SZS parser, a custom
+In **Solvers → Workflow Postprocessing**, select the **Built-in SZS postprocessor**, a custom
 postprocessor, or **None**. Solvers use **From workflow** by default; choosing
 another mode overrides it for that solver. Custom software is specified
 by its local folder and entrypoint command, for example `python3 parse.py`,
