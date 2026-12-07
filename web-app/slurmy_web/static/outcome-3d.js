@@ -41,7 +41,8 @@ try { const saved = JSON.parse(localStorage.getItem('slurmy-cube-status-order') 
 const countSort = {key: 'solver', direction: 'asc'};
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
-function labelFor(item) { return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(item.label):item.label)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
+function labelFor(item) { const name = item.source === 'resource limiter' ? ({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label] || item.label) : item.label;
+  return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(name):name)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
 function tableLabel(item) {
   const code = item.source === 'resource limiter' ? ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]) : item.source === 'execution' ? ({'Solver error':'ERR'}[item.label]) : undefined;
   const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
@@ -114,9 +115,10 @@ function renderTable() {
     {key: 'total', title: 'Total', sortTitle: 'All solver-problem pairs', value: x => sumOf(x, all), summary: true}];
   // Split the finished statuses after the last Success column: each table ends with its own total.
   const firstStatuses = finished.filter(z => z <= lastSuccess), restStatuses = finished.filter(z => z > lastSuccess);
-  const first = firstStatuses.length && successes.length ? [...firstStatuses.map(statusColumn), successTotal] : null;
-  const second = restStatuses.length ? [...restStatuses.map(statusColumn), noSuccessTotal] : null;
-  const sortColumn = [...summary, ...(first || []), ...(second || [])].find(column => column.key === countSort.key);
+  // Both status tables are always shown; one with no statuses keeps its header but has no rows.
+  const first = [...firstStatuses.map(statusColumn), {...successTotal, title: 'Total'}], second = [...restStatuses.map(statusColumn), {...noSuccessTotal, title: 'Total'}];
+  const firstEmpty = !firstStatuses.length, secondEmpty = !restStatuses.length;
+  const sortColumn = [...summary, ...first, ...second].find(column => column.key === countSort.key);
   if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
   const rows = solvers.map((_, x) => x);
   rows.sort((a, b) => {
@@ -125,10 +127,10 @@ function renderTable() {
   });
   summaryTable.closest('.table-scroll').hidden = !statuses.length;
   if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary');
-  table.closest('.table-scroll').hidden = !first;
-  if (first) fillCountTable(table, first, rows, 'Success statuses');
-  restTable.closest('.table-scroll').hidden = !second;
-  if (second) fillCountTable(restTable, second, rows, 'NoSuccess statuses');
+  table.closest('.table-scroll').hidden = false;
+  fillCountTable(table, first, firstEmpty ? [] : rows, 'Success statuses');
+  restTable.closest('.table-scroll').hidden = false;
+  fillCountTable(restTable, second, secondEmpty ? [] : rows, 'NoSuccess statuses');
   statuses.forEach((status, z) => {
     const item = make('span'), swatch = make('i'), grip = make('span', '⠿');
     swatch.style.background = status.color;
