@@ -97,7 +97,7 @@ def query_remote(host, partition, account=''):
     if host=='local':
         return dict(limit_seconds=None,partition_limit_seconds=None,source='local backend',account='',warnings=[])
     """Editor-only short cache; actual submissions always query on the cluster."""
-    from ssh_transport import connection_options
+    from ssh_transport import connection_options, run_ssh, without_banners
     import shlex
     for value in (host,partition,account or 'default'):
         if not re.fullmatch(r'[A-Za-z0-9_.-]+',value):raise ValueError('Invalid cluster host, partition or account.')
@@ -106,10 +106,10 @@ def query_remote(host, partition, account=''):
     if cached and time.monotonic()-cached[0]<120:return dict(cached[1])
     command=shlex.join(['env','-u','BASH_ENV','-u','ENV','python3','-','--partition',partition,'--account',account])
     try:
-        result=subprocess.run(['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,command],
+        result=run_ssh(['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,command],
                               input=Path(__file__).read_text(),text=True,capture_output=True,timeout=35,check=False)
     except (OSError,subprocess.TimeoutExpired) as error:raise ValueError('Cannot check SLURM time limits: '+str(error)) from error
-    if result.returncode:raise ValueError(result.stderr.strip() or 'Cannot check SLURM time limits.')
+    if result.returncode:raise ValueError(without_banners(result.stderr) or 'Cannot check SLURM time limits.')
     try:
         policy=json.loads(result.stdout)
         if not isinstance(policy,dict) or 'limit_seconds' not in policy:raise ValueError('Missing time policy.')

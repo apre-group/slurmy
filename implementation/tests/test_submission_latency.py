@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import test_batching
-from ssh_transport import connection_options
+from ssh_transport import connection_options, sharing_options
 from slurmy_archives import expand_cluster_tptp_many
 
 
@@ -59,7 +59,7 @@ class SubmissionLatencyTests(unittest.TestCase):
             directory=Path(folder)/f'slurmy-ssh-{os.getuid()}'
             self.assertEqual(directory.stat().st_mode & 0o777,0o700)
             directory.chmod(0o755)
-            self.assertEqual(connection_options(),[])
+            self.assertEqual(sharing_options(),[])
             directory.rmdir()
             directory.symlink_to(Path(folder))
-            self.assertEqual(connection_options(),[])
+            self.assertEqual(sharing_options(),[])

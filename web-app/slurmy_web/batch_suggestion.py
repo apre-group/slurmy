@@ -1,5 +1,5 @@
 """Live CPU-capacity estimate for the workflow builder's batch-size default."""
-from ssh_transport import connection_options
+from ssh_transport import connection_options, run_ssh, without_banners
 
 import subprocess
 
@@ -27,16 +27,15 @@ def partition_nodes(host, partition, account=''):
         user = slurm_api.credentials(host)['user']
         active = sum(j.get('user_name') == user and (j.get('account') or 'default') == (account or 'default') for j in slurm_api.submission_queue(host))
         return Topology(slurm_api.partition_nodes(host, partition), active, submit_limit)
+    command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host,
+               f"set -o pipefail; sinfo -p {partition} -N -h -o '%N|%X|%Y|%Z' && "
+               f"if count=$(squeue -h -r -u \"$USER\" -A {account or 'default'} -o '%i' | awk 'NF {{n++}} END {{print n+0}}'); then printf '@QUEUE|%s\\n' \"$count\"; fi"]
     try:
-        result = subprocess.run(
-            ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host,
-             f"set -o pipefail; sinfo -p {partition} -N -h -o '%N|%X|%Y|%Z' && "
-             f"if count=$(squeue -h -r -u \"$USER\" -A {account or 'default'} -o '%i' | awk 'NF {{n++}} END {{print n+0}}'); then printf '@QUEUE|%s\\n' \"$count\"; fi"],
-            text=True, capture_output=True, timeout=25, check=False)
+        result = run_ssh(command, text=True, capture_output=True, timeout=25, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(f'Cannot inspect partition topology: {exc}') from exc
     if result.returncode:
-        raise ValueError(result.stderr.strip() or 'Cannot inspect partition topology.')
+        raise ValueError(without_banners(result.stderr) or 'Cannot inspect partition topology.')
     nodes = {}
     active_tasks = None
     for line in result.stdout.splitlines():
