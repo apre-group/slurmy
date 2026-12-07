@@ -65,6 +65,23 @@ def health(url):
         raise RuntimeError('This port is occupied by another app. Choose another --port.') from exc
 
 
+def tab_is_open(url, wait=4.0, recent=12.0):
+    """True when an open Slurmy tab has checked in: within `recent` seconds, or
+    (for a server that just started) during the next `wait` seconds. Open tabs
+    check /health every few seconds and reload themselves after a restart."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            data = health(url) or {}
+        except RuntimeError:
+            return False
+        if data.get('tab_age') is not None and data['tab_age'] <= recent:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default=os.environ.get('SLURMY_HOST', 'datalab'), help='SSH alias, not a web bind address')
@@ -97,6 +114,17 @@ def main(argv=None):
             query['directory'] = str(args.directory.resolve())
         return url + path + '?' + urllib.parse.urlencode(query)
 
+    def open_browser(target, wait):
+        # A specific page (--new, --job, --directory) always opens; otherwise an
+        # existing Slurmy tab is reused: it reloads itself onto the new server.
+        if args.no_browser:
+            return
+        if not (args.new or args.job or args.directory) and tab_is_open(url, wait):
+            print('Reusing the open Slurmy browser tab.', flush=True)
+            return
+        if not webbrowser.open(target):
+            print('Open the URL above in your browser.', flush=True)
+
     if (args.serve or not args.background) and not args.stop and not health(url):
         from waitress import create_server
         from . import create_app
@@ -119,8 +147,8 @@ def main(argv=None):
         target = target_url()
         print(f'Slurmy is listening at {url}', flush=True)
         print(target, flush=True)
-        if not args.no_browser and not webbrowser.open(target):
-            print('Open the URL above in your browser.', flush=True)
+        # Decide once the server is answering, so open tabs can check in first.
+        threading.Thread(target=open_browser, args=(target, 4.0), name='slurmy-open-browser', daemon=True).start()
         try:
             server.run()
         except KeyboardInterrupt:
@@ -134,9 +162,11 @@ def main(argv=None):
         stop_server(url)
         print('Stopped the local web app. Submitted SLURM jobs are unaffected.')
         return 0
+    restarted = not existing
     if existing and args.background and existing.get('web_version') != web_version():
         stop_server(url)
         existing = None
+        restarted = True
         print('Restarted the local web app to load changed code.')
     if not existing:
         state = REPO / 'web-app/.state'
@@ -155,8 +185,7 @@ def main(argv=None):
             raise RuntimeError(f'Timed out starting the app. See {state / "server.log"}.')
     target = target_url()
     print(target)
-    if not args.no_browser and not webbrowser.open(target):
-        print('Open the URL above in your browser.')
+    open_browser(target, 4.0 if restarted else 0.0)
     return 0
 
 

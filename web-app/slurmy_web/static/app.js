@@ -661,3 +661,11 @@ $('#connection-test')?.addEventListener('click',async()=>{
  try{const value=await api('/api/connection/test?'+params({host:$('#host').value}),{});text('#connection-status',value.message);}
  catch(error){text('#connection-status',error.message);}finally{button.disabled=false;}
 });
+// Reconnect across server restarts. Each page checks /health (which also tells a
+// starting server that a tab is already open, so it doesn't open another). When a
+// different server instance answers, the page reloads to get a fresh session; the
+// workflow builder asks first so unsaved edits are not lost.
+(()=>{let boot=null,asked=false;
+ const restarted=()=>{if(document.body.dataset.page!=='new'){location.reload();return;}if(asked)return;asked=true;const node=$('#notice');if(!node)return;node.replaceChildren(document.createTextNode('Slurmy restarted. Copy any unsaved values, then '),Object.assign(el('a','reload this page'),{href:location.href}),document.createTextNode(' to keep working.'));node.hidden=false;};
+ const check=async()=>{let down=false;try{const response=await fetch('/health?tab=1',{cache:'no-store'});const data=await response.json();if(boot&&data.boot&&data.boot!==boot){restarted();}else if(!boot)boot=data.boot;}catch{down=true;}setTimeout(check,down?1000:4000);};
+ check();})();

@@ -435,6 +435,10 @@ def create_app():
     app = Flask(__name__)
     app.request_class = SlurmyRequest
     startup_web_version = web_version()
+    # A new id per server process lets open tabs notice a restart; tab check-ins tell
+    # the launcher whether a browser tab is already open before it opens another.
+    boot_id = secrets.token_hex(8)
+    last_tab_check = [None]
     app.config.update(TEMPLATES_AUTO_RELOAD=True, SECRET_KEY=secrets.token_hex(32), MAX_CONTENT_LENGTH=2 * 1024 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                       TRUSTED_HOSTS=['127.0.0.1', 'localhost'])
@@ -639,8 +643,11 @@ def create_app():
 
     @app.get('/health')
     def health():
+        if request.args.get('tab'):
+            last_tab_check[0] = time.monotonic()
+        tab_age = None if last_tab_check[0] is None else round(time.monotonic() - last_tab_check[0], 1)
         return jsonify(app='slurmy-web', repository=str(REPO), pid=os.getpid(),
-                       web_version=startup_web_version)
+                       web_version=startup_web_version, boot=boot_id, tab_age=tab_age)
 
     @app.get('/')
     def index():
