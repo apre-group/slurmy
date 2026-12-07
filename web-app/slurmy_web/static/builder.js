@@ -28,7 +28,7 @@ if(document.body.dataset.page==='new'){
   throw new Error('The progress stream ended before the workflow operation completed.');
  }
  function prefillExamples(root){root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(input=>{if(!input.value && !['glob','account'].includes(input.name))input.value=input.placeholder;});}
- function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration'))node.querySelector('[name="solver_name"]').value='';$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
+ function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
  $('#add-configuration').addEventListener('click',()=>{const card=add('configuration-template','configurations');$('#builder-error').hidden=true;visibility();card.scrollIntoView({behavior:'smooth',block:'start'});});
  $('#add-glob').addEventListener('click',()=>add('glob-template','globs'));
  $('#add-axiom-glob').addEventListener('click',()=>add('axiom-glob-template','axiom-globs'));
@@ -164,7 +164,7 @@ if(document.body.dataset.page==='new'){
   input.value=remote?clusterDisplay(value):value.startsWith('local:')?value.slice(6):value;
  }
  function sourceValue(input){return input._sourceSelect?.value==='cluster'?'cluster:'+input.value.trim():input.value;}
- function fill(node,values){for(const [name,value] of Object.entries(values||{})){const field=node.querySelector(`[name="${name}"]`);if(field){if(field.type==='checkbox')field.checked=value===true;else if(['glob','axiom_glob'].includes(name))setSourceValue(field,value??'');else if(name==='cores')setCoreRequest(field,value??'1');else field.value=name==='problem_selection'&&Array.isArray(value)?value.join('\n'):name.startsWith('omit_')?String(value||false).toLowerCase():(value??'');field.refreshShell?.();}}if(node.matches('.glob-row'))initializeProblemNames(node,values);if(node.matches('.configuration')){initializePostprocessor(node,values);configurationTitle(node);updateSolverStatus(node);queueMicrotask(()=>validateSolverCommand(node));queueMicrotask(()=>validatePostprocessor(node));queueMicrotask(()=>validateEnvironment(node));queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}}
+ function fill(node,values){for(const [name,value] of Object.entries(values||{})){const field=node.querySelector(`[name="${name}"]`);if(field){if(field.type==='checkbox')field.checked=value===true;else if(['glob','axiom_glob'].includes(name))setSourceValue(field,value??'');else if(name==='cores')setCoreRequest(field,value??'1');else field.value=name==='problem_selection'&&Array.isArray(value)?value.join('\n'):name.startsWith('omit_')?String(value||false).toLowerCase():(value??'');if(name==='cpu_limit')field.dataset.cpuAuto='false';field.refreshShell?.();}}if(node.matches('.glob-row'))initializeProblemNames(node,values);if(node.matches('.configuration')){initializePostprocessor(node,values);configurationTitle(node);updateSolverStatus(node);queueMicrotask(()=>validateSolverCommand(node));queueMicrotask(()=>validatePostprocessor(node));queueMicrotask(()=>validateEnvironment(node));queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}}
  fill($('#workflow-postprocessing'),Object.fromEntries(Object.entries(initial.postprocessor||{mode:'default',timeout:30}).map(([key,value])=>['workflow_postprocessor_'+key,value])));
  if(document.body.dataset.host==='local'){for(const name of ['partition','reservation','account','max_outstanding'])form.querySelector(`[name="${name}"]`)?.closest('label')?.setAttribute('hidden','');for(const button of form.querySelectorAll('[data-browse-tptp]'))button.textContent='Browse local TPTP…';}
  for(const name of ['name','partition','account','reservation','batch_size','max_outstanding','pair_order','mode','jobpairs','configurations_file','limiter_mode','limiter_file','limiter']){const field=form.querySelector(`[name="${name}"]`);if(field&&initial[name]!==undefined)field.value=initial[name];}
@@ -452,8 +452,27 @@ if(document.body.dataset.page==='new'){
   status.className='core-validation validation '+(valid?'valid':'invalid');
   status.textContent=(valid?'':`Previous request (${requested}) exceeds the available range. Choose 1–${maximum}. `)+`${perSocket} cores per socket · ${sockets} sockets per node · maximum ${maximum} cores.`;
  }
+ // Default CPU limit = physical cores × wall limit. A value Slurmy filled in follows cores and
+ // the wall limit; a value the user typed is kept; a cleared field gets the default again.
+ function cpuSuggestion(card){
+  const coresField=card.querySelector('[name="cores"]'),wallField=card.querySelector('[name="wc_limit"]');if(!coresField||!wallField)return '';
+  const cores=Number(coresField.value||coresField.dataset.coreRequest||1),wall=wallField.value.trim();
+  return Number.isSafeInteger(cores)&&cores>0&&/^(0|[1-9][0-9]*)$/.test(wall)?String(cores*Number(wall)):'';
+ }
+ function syncCpuLimit(card,fill){
+  const cpu=card.querySelector('[name="cpu_limit"]'),suggestion=cpu&&cpuSuggestion(card);if(!suggestion)return;
+  cpu.placeholder=suggestion;
+  if(cpu.dataset.cpuAuto==='true'||(fill&&!cpu.value.trim())){if(cpu.value!==suggestion){cpu.value=suggestion;updateSolverStatus(card);}cpu.dataset.cpuAuto='true';}
+ }
+ form.addEventListener('input',event=>{
+  const card=event.target.closest('.configuration');if(!card)return;
+  if(event.target.name==='cpu_limit')event.target.dataset.cpuAuto='false';
+  if(event.target.name==='wc_limit')syncCpuLimit(card,true);
+ });
+ form.addEventListener('focusout',event=>{if(event.target.name==='cpu_limit'&&!event.target.value.trim()){const card=event.target.closest('.configuration');if(card)syncCpuLimit(card,true);}});
  form.addEventListener('change',event=>{
   const card=event.target.closest('.configuration');if(!card)return;
+  if(['cores','exclusive_cpu','exclusive_node'].includes(event.target.name))queueMicrotask(()=>syncCpuLimit(card,true));
   if(event.target.name==='exclusive_node'){card.querySelector('[name="exclusive_cpu"]').value='false';if(event.target.value==='true')card.querySelector('[name="cores"]').dataset.placementDefault='node';}
   if(event.target.name==='exclusive_cpu'&&event.target.value==='true'&&card.querySelector('[name="exclusive_node"]').value!=='true')card.querySelector('[name="cores"]').dataset.placementDefault='socket';
   if(event.target.name==='cores')event.target.dataset.coreRequest=event.target.value;
