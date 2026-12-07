@@ -41,7 +41,7 @@ try { const saved = JSON.parse(localStorage.getItem('slurmy-cube-status-order') 
 const countSort = {key: 'solver', direction: 'asc'};
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
-function labelFor(item) { return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(item.label):item.label)) + (item.source ? ` (${item.source})` : ''); }
+function labelFor(item) { return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(item.label):item.label)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
 function tableLabel(item) {
   const code = item.source === 'resource limiter' ? ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]) : item.source === 'execution' ? ({'Solver error':'ERR'}[item.label]) : undefined;
   const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
@@ -85,34 +85,50 @@ function fillCountTable(target, columns, rows, caption) {
   });
   target.append(body);
 }
+let summaryTable = null;
 function renderTable() {
   legend.replaceChildren();
   if (!restTable) {
     const wrap = make('div'); wrap.className = 'table-scroll';
     restTable = make('table'); restTable.id = 'outcome-cube-table-rest'; restTable.className = 'outcome-count-table';
     wrap.append(restTable); table.closest('.table-scroll').after(wrap);
+    // The per-solver Summary table comes first, on its own line above the two status tables.
+    const first = make('div'); first.className = 'table-scroll outcome-summary-scroll';
+    summaryTable = make('table'); summaryTable.id = 'outcome-cube-table-summary'; summaryTable.className = 'outcome-count-table';
+    first.append(summaryTable); table.closest('.table-scroll').before(first);
   }
   table.classList.add('outcome-count-table');
   const all = statuses.map((_, z) => z);
-  const successes = all.filter(z => isSuccess(statuses[z]));
+  // Unfinished pairs appear only in the Summary, never as a status column.
+  const unfinished = all.filter(z => statuses[z].label === 'Not finished');
+  const finished = all.filter(z => statuses[z].label !== 'Not finished');
+  const successes = finished.filter(z => isSuccess(statuses[z]));
+  const noSuccesses = finished.filter(z => !isSuccess(statuses[z]));
   const lastSuccess = successes.length ? successes[successes.length - 1] : -1;
   const statusColumn = z => ({key: `status-${z}`, title: tableLabel(statuses[z]), sortTitle: labelFor(statuses[z]), value: x => counts[x][z]});
-  const total = {key: 'total', title: 'Total', sortTitle: 'Total of all statuses', value: x => sumOf(x, all), summary: true};
-  const successTotal = {key: 'success', title: 'Success', sortTitle: `Total of Success statuses (${successes.map(z => tableLabel(statuses[z])).join(', ')})`, value: x => sumOf(x, successes), summary: true};
-  // Split after the last Success column: the Success table ends with the Success total and the overall total; the rest follow.
-  const first = lastSuccess < 0 ? [...all.map(statusColumn), total] : [...all.slice(0, lastSuccess + 1).map(statusColumn), successTotal, total];
-  const rest = all.slice(lastSuccess + 1);
-  const second = lastSuccess < 0 || !rest.length ? null : rest.map(statusColumn);
-  const sortColumn = [...first, ...(second || [])].find(column => column.key === countSort.key);
+  const codes = indexes => indexes.map(z => tableLabel(statuses[z])).join(', ');
+  const successTotal = {key: 'success', title: 'Success', sortTitle: `Total of Success statuses (${codes(successes)})`, value: x => sumOf(x, successes), summary: true};
+  const noSuccessTotal = {key: 'nosuccess', title: 'NoSuccess', sortTitle: `Total of NoSuccess statuses (${codes(noSuccesses)})`, value: x => sumOf(x, noSuccesses), summary: true};
+  const summary = [successTotal, noSuccessTotal,
+    {key: 'unfinished', title: 'Unfinished', sortTitle: 'Unfinished solver-problem pairs', value: x => sumOf(x, unfinished)},
+    {key: 'total', title: 'Total', sortTitle: 'All solver-problem pairs', value: x => sumOf(x, all), summary: true}];
+  // Split the finished statuses after the last Success column: each table ends with its own total.
+  const firstStatuses = finished.filter(z => z <= lastSuccess), restStatuses = finished.filter(z => z > lastSuccess);
+  const first = firstStatuses.length && successes.length ? [...firstStatuses.map(statusColumn), successTotal] : null;
+  const second = restStatuses.length ? [...restStatuses.map(statusColumn), noSuccessTotal] : null;
+  const sortColumn = [...summary, ...(first || []), ...(second || [])].find(column => column.key === countSort.key);
   if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
   const rows = solvers.map((_, x) => x);
   rows.sort((a, b) => {
     if (countSort.key === 'solver') return (countSort.direction === 'asc' ? 1 : -1) * solvers[a].localeCompare(solvers[b]);
     return (countSort.direction === 'asc' ? 1 : -1) * (sortColumn.value(a) - sortColumn.value(b)) || solvers[a].localeCompare(solvers[b]);
   });
-  fillCountTable(table, first, rows, second ? 'Success statuses' : null);
+  summaryTable.closest('.table-scroll').hidden = !statuses.length;
+  if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary');
+  table.closest('.table-scroll').hidden = !first;
+  if (first) fillCountTable(table, first, rows, 'Success statuses');
   restTable.closest('.table-scroll').hidden = !second;
-  if (second) fillCountTable(restTable, second, rows, 'Other statuses');
+  if (second) fillCountTable(restTable, second, rows, 'NoSuccess statuses');
   statuses.forEach((status, z) => {
     const item = make('span'), swatch = make('i'), grip = make('span', '⠿');
     swatch.style.background = status.color;
@@ -327,16 +343,12 @@ function update(items, resetView = true) {
 }
 window.renderOutcomeCube = update;
 update(window.outcomeCubeData || []);
-const tableToggle = document.querySelector('#toggle-outcome-table');
+// Solver Results shows the tables; the button switches between them and the 3D plot.
 const tablePanel = document.querySelector('#outcome-table-panel');
-tableToggle.addEventListener('click', () => {
-  tablePanel.hidden = !tablePanel.hidden;
-  tableToggle.setAttribute('aria-expanded', String(!tablePanel.hidden));
-  tableToggle.textContent = tablePanel.hidden ? 'View exact counts as a table' : 'Hide exact counts table';
-});
 toggle.addEventListener('click', () => {
-  panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', String(!panel.hidden));
-  toggle.textContent = panel.hidden ? 'Explore all statuses in 3D' : 'Hide 3D comparison';
+  panel.hidden = !panel.hidden; tablePanel.hidden = !panel.hidden;
+  toggle.setAttribute('aria-expanded', String(!panel.hidden));
+  toggle.textContent = panel.hidden ? 'Show 3D plot' : 'Show tables';
   if (!panel.hidden) { if(themeDirty){themeDirty=false;rebuild();} resize(); }
 });
 canvas.addEventListener('pointermove', event => {

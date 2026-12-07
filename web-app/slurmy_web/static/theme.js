@@ -139,7 +139,6 @@ window.SlurmyThemes = (() => {
     if (!trigger || !panel) return;
     const buttons = [];
     const refreshSelection = () => {
-      caption.textContent = find(selected).name;
       trigger.setAttribute('aria-label', `Color Theme: ${find(selected).name}`);
       for (const button of buttons) {
         button.setAttribute('aria-selected', String(button.dataset.themeId === selected));

@@ -23,7 +23,7 @@ window.SlurmyActionIcons=(()=>{
     return actions[primary]||rules.find(([pattern])=>pattern.test(clean))?.[1];
   }
   function decorate(control){
-    if(control.matches('.collapse-toggle,.sort-button,.theme-option,.outcome-row-button,.cluster-node-button,.theme-toggle')||control.closest('template'))return;
+    if(control.matches('.collapse-toggle,.sort-button,.theme-option,.outcome-row-button,.outcome-summary-button,.cluster-node-button,.theme-toggle')||control.closest('template'))return;
     const label=(control.getAttribute('aria-label')||control.textContent||'').trim();
     const stepIcons=['list-check','gears','folder-open','shield-halved','sliders','floppy-disk'];
     let icon=stepIcons[control.dataset.stepTab]||iconFor(label);

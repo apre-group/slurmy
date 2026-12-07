@@ -42,15 +42,23 @@ assert.equal(szsLabel('myCustomStatus'),'myCustomStatus');
 '''
         subprocess.run(['node','-e',script],check=True,capture_output=True,text=True)
 
-    def test_exact_counts_table_is_outside_3d_panel_and_button_is_first(self):
+    def test_solver_results_pane_opens_with_tables_and_order_sits_in_overview(self):
         with patch.object(web.workflows,'migrate_user_runs'):
             app=web.create_app()
         html=app.test_client().get('/jobs/example?host=local').text
-        self.assertLess(html.index('id="toggle-outcome-table"'),html.index('id="toggle-outcome-cube"'))
-        table_panel=html.index('<div id="outcome-table-panel"')
-        cube_end=html.index('</div>\n<div id="outcome-table-panel"')
-        self.assertGreater(table_panel,cube_end)
-        self.assertIn('id="outcome-cube-table"',html[table_panel:])
+        overview=html[html.index('id="results-overview"'):html.index('id="solver-results"')]
+        results=html[html.index('id="solver-results"'):html.index('id="remote-data"')]
+        self.assertNotIn('Solver-Problem Pair Outcomes',html)
+        self.assertNotIn('toggle-outcome-table',html)
+        self.assertIn('“limiter” means',overview)
+        self.assertIn('id="outcome-cube-legend"',overview)
+        self.assertIn('<details id="solver-results" class="panel"><summary>Solver Results</summary>',html)
+        self.assertIn('<details class="outcome-order"><summary>Status order</summary>',overview)
+        self.assertIn('>Show 3D plot</button>',results)
+        tables=results.index('id="outcome-table-panel"');cube=results.index('id="outcome-cube-panel"')
+        self.assertLess(tables,cube)
+        self.assertNotIn('hidden',results[tables:results.index('>',tables)])
+        self.assertIn('hidden',results[cube:results.index('>',cube)])
 
     def test_updated_templates_reload_in_the_same_server(self):
         import os,tempfile

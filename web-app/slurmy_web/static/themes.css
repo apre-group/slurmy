@@ -97,6 +97,11 @@ html[data-color-theme] .path-ancestors { background: var(--white); border-color:
 html[data-color-theme] .outcome-row-button { color: var(--ink); background: transparent; }
 html[data-color-theme] .outcome-row-button:hover,
 html[data-color-theme] .outcome-row-button.selected { background: color-mix(in srgb,var(--green) 9%,var(--white)); }
+html[data-color-theme] .outcome-summary-button { color: var(--ink); background: transparent; box-shadow: none; }
+html[data-color-theme] .outcome-summary-button:disabled { color: var(--muted); }
+html[data-color-theme] .outcome-summary-button:hover,
+html[data-color-theme] .outcome-summary-button:focus-visible { background: color-mix(in srgb,var(--green) 10%,var(--white)); }
+html[data-color-theme] .outcome-summary-button.selected { background: color-mix(in srgb,var(--green) 18%,var(--white)); box-shadow: inset 0 -2px var(--green); }
 
 /* Patterned papers. Patterns sit behind opaque, readable working surfaces. */
 html[data-color-theme="blueprint"] {

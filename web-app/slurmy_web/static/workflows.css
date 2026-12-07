@@ -687,3 +687,33 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 #builder.save-step .wizard-actions { margin-top:0; padding-top:0; border-top:0; justify-content:space-between; }
 /* Breathing room above the postprocessor timeout field. */
 .postprocessor-timeout { margin-top: 18px; }
+/* Results Overview: Success and NoSuccess lists side by side; status order at the bottom.
+   Solver Results: the two exact-count tables side by side. */
+.outcome-group { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.outcome-group .outcome-group-heading:first-child { padding-top: 2px; }
+.outcome-order { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; }
+.outcome-order > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--muted); }
+.outcome-order > .muted { margin: 8px 0 0; }
+.outcome-tables { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 28px; border-top: 0; padding-top: 0; }
+.outcome-tables > .table-scroll { flex: 0 1 auto; max-width: 100%; }
+.solver-results-actions { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.outcome-tables[hidden] { display: none; }
+#solver-results .outcome-cube-panel { margin-top: 10px; padding-top: 0; border-top: 0; }
+/* Results Overview: one-row Summary table on its own line, then the two status lists at half width each. */
+.outcome-breakdown-split { display: block; max-width: none; }
+.outcome-summary { margin-bottom: 22px; }
+.outcome-summary .outcome-group-heading { padding-top: 2px; }
+.outcome-summary-table { width: 100%; font-size: 13px; }
+.outcome-summary-table th, .outcome-summary-table td { padding: 4px 6px; text-align: right; white-space: nowrap; }
+.outcome-summary-table thead th { font-size: 10px; }
+.outcome-summary-button { width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; text-align: right; cursor: pointer; }
+.outcome-summary-button:hover, .outcome-summary-button:focus-visible { background: color-mix(in srgb, var(--green) 10%, var(--white)); }
+.outcome-summary-button.selected { background: color-mix(in srgb, var(--green) 18%, var(--white)); box-shadow: inset 0 -2px var(--green); }
+.outcome-summary-button:disabled { cursor: default; color: var(--muted); background: transparent; }
+.outcome-summary-table td:last-child .outcome-summary-button { font-weight: 650; }
+.outcome-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 28px; align-items: start; }
+.outcome-breakdown-split .outcome-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .outcome-breakdown-split .outcome-lists { grid-template-columns: minmax(0, 1fr); } }
+.outcome-tables > .outcome-summary-scroll { flex: 1 0 100%; }
+/* Solver-Problem Pairs: room between the pane heading and the filter field. */
+#remote-data[open] > .task-filter-row { margin-top: 16px; }
