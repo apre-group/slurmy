@@ -343,6 +343,16 @@ def render(command: str, replacements: dict[str, str]) -> str:
     return result
 
 
+_CLUSTER_EXECUTABLE = re.compile(r'^((?:\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*|exec)\s+)*\s*)cluster:')
+
+
+def cluster_command(command: str) -> str:
+    """Drop the builder's cluster: marker from the executable. It only records that
+    the executable already exists on the cluster (an absolute path, ~/path or a
+    command name), so the command runs there exactly as written."""
+    return _CLUSTER_EXECUTABLE.sub(r'\1', command, count=1)
+
+
 def relocate(command: str, paths: Sequence[Path]) -> str:
     # Replace complete shell words (including quoted paths). Do not rewrite
     # arbitrary substrings inside scripts, regular expressions or other words.
@@ -398,7 +408,8 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     problems = {Path(t["problem"]) for t in tasks if not t['remote_problem']}
     packaged_roots = set(roots + [Path(t['solver_root']) for t in tasks] + [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom'])
     for task in tasks:
-        lexer = shlex.shlex(task['command'], posix=True, punctuation_chars=True)
+        command = cluster_command(task['command'])
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         command_paths = [Path(word) for word in lexer
                          if word.startswith('/') and (Path(word) in problems or
@@ -415,7 +426,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
             post_values={**values, 'stdout':'"$1"', 'stderr':'"$2"', 'solver':shlex.quote(task['solver'])}
             task['remote_postprocessor_command']=render(relocate(task['postprocessor_command'],post_paths),post_values)
             task['postprocessor_explicit_streams']=bool({'stdout','stderr'} & set(PLACEHOLDER.findall(task['postprocessor_command'])))
-        task["remote_command"] = solver_environment.exports(task["environment"], values) + render(relocate(omit_unlimited_arguments(task["command"], task), command_paths), values)
+        task["remote_command"] = solver_environment.exports(task["environment"], values) + render(relocate(omit_unlimited_arguments(command, task), command_paths), values)
         values["solver_command"] = '/bin/bash "$CALL_DIR/solver.sh"'
         for name in ("watcher_log", "var_file", "solver_log"):
             values[name] = '"${' + name.upper() + '}"'

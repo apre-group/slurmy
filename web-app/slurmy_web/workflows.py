@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shlex
 import shutil
+import subprocess
 import tempfile
 import time
 
@@ -107,8 +108,47 @@ def build_script(value, base=None):
     return existing(words[0],base=base), tuple(words[1:])
 
 
-def validate_solver_command(command, directory, build_on_cluster=False):
-    """Check the executable without executing user-supplied command text."""
+CLUSTER_PREFIX = 'cluster:'
+_LEADING_WORDS = re.compile(r'^((?:\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*|exec)\s+)*\s*)')
+
+
+def mark_cluster_executable(command):
+    """Put the cluster: prefix on the command's executable (after any VAR=value or exec words)."""
+    lead = _LEADING_WORDS.match(command).group(1)
+    rest = command[len(lead):]
+    return command if rest.startswith(CLUSTER_PREFIX) else lead + CLUSTER_PREFIX + rest
+
+
+def check_cluster_executable(executable, host):
+    """Look for an executable on the cluster's login node without running it.
+    Returns the resolved path, None when it is not there, or raises OSError when
+    the cluster cannot be reached."""
+    from ssh_transport import connection_options, run_ssh
+    if executable.startswith('~/'):
+        target = '"$HOME"/' + shlex.quote(executable[2:])
+    elif executable.startswith('/'):
+        target = shlex.quote(executable)
+    else:
+        target = None
+    if target:
+        remote = f'p={target}; test -f "$p" && test -x "$p" && printf "%s\\n" "$p"'
+    else:
+        remote = 'command -v -- ' + shlex.quote(executable)
+    result = run_ssh(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, remote],
+                     capture_output=True, text=True, timeout=25, check=False)
+    if result.returncode == 255:
+        raise OSError('cannot reach ' + host)
+    found = result.stdout.strip().splitlines()
+    return found[-1] if result.returncode == 0 and found else None
+
+
+def validate_solver_command(command, directory, build_on_cluster=False, host='local'):
+    """Check the executable without executing user-supplied command text.
+
+    An executable written as cluster:PATH (or cluster:NAME, cluster:~/PATH) lives
+    on the cluster and is checked there. One that is not found on this computer is
+    also looked for on the cluster; when found, the returned command carries the
+    cluster: prefix so the builder can show where it runs."""
     root = existing(directory, 'directory')
     words = shlex.split(command or '')
     while words and (re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=.*', words[0]) or words[0] == 'exec'):
@@ -116,8 +156,29 @@ def validate_solver_command(command, directory, build_on_cluster=False):
     if not words:
         raise ValueError('Enter a solver executable in the command.')
     executable = words[0]
+    on_cluster = executable.startswith(CLUSTER_PREFIX)
+    if on_cluster:
+        executable = executable[len(CLUSTER_PREFIX):]
+        if not executable:
+            raise ValueError('Put the executable path or name right after cluster:, for example cluster:/home/me/bin/solver.')
     if '{{' in executable or '$' in executable or '`' in executable:
         raise ValueError('Use an explicit executable path at the start of the solver command.')
+    if on_cluster:
+        if host == 'local':
+            raise ValueError('cluster: executables need a cluster; this workflow runs on this computer.')
+        if build_on_cluster:
+            raise ValueError('A cluster: executable already exists on the cluster, so it cannot also be built from the solver root.')
+        cluster_style = executable.startswith(('/', '~/')) or '/' not in executable
+        if not cluster_style:
+            raise ValueError('After cluster:, give an absolute path (/…), a path in your cluster home (~/…), or a command name.')
+        try:
+            found = check_cluster_executable(executable, host)
+        except (OSError, subprocess.TimeoutExpired):
+            return dict(path=executable, command=command, cluster=True,
+                        message=f'Could not reach {host} to check {executable}; it is assumed to exist on the cluster.')
+        if not found:
+            raise ValueError(f'Not found on the cluster ({host}), or not executable: {executable}')
+        return dict(path=found, command=command, cluster=True, message='Found on the cluster: ' + found)
     path = path_at(executable, root)
     if not path.is_file() and '/' not in executable and not build_on_cluster:
         system = shutil.which(executable)
@@ -126,6 +187,17 @@ def validate_solver_command(command, directory, build_on_cluster=False):
     if not path.exists():
         if build_on_cluster and path.is_relative_to(root):
             return dict(path=str(path), message='Executable will be produced by the cluster build: '+str(path))
+        # Not on this computer: an absolute path, ~/ path or command name may be on the cluster.
+        if host != 'local' and not build_on_cluster and (executable.startswith(('/', '~/')) or '/' not in executable):
+            try:
+                found = check_cluster_executable(executable, host)
+            except (OSError, subprocess.TimeoutExpired):
+                found = None
+            if found:
+                return dict(path=found, command=mark_cluster_executable(command), cluster=True,
+                            message='Found on the cluster, so marked cluster: ' + found)
+            raise ValueError(f'Solver executable not found on this computer or on the cluster ({host}): {executable}. '
+                             'Write cluster: before it if it exists only on the cluster.')
         raise ValueError('Solver executable does not exist: '+str(path))
     if not path.is_file():
         raise ValueError('Solver executable is not a file: '+str(path))
@@ -890,7 +962,7 @@ def copyable_solver_configurations(directory):
         card['postprocessor_override'] = True
         card['threads_per_core'] = card['threads_per_core'] or '1'
         if not card['solver_name']:
-            card['solver_name'] = Path(shlex.split(card['command'])[0]).name if card['command'].strip() else 'Solver'
+            card['solver_name'] = Path(shlex.split(card['command'])[0].removeprefix(CLUSTER_PREFIX)).name if card['command'].strip() else 'Solver'
         card['solver_directory'] = str(path_at(card['solver_directory'], directory))
         key = tuple(card.values())
         if key in seen:

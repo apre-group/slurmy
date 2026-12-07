@@ -1139,7 +1139,7 @@ def create_app():
     def validate_solver_command():
         data = request.get_json() or {}
         return jsonify(workflows.validate_solver_command(data.get('command'), data.get('directory'),
-                                                         data.get('build_on_cluster') is True))
+                                                         data.get('build_on_cluster') is True, host()))
 
     @app.post('/api/validate-solver-cores')
     def validate_solver_cores():
