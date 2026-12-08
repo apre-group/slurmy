@@ -948,6 +948,13 @@ def create_app():
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
         return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh)
 
+    @app.post('/api/native-pick')
+    def native_pick():
+        # The server runs on the user's own computer, so it can show the system's file dialog.
+        from .native_picker import pick
+        data = request.get_json() or {}
+        return jsonify(pick(data.get('kind'), data.get('start', ''), data.get('title', '')))
+
     @app.get('/api/jobs/<job_id>/tasks/<int:task_id>')
     def job_task(job_id, task_id):
         job = job_snapshot(job_id)

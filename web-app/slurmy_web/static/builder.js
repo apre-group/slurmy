@@ -318,7 +318,32 @@ if(document.body.dataset.page==='new'){
   finally{if(request===browseRequest)pendingDirectory=null;}
  }
  function closeAncestors(){const menu=$('#path-ancestors');menu.hidden=true;$('#path-ancestors-toggle').setAttribute('aria-expanded','false');$('#path-location').setAttribute('aria-expanded','false');}
- function setupBrowsers(root){root.querySelectorAll('[data-path]').forEach(input=>{if(input.dataset.browserReady)return;input.dataset.browserReady='true';const choose=button(['glob','axiom_glob'].includes(input.name)?'Browse local…':'Browse…',()=>{pickedInput=input;const current=input.value.trim();remoteBrowser=false;let start=input._sourceSelect?.value==='cluster'||current.startsWith('tptp://')?'':current;
+ // Local browsing uses the system's own file dialog (shown by the Slurmy server on this computer),
+ // falling back to the built-in browser when none is available (WSL, no desktop, an error).
+ let nativePickerUnavailable=false;
+ async function nativePick(kind,start,title,control){
+  if(nativePickerUnavailable)return null;
+  if(control)control.disabled=true;
+  try{const result=await api('/api/native-pick',{kind,start,title});if(result.unavailable){nativePickerUnavailable=true;return null;}return result;}
+  catch{nativePickerUnavailable=true;return null;}
+  finally{if(control)control.disabled=false;}
+ }
+ function quotedFirstWord(value,path){const first=value.match(/^(?:'[^']*'|"[^"]*"|\S+)/)?.[0]||'';return "'"+path.replace(/'/g,"'\\''")+"'"+value.slice(first.length);}
+ async function nativeBrowse(input,start,control){
+  const kind={directory:'directory',file:'file','build-script':'file',glob:'any'}[input.dataset.path];if(!kind)return false;
+  const label=(input.closest('label')?.childNodes[0]?.textContent||'').trim();
+  const result=await nativePick(kind,start,label?`Choose: ${label}`:'',control);
+  if(!result)return false;
+  if(result.cancelled)return true;
+  const path=result.path;
+  if(input.dataset.path==='build-script')input.value=quotedFirstWord(input.value,path);
+  else if(input.dataset.path==='glob')input.value=result.directory?path.replace(/\/$/,'')+(input.name==='axiom_glob'?'/**/*.ax':'/**/*.p'):path;
+  else input.value=path;
+  if(input._sourceSelect)input._sourceSelect.value='local';
+  delete input.dataset.validated;input.dispatchEvent(new Event('input',{bubbles:true}));validatePath(input);
+  return true;
+ }
+ function setupBrowsers(root){root.querySelectorAll('[data-path]').forEach(input=>{if(input.dataset.browserReady)return;input.dataset.browserReady='true';const choose=button(['glob','axiom_glob'].includes(input.name)?'Browse local…':'Browse…',async()=>{pickedInput=input;const current=input.value.trim();remoteBrowser=false;let start=input._sourceSelect?.value==='cluster'||current.startsWith('tptp://')?'':current;
    if(input.dataset.path==='glob'&&input._sourceSelect?.value!=='cluster'){
     if(/\.(?:p|tptp|zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i.test(current))start=current.replace(/\/[^/]*$/,'');
     const cuts=['*','?','['].map(mark=>current.indexOf(mark)).filter(index=>index>=0);
@@ -327,7 +352,10 @@ if(document.body.dataset.page==='new'){
    }
    if(input.dataset.path==='build-script'){const word=current.match(/^(?:'([^']*)'|"([^"]*)"|(\S+))/);start=(word?.slice(1).find(Boolean)||'').replace(/\/[^/]*$/,'');}
    if(input.dataset.path==='file')start=current.replace(/\/[^/]*$/,'');
-   $('#path-select-directory').hidden=['file','build-script'].includes(input.dataset.path);picker.showModal();browse((current!==input.placeholder&&start.startsWith('/')?start:'')||localDirectory);},'secondary path-browse');
+   const initial=(current!==input.placeholder&&start.startsWith('/')?start:'')||localDirectory;
+   if(await nativeBrowse(input,initial,choose))return;
+   pickedInput=input;remoteBrowser=false;
+   $('#path-select-directory').hidden=['file','build-script'].includes(input.dataset.path);picker.showModal();browse(initial);},'secondary path-browse');
    const row=el('div',undefined,'path-input-row');input.replaceWith(row);
    if(['glob','axiom_glob'].includes(input.name))input.setAttribute('aria-label',input.name==='glob'?'Problem path or glob':'Axiom path or glob');
    if(['glob','axiom_glob'].includes(input.name)&&rootValue('host')!=='local'){
@@ -350,7 +378,7 @@ if(document.body.dataset.page==='new'){
  picker.addEventListener('click',event=>{if(!event.target.closest('.path-combobox'))closeAncestors();});
  $('#path-parent').addEventListener('click',()=>browse($('#path-parent').dataset.path));$('#path-ancestors-toggle').addEventListener('click',()=>{const menu=$('#path-ancestors');menu.hidden=!menu.hidden;const expanded=String(!menu.hidden);$('#path-ancestors-toggle').setAttribute('aria-expanded',expanded);$('#path-location').setAttribute('aria-expanded',expanded);});$('#path-location').addEventListener('blur',event=>{if(picker.open&&event.target.value.trim()!==pickerDirectory){closeAncestors();browse(event.target.value.trim(),false);}});$('#path-location').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();closeAncestors();browse(event.target.value,false);}else if(event.key==='Escape')closeAncestors();});
  $('#path-select-directory').addEventListener('click',()=>{if(!pickedInput)return;const kind=pickedInput.dataset.path;if(kind==='file')return;pickedInput.value=(pickerDirectory==='/'?'':pickerDirectory.replace(/\/$/,''))+(kind==='glob'?(pickedInput.name==='axiom_glob'?'/**/*.ax':'/**/*.p'):'');if(pickedInput._sourceSelect)pickedInput._sourceSelect.value=remoteBrowser?'cluster':'local';picker.close();validatePath(pickedInput);});
- $('#limiter-browse').addEventListener('click',()=>{const invocation=$('[name="limiter"]');const current=invocation.value.trim()||invocation.placeholder;const first=current.match(/^(?:'[^']*'|"[^"]*"|\S+)/)?.[0]||'';remoteBrowser=false;const binary=first.replace(/^['"]|['"]$/g,'');pickedInput={dataset:{path:'file'},value:binary};pickedPathCallback=path=>{const rest=current.slice(first.length).trimStart();const quoted="'"+path.replace(/'/g,"'\\''")+"'";invocation.value=quoted+(rest?' '+rest:'');invocation.refreshShell?.();updateLimiterStatus();};$('#path-select-directory').hidden=true;picker.showModal();browse((binary.startsWith('/')?binary.replace(/\/[^/]*$/,''):'')||localDirectory);});
+ $('#limiter-browse').addEventListener('click',async()=>{const invocation=$('[name="limiter"]');const current=invocation.value.trim()||invocation.placeholder;const first=current.match(/^(?:'[^']*'|"[^"]*"|\S+)/)?.[0]||'';remoteBrowser=false;const binary=first.replace(/^['"]|['"]$/g,'');pickedInput={dataset:{path:'file'},value:binary};pickedPathCallback=path=>{const rest=current.slice(first.length).trimStart();const quoted="'"+path.replace(/'/g,"'\\''")+"'";invocation.value=quoted+(rest?' '+rest:'');invocation.refreshShell?.();updateLimiterStatus();};const initial=(binary.startsWith('/')?binary.replace(/\/[^/]*$/,''):'')||localDirectory;const native=await nativePick('file',initial,'Choose the resource limiter executable',$('#limiter-browse'));if(native){if(native.path){const callback=pickedPathCallback;pickedPathCallback=null;callback(native.path);}else pickedPathCallback=null;return;}$('#path-select-directory').hidden=true;picker.showModal();browse(initial);});
  // Repeated card fields are read from their card, never from a flattened form.
  function rootValue(name){return name==='host'?document.body.dataset.host:form.querySelector(`[name="${name}"]`).value;}
  function updateStepStates(){
