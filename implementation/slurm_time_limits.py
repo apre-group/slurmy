@@ -62,7 +62,7 @@ def evaluate(partition_info, associations, qos_info, account, user):
     # SLURM accepts whole minutes; rounding UP could exceed the limit.
     if limit is not None:
         limit = limit//60*60
-        if limit<60:raise ValueError('SLURM reports a wall-time limit shorter than one scheduling minute.')
+        if limit<60:raise ValueError('SLURM reports a WC time limit shorter than one scheduling minute.')
     return dict(limit_seconds=limit, partition_limit_seconds=partition_limit,
                 account=account, qos=','.join(sorted(candidates-{''})),
                 partition_time_override=bool(override),
