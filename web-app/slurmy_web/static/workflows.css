@@ -750,11 +750,18 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 #pairs-matrix-table thead .matrix-success-row th { top: 27px; font-size: 12px; font-weight: 650; border-bottom: 2px solid var(--line); }
 #pairs-matrix-table .matrix-total { text-align: right; font-variant-numeric: tabular-nums; }
 #pairs-matrix-table tbody th { position: sticky; left: 0; z-index: 1; background: var(--white); text-align: left; font-weight: 600; }
-#pairs-matrix-table .matrix-cell { text-align: right; font-variant-numeric: tabular-nums; }
+#pairs-matrix-table .matrix-cell { font-variant-numeric: tabular-nums; }
+#pairs-matrix-table .matrix-entry { display: flex; justify-content: space-between; gap: 10px; }
+#pairs-matrix-table .matrix-times { text-align: right; }
 /* Fixed hues mixed with the theme background, so they read as green and pink in every theme. */
 #pairs-matrix-table td.matrix-success { background: color-mix(in srgb, #2f9e62 16%, var(--white)); }
 #pairs-matrix-table td.matrix-nosuccess { background: color-mix(in srgb, #d9546f 13%, var(--white)); }
 #pairs-matrix-table td.matrix-unfinished, #pairs-matrix-table td.matrix-missing { background: transparent; color: var(--muted); }
 #pairs-matrix-table td.matrix-clickable { cursor: pointer; }
 #pairs-matrix-table td.matrix-clickable:hover, #pairs-matrix-table td.matrix-clickable:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 35%, transparent); outline-offset: -2px; }
+/* Status values (badges and matrix codes) in a fixed-width font, so equal-length codes take equal space. */
+.badge, #pairs-matrix-table .matrix-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0; }
+.badge { font-size: 11px; }
+/* Vertical lines between the Problem column and each solver column. */
+#pairs-matrix-table th + th, #pairs-matrix-table th + td, #pairs-matrix-table td + td { border-left: 1px solid var(--line); }
 

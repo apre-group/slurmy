@@ -734,7 +734,8 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const td=el('td',undefined,'matrix-cell');
   if(!entry){td.textContent='—';td.classList.add('matrix-missing');return td;}
   const times=pairTimes(entry.cpu,entry.wall);
-  td.textContent=times?`${entry.code}: ${times}`:entry.code;
+  // Status on the left, the two times on the right of the cell.
+  const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
   const unfinished=entry.finished===false||/^(pending|running)$/.test(entry.code);
   td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
   td.title=`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
