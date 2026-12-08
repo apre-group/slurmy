@@ -214,7 +214,7 @@ function clusterTasksForUser(data) {
   function slurmyCell(job) {
     const result = cell('');
     if (job.slurmy) { result.replaceChildren(taskBatchLink(job)); }
-    if(job.active_call){const current=document.createElement('a');current.className='cluster-active-call';current.href=`/jobs/${encodeURIComponent(job.slurmy_id)}?${new URLSearchParams({host,call:job.active_call.id})}`;current.textContent=`${job.active_call.solver} — ${job.active_call.problem.split('/').pop()}`;current.title=job.active_call.problem;result.append(current);}
+    if(job.active_call){const current=document.createElement('a');current.className='cluster-active-call';current.href=`/jobs/${encodeURIComponent(job.slurmy_id)}?${new URLSearchParams({host,call:job.active_call.id})}`;current.replaceChildren(document.createTextNode(`${job.active_call.solver} — `),Object.assign(document.createElement('span'),{className:'problem-name',textContent:job.active_call.problem.split('/').pop()}));current.title=job.active_call.problem;result.append(current);}
     return result;
   }
   function renderCoreUsage(data) {
@@ -326,7 +326,7 @@ function clusterTasksForUser(data) {
           call.className = 'cluster-active-call';
           const detail = document.createElement('a');
           detail.href = `/jobs/${encodeURIComponent(job.slurmy_id)}?${new URLSearchParams({host, call: job.active_call.id})}`;
-          detail.textContent = `${job.active_call.solver} — ${job.active_call.problem.split('/').pop()}`;
+          detail.replaceChildren(document.createTextNode(`${job.active_call.solver} — `), Object.assign(document.createElement('span'), {className: 'problem-name', textContent: job.active_call.problem.split('/').pop()}));
           const identifiers = document.createElement('div');identifiers.className = 'cluster-pair-identifiers';
           identifiers.append(document.createTextNode(`Solver-problem pair ${job.active_call.id}`));
           if (taskBatchId(job) != null) identifiers.append(document.createTextNode(' · '), taskBatchLink(job));

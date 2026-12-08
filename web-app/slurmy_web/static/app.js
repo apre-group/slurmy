@@ -454,13 +454,19 @@ function refreshLabel(data){
 }
 async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
 // ID · Solver · Problem · Status · CPU · WC · Memory · Node · SLURM ID, as in the pair's table row.
+function showPairHeading(task){
+ const title=$('#output-title'),problem=task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'';
+ const heading=pairHeading(task),at=problem?heading.indexOf(problem):-1;
+ if(at<0){title.textContent=heading;return;}
+ title.replaceChildren(document.createTextNode(heading.slice(0,at)),el('span',problem,'problem-name'),document.createTextNode(heading.slice(at+problem.length)));
+}
 function pairHeading(task){
  const parts=[String(task.id),task.solver,task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'',task.state?szsCode(task.state):'',
   task.cpu!=null?`CPU ${duration(task.cpu)}`:'',task.wall!=null?`WC ${duration(task.wall)}`:'',task.memory!=null?memory(task.memory):'',task.node||'',task.slurm_id||''];
  return parts.filter(Boolean).join(' · ');
 }
 async function openOutput(task){
- const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;text('#output-title',pairHeading(task));highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
+ const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;showPairHeading(task);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/output/${task.id}?`+params({}));selectedOutput=data;if($('#stream').value==='solver_combined'&&!data.streams.solver_combined?.exists)$('#stream').value='solver';renderOutput();}catch(error){text('#output-text',error.message);}
 }
 async function openDiagnostic(task){
@@ -510,7 +516,7 @@ async function fetchJob(fresh=false){
  renderOutcomes(data.outcomes);
  window.refreshPairsMatrix?.();
  const tasks=$('#tasks-body');if(jobStatusTooltip)jobStatusTooltip.hidden=true;tasks.replaceChildren();
- for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.title=task.problem;const inspect=task.output?button('Inspect →',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log →',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
+ for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.classList.add('problem-name');problem.title=task.problem;const inspect=task.output?button('Inspect →',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log →',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
  if(!data.tasks.length)tasks.append(tableRow(['No matching solver-problem pairs.','','','','','','','','']));
  text('#page-label',`${data.matched} matching solver-problem pairs ·`);$('#task-page').value=taskPage+1;$('#task-page').max=lastPage+1;text('#task-page-count',lastPage+1);$('#previous').disabled=taskPage===0;$('#next').disabled=(taskPage+1)*perPage>=data.matched;
  const selected=new URLSearchParams(location.search).get('call');if(selected&&data.tasks.some(task=>String(task.id)===selected)){const url=new URL(location.href);url.searchParams.delete('call');history.replaceState(null,'',url);openOutput(data.tasks.find(task=>String(task.id)===selected));}
@@ -751,7 +757,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const body=el('tbody');
   for(const row of data.rows){
    const tr=el('tr'),name=el('th');name.scope='row';const first=row.cells.find(Boolean);
-   const text=first?link(row.name,`/jobs/${jobId}/problems/${first.id}?`+params({})):el('span',row.name);text.title=row.problem;name.append(text);
+   const text=first?link(row.name,`/jobs/${jobId}/problems/${first.id}?`+params({})):el('span',row.name);text.classList.add('problem-name');text.title=row.problem;name.append(text);
    tr.append(name,...row.cells.map(cell));body.append(tr);
   }
   if(!data.rows.length){const tr=el('tr'),td=el('td','No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}

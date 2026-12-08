@@ -764,4 +764,9 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 .badge { font-size: 11px; }
 /* Vertical lines between the Problem column and each solver column. */
 #pairs-matrix-table th + th, #pairs-matrix-table th + td, #pairs-matrix-table td + td { border-left: 1px solid var(--line); }
+/* Names are shown exactly as written: row headings (problem and solver names) and the exact-count
+   tables' headings are never upper-cased by the general table-heading style. */
+th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing: 0; }
+/* Problem file names always in a fixed-width font. */
+.problem-name, #problem-name, #problem-path, textarea[name="problem_selection"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0; }
 

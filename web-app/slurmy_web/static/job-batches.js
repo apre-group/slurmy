@@ -31,7 +31,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
    const table=el('table'),head=el('thead'),body=el('tbody'),scroll=el('div',undefined,'table-scroll');
    const headings=el('tr');for(const name of (prepared?['Order','Pair ID','Solver','Problem']:['Order','Pair ID','Solver','Problem','Status','Output']))headings.append(el('th',name));head.append(headings);table.append(head,body);scroll.append(table);
    for(const task of data.tasks){
-    const problem=prepared?el('span',task.problem.split('/').pop()||'—'):link(task.problem.split('/').pop()||'—',`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.title=task.problem;
+    const problem=prepared?el('span',task.problem.split('/').pop()||'—','problem-name'):link(task.problem.split('/').pop()||'—',`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.classList.add('problem-name');problem.title=task.problem;
     const solver=el('span',task.solver||'—');solver.title=task.command;
     const inspect=task.output?button('Inspect output',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log',()=>openDiagnostic(task)):'—';
     body.append(tableRow(prepared?[String(task.position),String(task.id),solver,problem]:[String(task.position),String(task.id),solver,problem,taskStatus(task),inspect]));
