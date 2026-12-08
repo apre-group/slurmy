@@ -27,8 +27,9 @@ if(document.body.dataset.page==='new'){
   }}finally{if(activeBuilderOperation===operationId){activeBuilderOperation=null;$('#builder-cancel').hidden=true;}reader.cancel().catch(()=>{});}
   throw new Error('The progress stream ended before the workflow operation completed.');
  }
+ let workflowResources=null; // workflow-level resources section, created before solvers load
  function prefillExamples(root){root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(input=>{if(!input.value && !['glob','account'].includes(input.name))input.value=input.placeholder;});}
- function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
+ function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
  $('#add-configuration').addEventListener('click',()=>{const card=add('configuration-template','configurations');$('#builder-error').hidden=true;visibility();card.scrollIntoView({behavior:'smooth',block:'start'});});
  $('#add-glob').addEventListener('click',()=>add('glob-template','globs'));
  $('#add-axiom-glob').addEventListener('click',()=>add('axiom-glob-template','axiom-globs'));
@@ -37,13 +38,24 @@ if(document.body.dataset.page==='new'){
   if(role==='limiter'&&values?.mode==='none'&&values.root===`${repoRoot}/implementation/build/runsolver`){values={...values,script:values.script||`${repoRoot}/implementation/build/runsolver/build.sh`,source:values.source||`${repoRoot}/implementation/build/runsolver/source`,artifact:values.artifact||'runsolver'};}
   const node=add('resource-template',role==='limiter'?'limiter-resources':'solver-resources');node.dataset.resourceRole=role;node.dataset.resourceOrder=resourceOrder++;const caption=$('h3',node);const toggle=$('.collapse-toggle',caption);caption.textContent=role==='limiter'?'Limiter Resource':'Cluster Build for Imported Solver';if(toggle){toggle.setAttribute('aria-label',`Collapse ${caption.textContent}`);caption.prepend(toggle);}if(role==='solver')node.querySelector('[name="artifact"]').placeholder='solver';else $('.remove',node).hidden=true;fill(node,values);if(role==='limiter'){
   const option=$('[data-limiter-build-option]',node),checkbox=$('[data-limiter-build-toggle]',node),mode=$('.resource-mode',node);
-  option.hidden=false;
+  option.hidden=true; // the "Remote build" dropdown replaces the old checkbox, as for solvers
+  const current=mode.value,local=document.body.dataset.host==='local';
+  mode.replaceChildren(Object.assign(el('option','No build — use the limiter as-is'),{value:'none'}),Object.assign(el('option',local?'Build locally from source':'Build on the cluster from source'),{value:'script'}));
+  if(current==='commands')mode.append(Object.assign(el('option','Run Bash build commands'),{value:'commands'})); // keep an older saved choice
+  mode.value=current;
+  const rootLabel=node.querySelector('[name="root"]').closest('label');node._rootInput=rootLabel.querySelector('input');
+  rootLabel.firstChild.textContent='Limiter root directory';
+  // Same field order as a solver's build: Build on every run?, Source directory, Build script, then the limiter's executable.
+  const buildFields=$('[data-resource-build]',node),sourceLabel=buildFields.querySelector('[name="source"]').closest('label');
+  sourceLabel.after(node.querySelector('[data-recipe="script"]'),node.querySelector('[data-recipe="commands"]'));
+  const artifactLabel=buildFields.querySelector('[name="artifact"]').closest('label');if(artifactLabel.firstChild.nodeType===3)artifactLabel.firstChild.textContent='Expected executable relative to the limiter root';
+  $('#limiter-invocation-section .solver-section-body').prepend(rootLabel);
   checkbox.addEventListener('change',()=>{if(checkbox.checked){mode.value=node.dataset.lastBuildMode||'script';}else{if(mode.value!=='none')node.dataset.lastBuildMode=mode.value;mode.value='none';}});
   updateLimiterStatus();
  }return node;}
  $('#add-solver-resource').addEventListener('click',()=>{addResource('solver',{mode:'script',artifact:''});visibility();});
  function setCardCollapsed(card,collapsed){card.classList.toggle('collapsed',collapsed);const toggle=card.querySelector(':scope > .collapse-header .collapse-toggle');if(toggle){toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=`${collapsed?'Expand':'Collapse'} section`;}if(card.matches('.configuration'))configurationTitle(card);}
- function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);}
+ function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);if(node?.closest?.('#workflow-defaults'))openWorkflowDefaults();}
  function configurationTitle(card){const name=card.querySelector('[name="solver_name"]').value.trim(),caption=$('h3',card);const toggle=$('.collapse-toggle',caption);caption.textContent=name||'New solver';if(toggle){toggle.setAttribute('aria-label',`${card.classList.contains('collapsed')?'Expand':'Collapse'} ${caption.textContent}`);caption.prepend(toggle);}}
  function nameFileContents(files){return files.map(file=>file.content).join('\n');}
  function renderNameFiles(row){
@@ -192,6 +204,33 @@ if(document.body.dataset.page==='new'){
 
  $('[name="limiter_mode"]').value='inline';$('[name="limiter_file"]').value='';
  if(!editing&&!initial.limiter){$('[name="limiter_mode"]').value='inline';$('[name="limiter"]').value=`${repoRoot}/implementation/build/runsolver/runsolver --cpu-limit {{cpu_limit}} --wall-clock-limit {{wc_limit}} --rss-swap-limit {{mem_limit_mib}} --timestamp --add-eof --watcher-data {{watcher_log}} --var {{var_file}} --solver-data {{solver_log}} {{solver_command}}`;}
+ // Workflow-level solver-problem pair resources: the same fields as each solver's section, used as the
+ // starting values for new solvers and by each solver's "Reset to workflow" button.
+ const RESOURCE_FIELDS=['wc_limit','omit_wc_limit','cpu_limit','omit_cpu_limit','mem_limit','omit_mem_limit','exclusive_node','exclusive_cpu','cores','threads_per_core'];
+ workflowResources=(()=>{
+  // The same fields as a solver's resources section, as the first group inside "Workflow defaults".
+  const body=$('#configuration-template').content.querySelector('[data-solver-section="limits"] .solver-section-body').cloneNode(true);
+  body.querySelector('.resources-reset')?.remove();
+  const section=el('div',undefined,'workflow-default-group');section.id='workflow-resources';section.dataset.solverSection='limits';
+  const heading=el('div',undefined,'workflow-default-heading'),status=el('span','Checking…','solver-section-status');status.setAttribute('aria-live','polite');
+  heading.append(el('span','Solver-problem pair resources'),status);
+  section.append(heading,body);
+  $('#workflow-postprocessing').before(section);
+  prefillExamples(section);section.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';
+  const saved=initial.pair_resources;
+  if(saved&&typeof saved==='object'){
+   fill(section,Object.fromEntries(RESOURCE_FIELDS.filter(name=>name in saved).map(name=>[name,saved[name]])));
+   section.querySelector('[name="cpu_limit"]').dataset.cpuAuto=String(saved.cpu_auto===true||!('cpu_limit' in saved));
+  }
+  queueMicrotask(()=>{checkThreads(section.querySelector('[name="threads_per_core"]'));updateWorkflowResources(section);});
+  return section;
+ })();
+ function workflowResourceValues(){const values=Object.fromEntries(RESOURCE_FIELDS.map(name=>[name,workflowResources.querySelector(`[name="${name}"]`).value]));const cores=workflowResources.querySelector('[name="cores"]');values.cores=cores.value||cores.dataset.coreRequest||'1';values.cpu_auto=workflowResources.querySelector('[name="cpu_limit"]').dataset.cpuAuto==='true';return values;}
+ function applyWorkflowResources(card){
+  const values=workflowResourceValues();
+  for(const name of RESOURCE_FIELDS){const field=card.querySelector(`[name="${name}"]`);if(!field)continue;if(name==='cores')setCoreRequest(field,values.cores);else field.value=values[name];}
+  card.querySelector('[name="cpu_limit"]').dataset.cpuAuto=String(values.cpu_auto);
+ }
  for(const values of initial.configurations||[]){const card=add('configuration-template','configurations');fill(card,{...values,solver_name:values.solver_name||values.command?.trim().split(/\s+/)[0]?.split('/').pop()||''});const resource=(initial.resources||[]).find(item=>item.role==='solver'&&item.root===values.solver_directory);if(resource)fill(card,{build_mode:resource.mode,build_source:resource.source,build_script:resource.script,build_policy:resource.build_policy||'always'});setCardCollapsed(card,true);}
  const globs=initial.globs?.length?initial.globs:[];for(const [index,value] of globs.entries())fill(add('glob-template','globs'),value===null?null:{glob:value,problem_selection:initial.problem_selections?.[index]||'',problem_selection_mode:initial.problem_selection_modes?.[index],problem_selection_files:initial.problem_selection_files?.[index]});
  for(const value of initial.axiom_globs?.length?initial.axiom_globs:document.body.dataset.host==='local'?[]:[`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/Axioms/**/*.ax`])fill(add('axiom-glob-template','axiom-globs'),{axiom_glob:value});
@@ -259,7 +298,7 @@ if(document.body.dataset.page==='new'){
   try{const choice=await api('/api/limiter-configuration?'+params({directory:limiterWorkflow.value}));if(request!==limiterRequest)return;limiterChoice=choice;highlightShell(limiterPreview,`${choice.invocation}\nRoot: ${choice.resource.root}\nBuild: ${choice.resource.mode==='script'?choice.resource.script:choice.resource.mode==='commands'?'Inline commands':'No build'}`);limiterConfirm.disabled=false;}
   catch(error){if(request!==limiterRequest)return;limiterCopyError(error.message);limiterPreview.textContent='Could not load this limiter.';}
  });
- limiterConfirm.addEventListener('click',()=>{if(!limiterChoice)return;$('[name="limiter"]').value=limiterChoice.invocation;$('[name="limiter"]').refreshShell?.();let card=$('#limiter-resources .resource');if(!card)card=addResource('limiter');fill(card,limiterChoice.resource);visibility();for(const input of card.querySelectorAll('[data-path]')){delete input.dataset.validated;if(input.value.trim())validatePath(input);}updateLimiterStatus();limiterDialog.close();});
+ limiterConfirm.addEventListener('click',()=>{if(!limiterChoice)return;$('[name="limiter"]').value=limiterChoice.invocation;$('[name="limiter"]').refreshShell?.();let card=$('#limiter-resources .resource');if(!card)card=addResource('limiter');fill(card,limiterChoice.resource);if(card._rootInput&&limiterChoice.resource?.root!==undefined)card._rootInput.value=limiterChoice.resource.root;visibility();for(const input of [...card.querySelectorAll('[data-path]'),card._rootInput].filter(Boolean)){delete input.dataset.validated;if(input.value.trim())validatePath(input);}updateLimiterStatus();limiterDialog.close();});
  if(!limiterLoaded)addResource('limiter',editing?null:{root:`${repoRoot}/implementation/build/runsolver`,mode:'none',build_policy:'changed',script:`${repoRoot}/implementation/build/runsolver/build.sh`,artifact:'runsolver',source:`${repoRoot}/implementation/build/runsolver/source`});
  prefillExamples(form);
  const picker=$('#path-browser'),browserLocationKey='slurmy-last-browser-directory';let pickedInput=null,pickerDirectory='',pickedPathCallback=null,browseRequest=0,remoteBrowser=false,pendingDirectory=null;
@@ -322,7 +361,7 @@ if(document.body.dataset.page==='new'){
   cards.forEach((card,index)=>{card.dataset.state=names[index]&&names.filter(name=>name===names[index]).length===1&&[...card.querySelectorAll('.solver-card-section')].every(section=>section.dataset.state==='valid')?'valid':'invalid';});
   const mode=rootValue('mode');
   const basics=['name','partition'].every(name=>form.querySelector(`[name="${name}"]`)?.validity.valid&&rootValue(name).trim());
-  const solvers=mode==='interactive'?$('#workflow-postprocessing').dataset.state==='valid'&&cards.length>0&&cards.every(card=>card.dataset.state==='valid'):
+  const solvers=mode==='interactive'?$('#workflow-postprocessing').dataset.state==='valid'&&$('#workflow-resources')?.dataset.state==='valid'&&cards.length>0&&cards.every(card=>card.dataset.state==='valid'):
    mode==='jobpairs'?readyPath(form.querySelector('[name="jobpairs"]')):
    mode==='configurations'?readyPath(form.querySelector('[name="configurations_file"]')):false;
   const problems=['problem-selection','axiom-selection'].every(id=>$('#'+id)?.dataset.state==='valid');
@@ -334,7 +373,7 @@ if(document.body.dataset.page==='new'){
   const mode=rootValue('mode');document.querySelectorAll('[data-mode]').forEach(n=>n.hidden=n.dataset.mode!==mode);const problemGlobs=$('#problem-glob-selection');if(problemGlobs)problemGlobs.hidden=mode==='jobpairs';else $('#problem-selection').hidden=mode==='jobpairs';
   $('#problems-from-jobpairs').hidden=mode!=='jobpairs';updateProblemStatus();
   const imported=['jobpairs','configurations'].includes(mode);$('#building-create').hidden=!imported;$('#imported-build-help').hidden=!imported;
-  document.querySelectorAll('.resource').forEach(card=>{const choice=$('.resource-mode',card).value;if(card.dataset.resourceRole==='limiter'){$('[data-limiter-build-toggle]',card).checked=choice!=='none';$('.resource-mode',card).closest('label').hidden=choice==='none';}card.querySelectorAll('[data-recipe]').forEach(n=>n.hidden=n.dataset.recipe!==choice);$('[data-resource-build]',card).hidden=choice==='none';});
+  document.querySelectorAll('.resource').forEach(card=>{const choice=$('.resource-mode',card).value;if(card.dataset.resourceRole==='limiter'){$('[data-limiter-build-toggle]',card).checked=choice!=='none';$('.resource-mode',card).closest('label').hidden=false;}card.querySelectorAll('[data-recipe]').forEach(n=>n.hidden=n.dataset.recipe!==choice);$('[data-resource-build]',card).hidden=choice==='none';});
   document.querySelectorAll('.configuration').forEach(card=>{const choice=$('.solver-build-mode',card).value;$('[data-solver-build]',card).hidden=choice==='none';updateSolverStatus(card);});updateLimiterStatus();updateStepStates();
  }
  form.addEventListener('change',visibility);visibility();
@@ -356,35 +395,34 @@ if(document.body.dataset.page==='new'){
   const invocationSection=$('#limiter-invocation-section'),buildSection=$('#limiter-build-section');if(!invocationSection||!buildSection)return;
   const pathReady=input=>input&&input.value.trim()&&input.dataset.validated===input.value;
   const command=rootValue('limiter').trim();
-  const invocationReady=command&&!command.startsWith('/path/to/')&&command.includes('{{solver_command}}');
   const resources=[...$('#limiter-resources').querySelectorAll('.resource')];
+  const invocationReady=command&&!command.startsWith('/path/to/')&&command.includes('{{solver_command}}')&&resources.length>0&&resources.every(card=>pathReady(card._rootInput));
   const buildReady=resources.length>0&&resources.every(card=>{
    const field=name=>card.querySelector(`[name="${name}"]`),choice=field('mode').value;
-   if(!pathReady(field('root')))return false;
    if(choice==='none')return true;
    if(choice==='script'&&!pathReady(field('script')))return false;
    if(choice==='commands'&&!field('commands').value.trim())return false;
    return (!field('source').value.trim()||pathReady(field('source')))&&field('artifact').value.trim();
   });
   for(const [section,ready,good,bad] of [
-   [invocationSection,invocationReady,'Invocation ready','Check limiter invocation'],
-   [buildSection,buildReady,'Runtime/build ready','Check limiter root and build']]){
+   [invocationSection,invocationReady,'Runtime ready','Set root and command'],
+   [buildSection,buildReady,resources.some(card=>card.querySelector('[name="mode"]').value!=='none')?'Build ready':'No build selected','Set a valid source (or leave blank) and build script']]){
    section.dataset.state=ready?'valid':'invalid';$('.solver-section-status',section).textContent=ready?good:bad;
   }
   updateStepStates();
  }
- form.addEventListener('input',event=>{if(event.target.matches('[name="limiter"]')||event.target.closest('#limiter-resources'))updateLimiterStatus();});
+ form.addEventListener('input',event=>{if(event.target.matches('[name="limiter"],[name="root"]')||event.target.closest('#limiter-resources'))updateLimiterStatus();});
  const threadChecks=new WeakMap();
  function checkThreads(input){
   const prior=threadChecks.get(input);if(prior){clearTimeout(prior.timer);prior.controller?.abort();prior.finish();}
   const state={};state.ready=new Promise(resolve=>{state.finish=resolve;});threadChecks.set(input,state);delete input.dataset.threadValid;
   const status=input.closest('label').querySelector('.thread-validation');
-  const card=input.closest('.configuration');
+  const card=input.closest('.configuration,#workflow-resources');
   const value=input.value.trim(), selectedHost=rootValue('host'), partition=rootValue('partition');
   const report=(message,valid)=>{status.replaceChildren(document.createTextNode(message));status.className='thread-validation validation '+(valid?'valid':'invalid');input.setAttribute('aria-invalid',String(!valid));};
-  if(!/^[1-9][0-9]*$/.test(value)){report('Enter a positive whole number.',false);updateSolverStatus(card);state.finish();return;}
+  if(!/^[1-9][0-9]*$/.test(value)){report('Enter a positive whole number.',false);refreshResources(card);state.finish();return;}
   status.className='thread-validation validation';status.replaceChildren(el('span',undefined,'spinner'),document.createTextNode(' Checking compute nodes…'));input.removeAttribute('aria-invalid');
-  updateSolverStatus(card);
+  refreshResources(card);
   state.timer=setTimeout(async()=>{
    state.controller=new AbortController();
    try{
@@ -394,7 +432,7 @@ if(document.body.dataset.page==='new'){
     input.dataset.threadValid='true';report(`Valid · ${selectedHost}/${partition} supports up to ${result.supported} threads per core.`,true);
    }catch(error){if(error.name==='AbortError'||threadChecks.get(input)!==state||!input.isConnected)return;report(error.message,false);}
    finally{state.finish();}
-   updateSolverStatus(card);
+   refreshResources(card);
   },350);
  }
  form.addEventListener('input',event=>{if(event.target.name==='threads_per_core')checkThreads(event.target);else if(['host','partition'].includes(event.target.name))form.querySelectorAll('[name="threads_per_core"]').forEach(checkThreads);});
@@ -421,7 +459,7 @@ if(document.body.dataset.page==='new'){
    }catch(error){if(error.name==='AbortError'||coreTopologyState!==state)return;state.error=error.message;}
    finally{state.finish();}
    state.loading=false;
-   form.querySelectorAll('.configuration').forEach(updateSolverStatus);
+   form.querySelectorAll('.configuration,#workflow-resources').forEach(refreshResources);
   },350);
   return state;
  }
@@ -462,26 +500,48 @@ if(document.body.dataset.page==='new'){
  function syncCpuLimit(card,fill){
   const cpu=card.querySelector('[name="cpu_limit"]'),suggestion=cpu&&cpuSuggestion(card);if(!suggestion)return;
   cpu.placeholder=suggestion;
-  if(cpu.dataset.cpuAuto==='true'||(fill&&!cpu.value.trim())){if(cpu.value!==suggestion){cpu.value=suggestion;updateSolverStatus(card);}cpu.dataset.cpuAuto='true';}
+  if(cpu.dataset.cpuAuto==='true'||(fill&&!cpu.value.trim())){if(cpu.value!==suggestion){cpu.value=suggestion;refreshResources(card);}cpu.dataset.cpuAuto='true';}
  }
  form.addEventListener('input',event=>{
-  const card=event.target.closest('.configuration');if(!card)return;
+  const card=event.target.closest('.configuration,#workflow-resources');if(!card)return;
   if(event.target.name==='cpu_limit')event.target.dataset.cpuAuto='false';
   if(event.target.name==='wc_limit')syncCpuLimit(card,true);
  });
- form.addEventListener('focusout',event=>{if(event.target.name==='cpu_limit'&&!event.target.value.trim()){const card=event.target.closest('.configuration');if(card)syncCpuLimit(card,true);}});
+ form.addEventListener('focusout',event=>{if(event.target.name==='cpu_limit'&&!event.target.value.trim()){const card=event.target.closest('.configuration,#workflow-resources');if(card)syncCpuLimit(card,true);}});
  form.addEventListener('change',event=>{
-  const card=event.target.closest('.configuration');if(!card)return;
+  const card=event.target.closest('.configuration,#workflow-resources');if(!card)return;
   if(['cores','exclusive_cpu','exclusive_node'].includes(event.target.name))queueMicrotask(()=>syncCpuLimit(card,true));
   if(event.target.name==='exclusive_node'){card.querySelector('[name="exclusive_cpu"]').value='false';if(event.target.value==='true')card.querySelector('[name="cores"]').dataset.placementDefault='node';}
   if(event.target.name==='exclusive_cpu'&&event.target.value==='true'&&card.querySelector('[name="exclusive_node"]').value!=='true')card.querySelector('[name="cores"]').dataset.placementDefault='socket';
   if(event.target.name==='cores')event.target.dataset.coreRequest=event.target.value;
-  updateSolverStatus(card);
+  refreshResources(card);
  });
  form.addEventListener('click',event=>{
   if(!event.target.closest('[data-core-retry]'))return;
-  coreTopologyState=null;form.querySelectorAll('.configuration').forEach(updateSolverStatus);
+  coreTopologyState=null;form.querySelectorAll('.configuration,#workflow-resources').forEach(refreshResources);
  });
+ function resourcesReady(card){
+  const value=name=>card.querySelector(`[name="${name}"]`).value.trim();
+  const positive=name=>{const input=card.querySelector(`[name="${name}"]`);return input.value.trim()!==''&&input.validity.valid&&Number(input.value)>0;};
+  return card.querySelector('[name="threads_per_core"]').dataset.threadValid==='true'&&['wc_limit','cpu_limit'].every(name=>/^(0|[1-9][0-9]*)$/.test(value(name)))&&positive('threads_per_core')&&positive('cores')&&card.querySelector('[name="cores"]').dataset.coreValid==='true'&&
+   /^\s*(?:\d+(?:\.\d+)?)(?:\s*(?:[kmgpt]i?b?|b))?\s*$/i.test(value('mem_limit'))&&
+   ['exclusive_cpu','exclusive_node'].every(name=>['true','false'].includes(value(name)));
+ }
+ function updateWorkflowResources(section){
+  syncPlacement(section);
+  section.querySelectorAll('[data-zero-limit]').forEach(option=>{const input=section.querySelector(`[name="${option.dataset.zeroLimit}"]`);option.hidden=!/^0(?:\s*(?:MB|MiB|GB|GiB|TB|TiB))?$/i.test(input.value.trim());});
+  const ready=resourcesReady(section);section.dataset.state=ready?'valid':'invalid';
+  $('.solver-section-status',section).textContent=ready?'Resources ready':'Set solver-problem pair resources';
+  updateWorkflowDefaults();updateStepStates();
+ }
+ function updateWorkflowDefaults(){
+  const wrapper=$('#workflow-defaults');if(!wrapper)return;
+  const pending=[['resources',$('#workflow-resources')],['postprocessing',$('#workflow-postprocessing')]].filter(([,group])=>group?.dataset.state!=='valid').map(([name])=>name);
+  wrapper.dataset.state=pending.length?'invalid':'valid';
+  $('summary .solver-section-status',wrapper).textContent=pending.length?'Check '+pending.join(' and '):'Defaults ready';
+ }
+ function openWorkflowDefaults(){const wrapper=$('#workflow-defaults');if(wrapper)wrapper.open=true;}
+ function refreshResources(card){if(!card)return;if(card.id==='workflow-resources')updateWorkflowResources(card);else updateSolverStatus(card);}
  function updateSolverStatus(card){
   syncPlacement(card);
   const value=name=>card.querySelector(`[name="${name}"]`).value.trim();
@@ -502,10 +562,7 @@ if(document.body.dataset.page==='new'){
   const override=postMode!=='workflow';
   const postReady=positiveTimeout(card)&&(!override||postMode==='none'||postMode==='default'||(pathReady('postprocessor_directory')&&card.querySelector('[name="postprocessor_command"]').dataset.commandValidated===postprocessorKey(card)));
   const buildReady=!buildSelected||((!value('build_source')||pathReady('build_source'))&&pathReady('build_script'));
-  const positive=name=>{const input=card.querySelector(`[name="${name}"]`);return input.value.trim()!==''&&input.validity.valid&&Number(input.value)>0;};
-  const limitsReady=card.querySelector('[name="threads_per_core"]').dataset.threadValid==='true'&&['wc_limit','cpu_limit'].every(name=>/^(0|[1-9][0-9]*)$/.test(value(name)))&&positive('threads_per_core')&&positive('cores')&&card.querySelector('[name="cores"]').dataset.coreValid==='true'&&
-   /^\s*(?:\d+(?:\.\d+)?)(?:\s*(?:[kmgpt]i?b?|b))?\s*$/i.test(value('mem_limit'))&&
-   ['exclusive_cpu','exclusive_node'].every(name=>['true','false'].includes(value(name)));
+  const limitsReady=resourcesReady(card);
   for(const [section,ready,good,bad] of [
    ['postprocessing',postReady,!override?'Uses workflow setting':postMode==='none'?'Disabled':postMode==='default'?'Built-in SZS postprocessor':'Custom postprocessor ready','Set folder, command and timeout'],
    ['runtime',runtimeReady,'Runtime ready','Set root and command'],
@@ -516,8 +573,13 @@ if(document.body.dataset.page==='new'){
   card.dataset.state=Boolean(value('solver_name'))&&[...card.querySelectorAll('.solver-card-section')].every(section=>section.dataset.state==='valid')?'valid':'invalid';
   updateStepStates();
  }
- form.addEventListener('input',event=>{const card=event.target.closest('.configuration');if(card){if(event.target.name==='solver_name')configurationTitle(card);updateSolverStatus(card);}});
- form.addEventListener('change',event=>{const card=event.target.closest('.configuration');if(card)updateSolverStatus(card);});
+ form.addEventListener('input',event=>{const card=event.target.closest('.configuration');if(card){if(event.target.name==='solver_name')configurationTitle(card);updateSolverStatus(card);}else if(event.target.closest('#workflow-resources'))updateWorkflowResources(workflowResources);});
+ form.addEventListener('change',event=>{const card=event.target.closest('.configuration');if(card)updateSolverStatus(card);else if(event.target.closest('#workflow-resources'))updateWorkflowResources(workflowResources);});
+ form.addEventListener('click',event=>{
+  const reset=event.target.closest('[data-reset-resources]');if(!reset)return;
+  const card=reset.closest('.configuration');applyWorkflowResources(card);
+  checkThreads(card.querySelector('[name="threads_per_core"]'));updateSolverStatus(card);
+ });
  const environmentTimers=new WeakMap();
  async function validateEnvironment(card){
   clearTimeout(environmentTimers.get(card));
@@ -556,6 +618,7 @@ if(document.body.dataset.page==='new'){
   card.querySelector('[data-postprocessor-custom]').hidden=mode!=='custom';card.querySelector('[data-postprocessor-default]').hidden=mode!=='default';card.querySelector('[data-postprocessor-active]').hidden=mode==='none';
   const ready=mode==='none'||(positiveTimeout(card)&&(mode==='default'||(root.value.trim()&&root.dataset.validated===root.value&&command.dataset.commandValidated===postprocessorKey(card))));
   card.dataset.state=ready?'valid':'invalid';card.querySelector('.solver-section-status').textContent=ready?(mode==='none'?'Disabled':mode==='default'?'Built-in SZS postprocessor':'Custom postprocessor ready'):'Set folder, command and timeout';
+  updateWorkflowDefaults();
  }
  function refreshPostprocessing(card){if(card.id==='workflow-postprocessing'){syncGlobalPostprocessor();document.querySelectorAll('.configuration').forEach(updateSolverStatus);updateStepStates();}else updateSolverStatus(card);}
  async function validatePostprocessor(card){
@@ -650,9 +713,9 @@ if(document.body.dataset.page==='new'){
   if(input.value.trim()&&!input.value.includes('/path/to/'))validatePath(input);
  }
  for(const input of document.querySelectorAll('[name="glob"],[name="axiom_glob"]'))if(input.value.trim()&&!input.value.includes('/path/to/'))validatePath(input);
- for(const input of document.querySelectorAll('#limiter-resources [data-path]'))if(input.value.trim()&&!input.value.includes('/path/to/'))validatePath(input);
+ for(const input of document.querySelectorAll('#limiter-resources [data-path],#limiter-invocation-section [name="root"]'))if(input.value.trim()&&!input.value.includes('/path/to/'))validatePath(input);
  function fields(card){return Object.fromEntries([...card.querySelectorAll('[name]')].map(n=>[n.name,n.type==='checkbox'?n.checked:n.value]));}
- function payload(){const names=['name','partition','account','reservation','batch_size','max_outstanding','pair_order','mode','jobpairs','configurations_file','building_mode','building_file','limiter_mode','limiter_file','limiter'];const data=Object.fromEntries(names.map(n=>[n,rootValue(n)]));data.host=rootValue('host');data.postprocessor=Object.fromEntries(['mode','directory','command','timeout'].map(key=>[key,postField($('#workflow-postprocessing'),key).value]));data.get_computer_info=form.querySelector('[name="get_computer_info"]').checked;const cards=[...document.querySelectorAll('.configuration')];data.configurations=cards.map(card=>{const row=fields(card);for(const key of Object.keys(row))if(key.startsWith('build_'))delete row[key];row.cpus='auto';return row;});data.resources=[...document.querySelectorAll('.resource')].sort((a,b)=>Number(a.dataset.resourceOrder)-Number(b.dataset.resourceOrder)).filter(node=>data.mode!=='interactive'||node.dataset.resourceRole==='limiter').map(node=>({...fields(node),role:node.dataset.resourceRole}));if(data.mode==='interactive'&&data.building_mode==='create'){const seen=new Map();for(const card of cards){const value=fields(card);const resource={role:'solver',root:value.solver_directory,mode:value.build_mode,source:value.build_source,script:value.build_script,build_policy:value.build_policy,artifact:value.build_mode==='script'?solverArtifact(value.command,value.solver_directory):''};const previous=seen.get(resource.root);if(previous){if(resource.mode!=='none'&&previous.mode!=='none'&&JSON.stringify(resource)!==JSON.stringify(previous))throw new Error(`Conflicting build settings for solver root ${resource.root}`);if(previous.mode==='none'&&resource.mode!=='none')Object.assign(previous,resource);}else{seen.set(resource.root,resource);data.resources.push(resource);}}}data.globs=[...document.querySelectorAll('[name="glob"]')].map(sourceValue);data.problem_selections=[...document.querySelectorAll('[name="problem_selection"]')].map(n=>n.value);data.problem_selection_files=[...document.querySelectorAll('#globs .glob-row')].map(row=>row._nameFiles||[]);data.problem_selection_modes=[...document.querySelectorAll('.problem-names-mode')].map(n=>n.value);data.axiom_mode='custom';data.axiom_globs=[...document.querySelectorAll('[name="axiom_glob"]')].map(sourceValue);return data;}
+ function payload(){const names=['name','partition','account','reservation','batch_size','max_outstanding','pair_order','mode','jobpairs','configurations_file','building_mode','building_file','limiter_mode','limiter_file','limiter'];const data=Object.fromEntries(names.map(n=>[n,rootValue(n)]));data.host=rootValue('host');data.postprocessor=Object.fromEntries(['mode','directory','command','timeout'].map(key=>[key,postField($('#workflow-postprocessing'),key).value]));data.get_computer_info=form.querySelector('[name="get_computer_info"]').checked;const cards=[...document.querySelectorAll('.configuration')];data.configurations=cards.map(card=>{const row=fields(card);for(const key of Object.keys(row))if(key.startsWith('build_'))delete row[key];row.cpus='auto';return row;});data.resources=[...document.querySelectorAll('.resource')].sort((a,b)=>Number(a.dataset.resourceOrder)-Number(b.dataset.resourceOrder)).filter(node=>data.mode!=='interactive'||node.dataset.resourceRole==='limiter').map(node=>({...fields(node),...(node._rootInput?{root:node._rootInput.value}:{}),role:node.dataset.resourceRole}));if(data.mode==='interactive'&&data.building_mode==='create'){const seen=new Map();for(const card of cards){const value=fields(card);const resource={role:'solver',root:value.solver_directory,mode:value.build_mode,source:value.build_source,script:value.build_script,build_policy:value.build_policy,artifact:value.build_mode==='script'?solverArtifact(value.command,value.solver_directory):''};const previous=seen.get(resource.root);if(previous){if(resource.mode!=='none'&&previous.mode!=='none'&&JSON.stringify(resource)!==JSON.stringify(previous))throw new Error(`Conflicting build settings for solver root ${resource.root}`);if(previous.mode==='none'&&resource.mode!=='none')Object.assign(previous,resource);}else{seen.set(resource.root,resource);data.resources.push(resource);}}}data.globs=[...document.querySelectorAll('[name="glob"]')].map(sourceValue);data.problem_selections=[...document.querySelectorAll('[name="problem_selection"]')].map(n=>n.value);data.problem_selection_files=[...document.querySelectorAll('#globs .glob-row')].map(row=>row._nameFiles||[]);data.problem_selection_modes=[...document.querySelectorAll('.problem-names-mode')].map(n=>n.value);data.pair_resources=workflowResourceValues();data.axiom_mode='custom';data.axiom_globs=[...document.querySelectorAll('[name="axiom_glob"]')].map(sourceValue);return data;}
  function solverArtifact(command,root){if(/^(?:\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*|exec)\s+)*\s*cluster:/.test(command))throw new Error('A cluster: executable already exists on the cluster; choose No build for this solver.');const executable=command.trim().match(/^(?:'([^']+)'|"([^"]+)"|(\S+))/)?.slice(1).find(Boolean)||'';if(!executable)throw new Error('Enter the solver command before configuring its build.');const path=executable.startsWith(root+'/')?executable.slice(root.length+1):executable.replace(/^\.\//,'');if(path.startsWith('/')||path==='..'||path.startsWith('../')||path.includes('/../')||path.includes('{{'))throw new Error('For a remote build, start the solver command with an executable relative to the solver root.');return path;}
  const batchInput=form.querySelector('[name="batch_size"]');
  let batchRequest=0,batchTimer=null,lastBatchSuggestion=null;
@@ -797,16 +860,17 @@ if(document.body.dataset.page==='new'){
   }
 
   if(step===1&&rootValue('mode')==='interactive'&&!$('#configurations .configuration'))throw new Error('Add a solver configuration or copy one from an existing workflow before continuing.');
-  if(step===1&&rootValue('mode')==='interactive')await Promise.all([...document.querySelectorAll('.configuration')].map(waitForPlacement));
+  if(step===1&&rootValue('mode')==='interactive')await Promise.all([...document.querySelectorAll('.configuration,#workflow-resources')].map(waitForPlacement));
+  if(step===1&&rootValue('mode')==='interactive'){updateWorkflowResources(workflowResources);if(workflowResources.dataset.state!=='valid'){openWorkflowDefaults();workflowResources.querySelector('input,select')?.focus();throw new Error('Complete the workflow solver-problem pair resources before continuing.');}}
   if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration'))await validateEnvironment(card);
-  if(step===1&&rootValue('mode')==='interactive'&&!await validatePostprocessor($('#workflow-postprocessing'))){$('#workflow-postprocessing').open=true;throw new Error('Correct the workflow postprocessor folder and command.');}
+  if(step===1&&rootValue('mode')==='interactive'&&!await validatePostprocessor($('#workflow-postprocessing'))){openWorkflowDefaults();throw new Error('Correct the workflow postprocessor folder and command.');}
   const inputs=[...sections[step].querySelectorAll('input,textarea,select')].filter(n=>n.type!=='hidden'&&!n.closest('[hidden]'));
   for(const input of inputs){if(!input.value.trim()&&!input.dataset.optional){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.focus();throw new Error('Fill in each visible setting before continuing.');}if(!input.checkValidity()){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.reportValidity();throw new Error('Please correct the highlighted field.');}}
   for(const input of inputs.filter(n=>n.dataset.path&&n.value.trim())){if(input.dataset.validated!==input.value&&!await validatePath(input)){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;throw new Error('Correct the path highlighted above.');}}
-  if(step===1&&rootValue('mode')==='interactive'){syncGlobalPostprocessor();if($('#workflow-postprocessing').dataset.state!=='valid'){$('#workflow-postprocessing').open=true;throw new Error('Complete workflow postprocessing before continuing.');}}
+  if(step===1&&rootValue('mode')==='interactive'){syncGlobalPostprocessor();if($('#workflow-postprocessing').dataset.state!=='valid'){openWorkflowDefaults();throw new Error('Complete workflow postprocessing before continuing.');}}
   if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration')){
    if(!await validatePostprocessor(card)){revealCard(card);const section=card.querySelector('[data-solver-section="postprocessing"]');section.open=true;throw new Error('Correct the custom postprocessor folder and command.');}
-   if(!await validateSolverCommand(card)){revealCard(card);throw new Error('Correct the solver executable highlighted under Command.');}
+   if(!await validateSolverCommand(card)){revealCard(card);throw new Error('Correct the solver executable highlighted under Invocation.');}
    updateSolverStatus(card);const section=card.querySelector('.solver-card-section[data-state="invalid"]');if(section&&!section.hidden){revealCard(card);section.open=true;section.querySelector('input,textarea,select')?.focus();throw new Error('Complete the highlighted solver section before continuing.');}
   }
   if(step===1&&rootValue('mode')==='interactive'&&[...document.querySelectorAll('#configurations .configuration')].some(card=>card.dataset.state==='invalid')){document.querySelectorAll('#configurations .configuration[data-state="invalid"]').forEach(revealCard);throw new Error('Give each solver configuration a distinct name.');}

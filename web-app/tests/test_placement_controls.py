@@ -68,7 +68,7 @@ const assert=require('assert');let coreTopologyState=null,selectedHost='a',parti
 const rootValue=name=>name==='host'?selectedHost:partition;
 let timer,requests=[],updates=0;
 const setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{};
-const form={querySelectorAll:()=>[{id:1},{id:2}]};const updateSolverStatus=()=>updates++;
+const form={querySelectorAll:()=>[{id:1},{id:2}]};const updateSolverStatus=()=>updates++;const refreshResources=card=>updateSolverStatus(card);
 const fetch=(path,options)=>new Promise(resolve=>requests.push({path,options,resolve}));
 '''+helper+r'''
 (async()=>{

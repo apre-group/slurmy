@@ -717,3 +717,26 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .outcome-tables > .outcome-summary-scroll { flex: 1 0 100%; }
 /* Solver-Problem Pairs: room between the pane heading and the filter field. */
 #remote-data[open] > .task-filter-row { margin-top: 16px; }
+/* Builder: "Workflow defaults" holds the workflow-level resources and postprocessing, divided by a line. */
+.workflow-defaults-body > .muted { margin: 0 0 6px; }
+.workflow-default-group + .workflow-default-group { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 6px; }
+.workflow-default-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0 8px; font-weight: 650; }
+.workflow-default-group > .solver-section-body { padding: 0; border-top: 0; }
+.workflow-defaults .workflow-default-group[data-state="valid"] .solver-section-status { color: #18805e; }
+.workflow-defaults .workflow-default-group[data-state="invalid"] .solver-section-status { color: #b54139; }
+html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="valid"] .solver-section-status { color: #6bd9aa; }
+html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="invalid"] .solver-section-status { color: #ff9288; }
+.resources-reset { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+/* Command fields: label and one-line box, the placeholders list directly below, then help and validation. */
+.command-field { margin-bottom: 18px; }
+.command-field > label { margin-bottom: 0; }
+.command-field > .solver-placeholders { margin-top: 6px; border-top: 0; padding: 0; }
+.command-field > .solver-placeholders > summary { font-size: 12px; font-weight: 600; }
+/* Resource limiter: the build card sits inside "Build on the Cluster", without its own heading or frame. */
+#limiter-resources .resource { border: 0; padding: 0; margin: 0; background: transparent; box-shadow: none; }
+#limiter-resources .resource > .section-heading { display: none; }
+.computer-info-option { margin-top: 18px; }
+
+.shell-editor.one-line textarea, .shell-editor.one-line .shell-overlay { white-space: pre; overflow: hidden; }
+.shell-editor.one-line textarea { resize: none; }
+

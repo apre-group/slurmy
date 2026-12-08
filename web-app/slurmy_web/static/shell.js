@@ -19,6 +19,8 @@ function shellEditor(textarea){
  if(textarea.closest('.shell-editor'))return;
  const wrapper=document.createElement('div'),overlay=document.createElement('pre');wrapper.className='shell-editor';overlay.className='shell-overlay';overlay.setAttribute('aria-hidden','true');
  textarea.replaceWith(wrapper);wrapper.append(overlay,textarea);
+ // A one-row box keeps the command on one line and scrolls sideways instead of wrapping out of view.
+ if(textarea.rows===1)wrapper.classList.add('one-line');
  const refresh=()=>{highlightShell(overlay,textarea.value||textarea.placeholder);overlay.append(document.createTextNode('\n'));overlay.scrollTop=textarea.scrollTop;overlay.scrollLeft=textarea.scrollLeft;};
  textarea.addEventListener('input',refresh);textarea.addEventListener('scroll',()=>{overlay.scrollTop=textarea.scrollTop;overlay.scrollLeft=textarea.scrollLeft;});refresh();
  textarea.refreshShell=refresh;
