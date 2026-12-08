@@ -366,7 +366,7 @@ function renderJobCompletion(data){
  node.append(document.createTextNode(` · ${estimate} `));
  const help=el('span',undefined,'eta-help-wrap');
  const control=el('button','?','eta-help');control.type='button';control.setAttribute('aria-label','About the ETA');control.setAttribute('aria-describedby','eta-explanation');
- const explanation=el('span','This is a naive estimate based on the average wall time of finished solver-problem pairs and the number of currently running batches. It assumes solver-problem pairs are uniformly distributed in difficulty, so finished pairs represent those remaining, and that current parallelism stays the same.','eta-explanation');
+ const explanation=el('span','This is a naive estimate based on the average WC time of finished solver-problem pairs and the number of currently running batches. It assumes solver-problem pairs are uniformly distributed in difficulty, so finished pairs represent those remaining, and that current parallelism stays the same.','eta-explanation');
  explanation.id='eta-explanation';explanation.setAttribute('role','tooltip');
  control.addEventListener('keydown',event=>{if(event.key==='Escape')control.blur();});
  help.append(control,explanation);node.append(help);
@@ -453,8 +453,14 @@ function refreshLabel(data){
  return `Last refreshed ${when}`;
 }
 async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
+// ID · Solver · Problem · Status · CPU · WC · Memory · Node · SLURM ID, as in the pair's table row.
+function pairHeading(task){
+ const parts=[String(task.id),task.solver,task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'',task.state?szsCode(task.state):'',
+  task.cpu!=null?`CPU ${duration(task.cpu)}`:'',task.wall!=null?`WC ${duration(task.wall)}`:'',task.memory!=null?memory(task.memory):'',task.node||'',task.slurm_id||''];
+ return parts.filter(Boolean).join(' · ');
+}
 async function openOutput(task){
- const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;text('#output-title',`Solver-Problem Pair ${task.id} · ${task.solver}${task.problem?` · ${String(task.problem).split(/[\\/]/).filter(Boolean).pop()}`:''}`);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
+ const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;text('#output-title',pairHeading(task));highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/output/${task.id}?`+params({}));selectedOutput=data;if($('#stream').value==='solver_combined'&&!data.streams.solver_combined?.exists)$('#stream').value='solver';renderOutput();}catch(error){text('#output-text',error.message);}
 }
 async function openDiagnostic(task){
@@ -502,6 +508,7 @@ async function fetchJob(fresh=false){
  text('#connection',refreshLabel(data));
  renderJobCompletion(data);
  renderOutcomes(data.outcomes);
+ window.refreshPairsMatrix?.();
  const tasks=$('#tasks-body');if(jobStatusTooltip)jobStatusTooltip.hidden=true;tasks.replaceChildren();
  for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.title=task.problem;const inspect=task.output?button('Inspect →',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log →',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
  if(!data.tasks.length)tasks.append(tableRow(['No matching solver-problem pairs.','','','','','','','','']));
@@ -711,3 +718,63 @@ $('#connection-test')?.addEventListener('click',async()=>{
  const restarted=()=>{if(document.body.dataset.page!=='new'){location.reload();return;}if(asked)return;asked=true;const node=$('#notice');if(!node)return;node.replaceChildren(document.createTextNode('Slurmy restarted. Copy any unsaved values, then '),Object.assign(el('a','reload this page'),{href:location.href}),document.createTextNode(' to keep working.'));node.hidden=false;};
  const check=async()=>{let down=false;try{const response=await fetch('/health?tab=1',{cache:'no-store'});const data=await response.json();if(boot&&data.boot&&data.boot!==boot){restarted();}else if(!boot)boot=data.boot;}catch{down=true;}setTimeout(check,down?1000:4000);};
  check();})();
+// Solver-Problem Pairs Table: problems × solvers (status, CPU and WC time per pair), loaded only while open.
+(()=>{const pane=$('#pairs-matrix');if(!pane)return;
+ const table=$('#pairs-matrix-table'),orderButton=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
+ let order='workflow',page=0,request=0,lastPage=0;
+ const perPage=()=>Math.max(1,Math.min(10000,Math.floor(Number(size.value))||100));
+ // "154/122ms", "3.20/3.30s" or "600/598s": CPU and WC time sharing one unit.
+ function pairTimes(cpu,wall){
+  const values=[cpu,wall];if(values.every(value=>value==null))return '';
+  const largest=Math.max(...values.filter(value=>value!=null));
+  const format=largest<1?value=>String(Math.round(value*1000)):largest<100?value=>value.toFixed(2):value=>String(Math.round(value));
+  return values.map(value=>value==null?'—':format(value)).join('/')+(largest<1?'ms':'s');
+ }
+ function cell(entry){
+  const td=el('td',undefined,'matrix-cell');
+  if(!entry){td.textContent='—';td.classList.add('matrix-missing');return td;}
+  const times=pairTimes(entry.cpu,entry.wall);
+  td.textContent=times?`${entry.code}: ${times}`:entry.code;
+  const unfinished=entry.finished===false||/^(pending|running)$/.test(entry.code);
+  td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
+  td.title=`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
+  td.tabIndex=0;td.dataset.taskId=entry.id;td.classList.add('matrix-clickable');return td;
+ }
+ function render(data){
+  const jobId=encodeURIComponent(document.body.dataset.job);
+  const head=el('thead'),headRow=el('tr'),corner=el('th','Problem');corner.scope='col';headRow.append(corner);
+  for(const solver of data.solvers){const th=el('th',solver);th.scope='col';headRow.append(th);}
+  const successRow=el('tr','', 'matrix-success-row'),successLabel=el('th','Summary');successLabel.scope='row';successLabel.title='Successes/NoSuccesses/number of problems for each solver, over all problems';
+  successRow.append(successLabel,...data.solvers.map((solver,index)=>{const counts=data.summary?.[index]||{success:data.success[index],no_success:0,problems:0};const th=el('th',`${counts.success.toLocaleString()}/${counts.no_success.toLocaleString()}/${counts.problems.toLocaleString()}`,'matrix-total');th.title=`${solver}: ${counts.success} Success, ${counts.no_success} NoSuccess, ${counts.problems} problems`;return th;}));
+  head.append(headRow,successRow);
+  const body=el('tbody');
+  for(const row of data.rows){
+   const tr=el('tr'),name=el('th');name.scope='row';const first=row.cells.find(Boolean);
+   const text=first?link(row.name,`/jobs/${jobId}/problems/${first.id}?`+params({})):el('span',row.name);text.title=row.problem;name.append(text);
+   tr.append(name,...row.cells.map(cell));body.append(tr);
+  }
+  if(!data.rows.length){const tr=el('tr'),td=el('td','No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}
+  table.replaceChildren(head,body);
+  lastPage=Math.max(0,Math.ceil(data.total_problems/data.per_page)-1);
+  label.textContent=`${data.total_problems.toLocaleString()} problems · ${data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
+  previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
+ }
+ async function load(){
+  if(!pane.open)return;const mine=++request;
+  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+params({order,page,per_page:perPage()}));if(mine===request)render(data);}
+  catch(error){if(mine===request)label.textContent=error.message;}
+ }
+ async function openPair(cellNode){
+  const id=cellNode?.dataset.taskId;if(!id)return;
+  try{openOutput(await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/tasks/${id}?`+params({})));}catch(error){notice(error.message);}
+ }
+ table.addEventListener('click',event=>openPair(event.target.closest('td[data-task-id]')));
+ table.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const target=event.target.closest('td[data-task-id]');if(target){event.preventDefault();openPair(target);}}});
+ pane.addEventListener('toggle',()=>{if(pane.open)load();});
+ orderButton.addEventListener('click',()=>{order=order==='workflow'?'name':'workflow';orderButton.textContent=order==='workflow'?'Sort problems by name':'Sort problems in workflow order';page=0;load();});
+ previous.addEventListener('click',()=>{if(page>0){page--;load();}});
+ next.addEventListener('click',()=>{if(page<lastPage){page++;load();}});
+ size.addEventListener('change',()=>{page=0;load();});
+ window.refreshPairsMatrix=()=>{if(pane.open)load();};
+})();
+

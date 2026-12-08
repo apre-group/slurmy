@@ -13,7 +13,7 @@ import csv
 import json
 import math
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import queue
 import re
 import secrets
@@ -129,12 +129,71 @@ def call_outcome(result):
     answer = result_status(result)
     if answer:
         return answer, 'solver'
+    if result.status == 'interrupted':
+        return 'Stopped', 'controller'   # SZS Stopped (STP)
     label = fallback.get(result.status, result.status.replace('-', ' ').capitalize())
     source = ('resource limiter' if result.status in
               {'time-limit', 'memory-limit', 'resource-limiter-error'} else
               'controller' if result.status in {'worker-error', 'interrupted'} else
               'execution')
     return label, source
+
+
+
+LIMITER_CODES = {'Time limit': 'TMO', 'Memory limit': 'MMO'}
+
+
+def pair_matrix(job):
+    """Problems × solvers: each solver-problem pair's status code, CPU and wall time.
+
+    Problems keep the order in which the workflow lists them (first appearance in
+    pair order). A pair counts as Success when its solver-reported status is in
+    the SZS Success ontology, as in the Results Overview."""
+    problems, cells, success, solvers = {}, {}, Counter(), set()
+    no_success, solver_problems = Counter(), Counter()
+    for task_id in sorted(set(job.tasks) | set(job.results)):
+        definition = job.tasks.get(task_id)
+        if not definition:
+            continue
+        solvers.add(definition.solver)
+        problems.setdefault(definition.problem, len(problems))
+        key = (definition.problem, definition.solver)
+        if key in cells:
+            continue
+        solver_problems[definition.solver] += 1
+        result = job.results.get(task_id)
+        label, source = call_outcome(result)
+        if result is None:
+            progress = job.call_progress.get(task_id)
+            state = 'running' if progress and progress.state == 'running' else 'pending'
+            cells[key] = dict(id=task_id, code=state, label='Not finished (' + state + ')', cpu=None, wall=None, success=False, finished=False)
+            continue
+        if source == 'solver':
+            code = szs.mnemonic(label) or label
+        elif source == 'resource limiter':
+            code = LIMITER_CODES.get(label, label)
+        elif label == 'Solver error':
+            code = 'ERR'
+        elif szs.mnemonic(label):
+            code = szs.mnemonic(label)
+        else:
+            code = label
+        shown_source = 'limiter' if source == 'resource limiter' else source
+        is_success = source == 'solver' and szs.ontology(label) == 'Success'
+        if is_success:
+            success[definition.solver] += 1
+        else:
+            no_success[definition.solver] += 1
+        cells[key] = dict(id=task_id, code=code, label=label + (f' ({shown_source})' if shown_source else ''),
+                          cpu=result.cpu_seconds, wall=result.wall_seconds, success=is_success, finished=True)
+    ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
+    return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
+                success=[success[name] for name in ordered_solvers], cells=cells,
+                summary=[dict(success=success[name], no_success=no_success[name], problems=solver_problems[name]) for name in ordered_solvers])
+
+
+def problem_name(path):
+    return PurePosixPath(str(path).removeprefix('tptp:')).name or str(path)
 
 
 def history_outcomes(job):
@@ -316,7 +375,9 @@ def task_rows(job,task_ids=None):
                          not allocation.state.upper().startswith(('PENDING','PD')) and (result or allocation.state.upper().startswith(('RUNNING','COMPLETING'))) and allocation.location not in {'—','Unknown','(null)'} else '')
         if result:
             state, wall = result_status(result) or result.status.replace('-', ' '), result.wall_seconds
-            if not result_status(result) and result.status in {'resource-limiter-error', 'worker-error', 'interrupted'}:
+            if not result_status(result) and result.status == 'interrupted':
+                state = 'Stopped'   # SZS Stopped (STP)
+            elif not result_status(result) and result.status in {'resource-limiter-error', 'worker-error'}:
                 state = result.status.replace('-', ' ')
             elif result.status == 'error' and not result_status(result):
                 state = 'execution error'
@@ -886,6 +947,32 @@ def create_app():
         rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
         return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh)
+
+    @app.get('/api/jobs/<job_id>/tasks/<int:task_id>')
+    def job_task(job_id, task_id):
+        job = job_snapshot(job_id)
+        if task_id not in job.tasks and task_id not in job.results:
+            abort(404, 'No such solver-problem pair.')
+        return jsonify(next(task_rows(job, [task_id])))
+
+    @app.get('/api/jobs/<job_id>/matrix')
+    def job_matrix(job_id):
+        job = job_snapshot(job_id)
+        order = request.args.get('order', 'workflow')
+        if order not in {'workflow', 'name'}:
+            abort(400, 'Order must be workflow or name.')
+        page_number, per_page, _, _ = call_page_args()
+        if not hasattr(job, '_pair_matrix'):
+            job._pair_matrix = pair_matrix(job)
+        matrix = job._pair_matrix
+        problems = matrix['problems']
+        if order == 'name':
+            problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
+        page = problems[page_number * per_page:(page_number + 1) * per_page]
+        rows = [dict(problem=path, name=problem_name(path),
+                     cells=[matrix['cells'].get((path, solver)) for solver in matrix['solvers']]) for path in page]
+        return jsonify(solvers=matrix['solvers'], success=matrix['success'], summary=matrix['summary'], rows=rows,
+                       total_problems=len(problems), page=page_number, per_page=per_page, order=order)
 
     @app.post('/api/jobs/<job_id>/name')
     def rename_job(job_id):
