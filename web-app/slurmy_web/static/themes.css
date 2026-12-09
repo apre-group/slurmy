@@ -332,3 +332,7 @@ html[data-color-theme] .split-action > button:nth-child(2) {
 html[data-color-theme] #path-ancestors-toggle {
   border-radius: 0 max(0px,calc(var(--theme-control-radius) - 2px)) max(0px,calc(var(--theme-control-radius) - 2px)) 0;
 }
+html[data-color-theme] .solver-pick { color: var(--ink); background: transparent; box-shadow: none; }
+html[data-color-theme] .solver-pick:hover, html[data-color-theme] .solver-pick:focus-visible { background: color-mix(in srgb,#2f9e62 10%,var(--white)); }
+html[data-color-theme] .solver-pick.selected { background: color-mix(in srgb,#2f9e62 18%,var(--white)); box-shadow: inset 3px 0 #2f9e62; }
+

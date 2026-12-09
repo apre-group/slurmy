@@ -714,7 +714,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .outcome-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 28px; align-items: start; }
 .outcome-breakdown-split .outcome-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 900px) { .outcome-breakdown-split .outcome-lists { grid-template-columns: minmax(0, 1fr); } }
-.outcome-tables > .outcome-summary-scroll { flex: 1 0 100%; }
+/* Summary, Success statuses and NoSuccess statuses side by side (wrapping only when narrow). */
 /* Solver-Problem Pairs: room between the pane heading and the filter field. */
 #remote-data[open] > .task-filter-row { margin-top: 16px; }
 /* Builder: "Workflow defaults" holds the workflow-level resources and postprocessing, divided by a line. */
@@ -769,4 +769,10 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing: 0; }
 /* Problem file names always in a fixed-width font. */
 .problem-name, #problem-name, #problem-path, textarea[name="problem_selection"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0; }
+#pairs-matrix-table td.matrix-dimmed { opacity: .4; }
+#matrix-filter { margin: 8px 0; }
+/* Solver names in the Solver Results Summary table toggle the Solver-Problem Pairs Table's columns. */
+.solver-pick { border: 0; border-radius: 4px; padding: 3px 6px; margin: -3px -6px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.solver-pick:hover, .solver-pick:focus-visible { background: color-mix(in srgb, #2f9e62 10%, var(--white)); }
+.solver-pick.selected { background: color-mix(in srgb, #2f9e62 18%, var(--white)); box-shadow: inset 3px 0 #2f9e62; }
 

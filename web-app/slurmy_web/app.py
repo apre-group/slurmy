@@ -10,6 +10,7 @@ from dataclasses import asdict
 from collections import Counter
 import base64
 import csv
+import io
 import json
 import math
 import os
@@ -166,7 +167,8 @@ def pair_matrix(job):
         if result is None:
             progress = job.call_progress.get(task_id)
             state = 'running' if progress and progress.state == 'running' else 'pending'
-            cells[key] = dict(id=task_id, code=state, label='Not finished (' + state + ')', cpu=None, wall=None, success=False, finished=False)
+            cells[key] = dict(id=task_id, code=state, label='Not finished (' + state + ')', cpu=None, wall=None, success=False, finished=False,
+                              outcome=['Not finished', ''])
             continue
         if source == 'solver':
             code = szs.mnemonic(label) or label
@@ -185,11 +187,60 @@ def pair_matrix(job):
         else:
             no_success[definition.solver] += 1
         cells[key] = dict(id=task_id, code=code, label=label + (f' ({shown_source})' if shown_source else ''),
-                          cpu=result.cpu_seconds, wall=result.wall_seconds, success=is_success, finished=True)
+                          cpu=result.cpu_seconds, wall=result.wall_seconds, success=is_success, finished=True,
+                          outcome=[label, source])
     ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
     return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
                 success=[success[name] for name in ordered_solvers], cells=cells,
                 summary=[dict(success=success[name], no_success=no_success[name], problems=solver_problems[name]) for name in ordered_solvers])
+
+
+def selected_outcomes():
+    """Statuses chosen in the Results Overview, as (label, source) pairs (as for the pairs list)."""
+    outcomes, origins = request.args.getlist('outcome'), request.args.getlist('origin')
+    if outcomes and not origins:
+        origins = [''] * len(outcomes)
+    if len(outcomes) != len(origins) or any(not label or len(label) > 100 or len(source) > 40 for label, source in zip(outcomes, origins)):
+        abort(400, 'Invalid outcome filter.')
+    return set(zip(outcomes, origins))
+
+
+def selected_solvers(matrix):
+    """Solvers chosen in the Solver Results Summary (all of them when none are chosen), in table order."""
+    chosen = set(request.args.getlist('solver'))
+    return [solver for solver in matrix['solvers'] if solver in chosen] if chosen else list(matrix['solvers'])
+
+
+def matching_problems(matrix, problems, selected, solvers=None):
+    """Problems where at least one (shown) solver's pair has one of the selected statuses."""
+    if not selected:
+        return problems
+    wanted = wanted_outcomes(selected)
+    def matches(cell):
+        return bool(cell) and tuple(cell['outcome']) in wanted
+    return [path for path in problems if any(matches(matrix['cells'].get((path, solver))) for solver in (solvers or matrix['solvers']))]
+
+
+def wanted_outcomes(selected):
+    return selected | {(szs.canonical(label), source) for label, source in selected if source == 'solver'}
+
+
+def filtered_summary(matrix, selected, solvers=None):
+    """Summary per solver. With statuses selected, Successes/NoSuccesses count only that solver's
+    pairs with a selected status (over all problems); the number of problems is unchanged."""
+    solvers = solvers or matrix['solvers']
+    base = dict(zip(matrix['solvers'], matrix['summary']))
+    if not selected:
+        return [base[solver] for solver in solvers]
+    wanted = wanted_outcomes(selected)
+    summary = []
+    for solver in solvers:
+        counts = base[solver]
+        chosen = [cell for (path, name), cell in matrix['cells'].items() if name == solver and tuple(cell['outcome']) in wanted]
+        summary.append(dict(success=sum(cell['success'] for cell in chosen),
+                            no_success=sum(cell['finished'] and not cell['success'] for cell in chosen),
+                            problems=counts['problems']))
+    return summary
 
 
 def problem_name(path):
@@ -975,11 +1026,56 @@ def create_app():
         problems = matrix['problems']
         if order == 'name':
             problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
+        all_problems = len(problems)
+        selected = selected_outcomes()
+        solvers = selected_solvers(matrix)
+        problems = matching_problems(matrix, problems, selected, solvers)
+        summary = filtered_summary(matrix, selected, solvers)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=path, name=problem_name(path),
-                     cells=[matrix['cells'].get((path, solver)) for solver in matrix['solvers']]) for path in page]
-        return jsonify(solvers=matrix['solvers'], success=matrix['success'], summary=matrix['summary'], rows=rows,
-                       total_problems=len(problems), page=page_number, per_page=per_page, order=order)
+                     cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
+        return jsonify(solvers=solvers, success=[counts['success'] for counts in summary], summary=summary, rows=rows,
+                       all_solvers=len(matrix['solvers']),
+                       total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
+
+    @app.get('/api/jobs/<job_id>/matrix.csv')
+    def job_matrix_csv(job_id):
+        # The whole Solver-Problem Pairs Table (every problem, in the chosen order) as CSV.
+        job = job_snapshot(job_id)
+        order = request.args.get('order', 'workflow')
+        if order not in {'workflow', 'name'}:
+            abort(400, 'Order must be workflow or name.')
+        if not hasattr(job, '_pair_matrix'):
+            job._pair_matrix = pair_matrix(job)
+        matrix = job._pair_matrix
+        problems = matrix['problems']
+        if order == 'name':
+            problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
+        all_problems = len(problems)
+        selected = selected_outcomes()
+        solvers = selected_solvers(matrix)
+        problems = matching_problems(matrix, problems, selected, solvers)
+        summary = filtered_summary(matrix, selected, solvers)
+        stream = io.StringIO(newline='')
+        writer = csv.writer(stream)
+        header = ['Problem', 'Path']
+        for solver in solvers:
+            header += [f'{solver} status', f'{solver} CPU (s)', f'{solver} WC (s)']
+        writer.writerow(header)
+        summary_row = ['Summary', 'Successes/NoSuccesses/problems']
+        for counts in summary:
+            summary_row += [f"{counts['success']}/{counts['no_success']}/{counts['problems']}", '', '']
+        writer.writerow(summary_row)
+        number = lambda value: '' if value is None else f'{value:.3f}'.rstrip('0').rstrip('.')
+        for path in problems:
+            row = [problem_name(path), path]
+            for solver in solvers:
+                cell = matrix['cells'].get((path, solver))
+                row += [cell['code'], number(cell['cpu']), number(cell['wall'])] if cell else ['', '', '']
+            writer.writerow(row)
+        filename = re.sub(r'[^A-Za-z0-9._-]+', '_', job_id) + '-solver-problem-pairs.csv'
+        return Response(stream.getvalue(), mimetype='text/csv',
+                        headers={'Content-Disposition': f'attachment; filename="{filename}"'})
 
     @app.post('/api/jobs/<job_id>/name')
     def rename_job(job_id):

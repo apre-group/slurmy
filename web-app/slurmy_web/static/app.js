@@ -23,6 +23,10 @@ function szsCode(value){const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/)
 
 const otherOutcomeColors=['#6d70b7','#a66b8b','#628b51','#ac7650','#568d9c','#a5a047'];
 let selectedOutcomes=[];
+// Solvers chosen in the Solver Results Summary table; they limit the Solver-Problem Pairs Table's columns.
+let selectedSolvers=[];
+function isSolverSelected(name){return selectedSolvers.includes(name);}
+function chooseSolver(name){selectedSolvers=isSolverSelected(name)?selectedSolvers.filter(item=>item!==name):[...selectedSolvers,name];window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(selectedSolvers.length>0);}
 const outcomeSelected=item=>selectedOutcomes.some(selected=>selected.label===item.label&&selected.source===item.source);
 const outcomeSelectionKey=()=>JSON.stringify(selectedOutcomes);
 function updateOutcomeFilter(){
@@ -33,10 +37,10 @@ function updateOutcomeFilter(){
 function chooseOutcome(item){
  selectedOutcomes=outcomeSelected(item)?selectedOutcomes.filter(selected=>selected.label!==item.label||selected.source!==item.source):[...selectedOutcomes,{label:item.label,source:item.source}];
  taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
- if($('#remote-data'))$('#remote-data').open=true;
- $('#remote-data')?.scrollIntoView({behavior:'smooth',block:'start'});
+ window.showPairsMatrixSelection?.(true);
 }
-$('#clear-outcome-filter')?.addEventListener('click',()=>{selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();});
+function clearOutcomeSelection(){selectedSolvers=[];window.rerenderOutcomeTables?.();selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();window.showPairsMatrixSelection?.(false);}
+$('#clear-outcome-filter')?.addEventListener('click',clearOutcomeSelection);
 // The exact-counts tables say "limiter"; use the same short source name everywhere.
 function outcomeSource(source){return source==='resource limiter'?'limiter':source;}
 // Limits found by the limiter are shown under their SZS names, as in the Solver Results tables.
@@ -65,7 +69,7 @@ function sameSelection(members){return members.length===selectedOutcomes.length&
 function selectOutcomes(members){
  selectedOutcomes=members.map(item=>({label:item.label,source:item.source}));
  taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
- if(members.length&&$('#remote-data'))$('#remote-data').open=true;
+ window.showPairsMatrixSelection?.(members.length>0);
 }
 function successOutcome(item){return (!item.source||item.source==='solver')&&szsCatalog[item.label]?.ontology==='Success';}
 // Mirrors orderCubeStatuses in outcome-3d.js, which keeps the order in the same localStorage key.
@@ -744,6 +748,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
   const unfinished=entry.finished===false||/^(pending|running)$/.test(entry.code);
   td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
+  if(selectedOutcomes.length&&!selectedCell(entry))td.classList.add('matrix-dimmed');
   td.title=`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
   td.tabIndex=0;td.dataset.taskId=entry.id;td.classList.add('matrix-clickable');return td;
  }
@@ -763,12 +768,18 @@ $('#connection-test')?.addEventListener('click',async()=>{
   if(!data.rows.length){const tr=el('tr'),td=el('td','No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}
   table.replaceChildren(head,body);
   lastPage=Math.max(0,Math.ceil(data.total_problems/data.per_page)-1);
-  label.textContent=`${data.total_problems.toLocaleString()} problems · ${data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
+  const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0;
+  label.textContent=`${filtered?`${data.total_problems.toLocaleString()} of ${(data.all_problems??data.total_problems).toLocaleString()} problems match`:`${data.total_problems.toLocaleString()} problems`} · ${someSolvers?`${data.solvers.length} of ${data.all_solvers??data.solvers.length}`:data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
+  $('#matrix-filter').hidden=!filtered&&!someSolvers;
+  $('#matrix-filter-label').textContent=[filtered?`Showing problems with: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'')).join(', ')}`:'',someSolvers?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
+ // The statuses selected in the Results Overview filter the table (and the CSV) to matching problems.
+ function query(values){const search=new URLSearchParams(params(values));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
+ const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;
-  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+params({order,page,per_page:perPage()}));if(mine===request)render(data);}
+  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+query({order,page,per_page:perPage()}));if(mine===request)render(data);}
   catch(error){if(mine===request)label.textContent=error.message;}
  }
  async function openPair(cellNode){
@@ -782,6 +793,10 @@ $('#connection-test')?.addEventListener('click',async()=>{
  previous.addEventListener('click',()=>{if(page>0){page--;load();}});
  next.addEventListener('click',()=>{if(page<lastPage){page++;load();}});
  size.addEventListener('change',()=>{page=0;load();});
+ // The CSV holds every problem (not just this page), in the current order.
+ $('#matrix-download').addEventListener('click',()=>{location.href=`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix.csv?`+query({order});});
+ $('#clear-matrix-filter').addEventListener('click',()=>clearOutcomeSelection());
+ window.showPairsMatrixSelection=reveal=>{page=0;if(reveal){pane.open=true;pane.scrollIntoView({behavior:'smooth',block:'start'});}load();};
  window.refreshPairsMatrix=()=>{if(pane.open)load();};
 })();
 

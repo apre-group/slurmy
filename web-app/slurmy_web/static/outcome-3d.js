@@ -57,7 +57,7 @@ function isSuccess(item) {
   return catalog[item.label]?.ontology === 'Success';
 }
 function sumOf(x, indexes) { return indexes.reduce((sum, z) => sum + counts[x][z], 0); }
-function fillCountTable(target, columns, rows, caption) {
+function fillCountTable(target, columns, rows, caption, selectable = false) {
   target.replaceChildren();
   if (caption) target.append(make('caption', caption));
   const head = make('thead'), header = make('tr');
@@ -76,7 +76,16 @@ function fillCountTable(target, columns, rows, caption) {
   head.append(header); target.append(head);
   const body = make('tbody');
   rows.forEach(x => {
-    const row = make('tr'), name = make('th', solvers[x]); name.scope = 'row'; row.append(name);
+    const row = make('tr'), name = make('th'); name.scope = 'row';
+    if (selectable && window.chooseSolver) {
+      // Choosing solvers here limits the Solver-Problem Pairs Table to their columns.
+      const pick = make('button', solvers[x]), chosen = window.isSolverSelected?.(solvers[x]) || false;
+      pick.type = 'button'; pick.className = 'solver-pick' + (chosen ? ' selected' : '');
+      pick.setAttribute('aria-pressed', String(chosen)); pick.title = 'Show this solver in the Solver-Problem Pairs Table (select again to remove)';
+      pick.addEventListener('click', () => window.chooseSolver(solvers[x]));
+      name.append(pick);
+    } else name.textContent = solvers[x];
+    row.append(name);
     for (const column of columns) {
       const cell = make('td', column.value(x).toLocaleString());
       if (column.summary) cell.className = 'outcome-count-summary';
@@ -126,7 +135,7 @@ function renderTable() {
     return (countSort.direction === 'asc' ? 1 : -1) * (sortColumn.value(a) - sortColumn.value(b)) || solvers[a].localeCompare(solvers[b]);
   });
   summaryTable.closest('.table-scroll').hidden = !statuses.length;
-  if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary');
+  if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary', true);
   table.closest('.table-scroll').hidden = false;
   fillCountTable(table, first, firstEmpty ? [] : rows, 'Success statuses');
   restTable.closest('.table-scroll').hidden = false;
@@ -344,6 +353,7 @@ function update(items, resetView = true) {
   renderTable(); rebuild(axesChanged && resetView); resize();
 }
 window.renderOutcomeCube = update;
+window.rerenderOutcomeTables = () => { if (statuses.length) renderTable(); };
 update(window.outcomeCubeData || []);
 // Solver Results shows the tables; the button switches between them and the 3D plot.
 const tablePanel = document.querySelector('#outcome-table-panel');

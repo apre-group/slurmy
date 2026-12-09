@@ -2,8 +2,11 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from pathlib import Path
 from types import SimpleNamespace as NS
+import csv
+import io
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import slurmy_web as web
 from slurmy_web.app import pair_matrix, problem_name
@@ -50,6 +53,75 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual(call_outcome(stopped), ('Stopped', 'controller'))
         matrix = pair_matrix(NS(tasks={0: NS(solver='V', problem='/T/A.p')}, results={0: stopped}, call_progress={}))
         self.assertEqual(matrix['cells'][('/T/A.p', 'V')]['code'], 'STP')
+
+
+    def client(self):
+        from slurmy_web import app as app_module
+        from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, TaskDefinition, ResultRecord
+        job = JobSnapshot('example', '/jobs/example', time.time(), metadata={'task_count': 4, 'batch_size': 4, 'batch_count': 1})
+        pairs = [('E', '/T/B+Eq.p'), ('V', '/T/B+Eq.p'), ('E', '/T/A.p'), ('V', '/T/A.p')]
+        job.tasks = {i: TaskDefinition(i, solver=s, problem=p) for i, (s, p) in enumerate(pairs)}
+        job.results[0] = ResultRecord(0, True, 'ok', wall_seconds=0.124, cpu_seconds=0.176, szs_status='Theorem')
+        job.results[1] = ResultRecord(1, True, 'time-limit', wall_seconds=60, cpu_seconds=60)
+        job.results[2] = ResultRecord(2, True, 'ok', wall_seconds=1.5, cpu_seconds=1.25, szs_status='GaveUp')
+        snapshot = ClusterSnapshot('datalab', '/home/test', 'example', time.time(), [job])
+        cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot
+        cache.status.return_value = dict(stale=False, updated=snapshot.fetched_epoch)
+        with patch.object(app_module, 'SnapshotCache', return_value=cache), patch.object(app_module.workflows, 'migrate_user_runs'):
+            app = app_module.create_app()
+        app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
+        return app.test_client()
+
+    def test_matrix_csv_has_every_problem_in_the_chosen_order(self):
+        client = self.client()
+        response = client.get('/api/jobs/example/matrix.csv?host=datalab&order=name')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment; filename="example-solver-problem-pairs.csv"', response.headers['Content-Disposition'])
+        rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+        self.assertEqual(rows[0], ['Problem', 'Path', 'E status', 'E CPU (s)', 'E WC (s)', 'V status', 'V CPU (s)', 'V WC (s)'])
+        self.assertEqual(rows[1], ['Summary', 'Successes/NoSuccesses/problems', '1/1/2', '', '', '0/1/2', '', ''])
+        self.assertEqual(rows[2], ['A.p', '/T/A.p', 'GUP', '1.25', '1.5', 'pending', '', ''])
+        self.assertEqual(rows[3], ['B+Eq.p', '/T/B+Eq.p', 'THM', '0.176', '0.124', 'TMO', '60', '60'])
+
+    def test_one_pair_row_for_the_output_overlay(self):
+        data = self.client().get('/api/jobs/example/tasks/0?host=datalab').get_json()
+        self.assertEqual((data['id'], data['solver'], data['state']), (0, 'E', 'Theorem'))
+        self.assertEqual(self.client().get('/api/jobs/example/tasks/99?host=datalab').status_code, 404)
+
+
+    def test_selected_statuses_filter_the_table_and_csv(self):
+        client = self.client()
+        data = client.get('/api/jobs/example/matrix?host=datalab&outcome=Time+limit&origin=resource+limiter').get_json()
+        self.assertEqual([row['name'] for row in data['rows']], ['B+Eq.p'])
+        self.assertEqual((data['total_problems'], data['all_problems']), (1, 2))
+        self.assertEqual(data['rows'][0]['cells'][1]['outcome'], ['Time limit', 'resource limiter'])
+        both = client.get('/api/jobs/example/matrix?host=datalab&outcome=GaveUp&origin=solver&outcome=Theorem&origin=solver').get_json()
+        self.assertEqual(both['total_problems'], 2)
+        rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=datalab&outcome=GaveUp&origin=solver').get_data(as_text=True))))
+        self.assertEqual([row[0] for row in rows[2:]], ['A.p'])
+
+
+    def test_summary_counts_only_selected_statuses_but_keeps_problem_count(self):
+        client = self.client()
+        query = 'host=datalab&outcome=Theorem&origin=solver&outcome=Time+limit&origin=resource+limiter'
+        data = client.get('/api/jobs/example/matrix?' + query).get_json()
+        self.assertEqual(data['summary'], [dict(success=1, no_success=0, problems=2), dict(success=0, no_success=1, problems=2)])
+        rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?' + query).get_data(as_text=True))))
+        self.assertEqual(rows[1][2:], ['1/0/2', '', '', '0/1/2', '', ''])
+        unfiltered = client.get('/api/jobs/example/matrix?host=datalab').get_json()
+        self.assertEqual(unfiltered['summary'], [dict(success=1, no_success=1, problems=2), dict(success=0, no_success=1, problems=2)])
+
+
+    def test_selected_solvers_limit_the_columns(self):
+        client = self.client()
+        data = client.get('/api/jobs/example/matrix?host=datalab&solver=V').get_json()
+        self.assertEqual((data['solvers'], data['all_solvers']), (['V'], 2))
+        self.assertEqual([len(row['cells']) for row in data['rows']], [1, 1])
+        self.assertEqual(data['summary'], [dict(success=0, no_success=1, problems=2)])
+        # statuses are matched only in the chosen solvers' columns: GaveUp is E's, so nothing matches for V
+        self.assertEqual(client.get('/api/jobs/example/matrix?host=datalab&solver=V&outcome=GaveUp&origin=solver').get_json()['total_problems'], 0)
+        rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=datalab&solver=V').get_data(as_text=True))))
+        self.assertEqual(rows[0], ['Problem', 'Path', 'V status', 'V CPU (s)', 'V WC (s)'])
 
 
 if __name__ == '__main__':
