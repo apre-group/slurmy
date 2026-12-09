@@ -39,6 +39,8 @@ let themeDirty = false, themeFrame = null;
 let latestItems = [], preferredStatusOrder = [];
 try { const saved = JSON.parse(localStorage.getItem('slurmy-cube-status-order') || '[]'); if (Array.isArray(saved)) preferredStatusOrder = saved.filter(key => typeof key === 'string'); } catch {}
 const countSort = {key: 'solver', direction: 'asc'};
+// Solver indexes in the tables' sort order; the 3D plot lays out its solver axis the same way.
+let solverOrder = [];
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
 function labelFor(item) { const name = item.source === 'resource limiter' ? ({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label] || item.label) : item.label;
@@ -122,10 +124,10 @@ function renderTable() {
   const summary = [successTotal, noSuccessTotal,
     {key: 'unfinished', title: 'Unfinished', sortTitle: 'Unfinished solver-problem pairs', value: x => sumOf(x, unfinished)},
     {key: 'total', title: 'Total', sortTitle: 'All solver-problem pairs', value: x => sumOf(x, all), summary: true}];
-  // Split the finished statuses after the last Success column: each table ends with its own total.
+  // Split the finished statuses after the last Success column. Their totals are in the Summary table.
   const firstStatuses = finished.filter(z => z <= lastSuccess), restStatuses = finished.filter(z => z > lastSuccess);
   // Both status tables are always shown; one with no statuses keeps its header but has no rows.
-  const first = [...firstStatuses.map(statusColumn), {...successTotal, title: 'Total'}], second = [...restStatuses.map(statusColumn), {...noSuccessTotal, title: 'Total'}];
+  const first = firstStatuses.map(statusColumn), second = restStatuses.map(statusColumn);
   const firstEmpty = !firstStatuses.length, secondEmpty = !restStatuses.length;
   const sortColumn = [...summary, ...first, ...second].find(column => column.key === countSort.key);
   if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
@@ -134,6 +136,9 @@ function renderTable() {
     if (countSort.key === 'solver') return (countSort.direction === 'asc' ? 1 : -1) * solvers[a].localeCompare(solvers[b]);
     return (countSort.direction === 'asc' ? 1 : -1) * (sortColumn.value(a) - sortColumn.value(b)) || solvers[a].localeCompare(solvers[b]);
   });
+  const reordered = JSON.stringify(rows) !== JSON.stringify(solverOrder);
+  solverOrder = rows;
+  if (reordered) rebuild();
   summaryTable.closest('.table-scroll').hidden = !statuses.length;
   if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary', true);
   table.closest('.table-scroll').hidden = false;
@@ -271,6 +276,7 @@ function rebuild(resetView = false) {
   clearChart();
   if (!statuses.length || !solvers.length) { render(); return; }
   const maximum = Math.max(1, ...counts.flat());
+  const placeOf = new Map((solverOrder.length === solvers.length ? solverOrder : solvers.map((_, x) => x)).map((x, place) => [x, place]));
   const gridColor = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#66766f';
   for (let x = 0; x <= solvers.length; x++) addLine(x - 0.5, 0, -0.5, x - 0.5, 0, statuses.length - 0.5, gridColor);
   for (let z = 0; z <= statuses.length; z++) addLine(-0.5, 0, z - 0.5, solvers.length - 0.5, 0, z - 0.5, gridColor);
@@ -279,11 +285,11 @@ function rebuild(resetView = false) {
     const height = 3.2 * count / maximum;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, height, 0.72),
       new THREE.MeshStandardMaterial({color: statuses[z].color, roughness: 0.82}));
-    mesh.position.set(x, height / 2, z);
+    mesh.position.set(placeOf.get(x), height / 2, z);
     mesh.userData = {solver: solvers[x], status: labelFor(statuses[z]), count};
     chart.add(mesh); bars.push(mesh);
   }));
-  solvers.forEach((solver, x) => axisLabels.push({kind: 'solver', item: addLabel(solver, x, 0, 0), offset: 0.6}));
+  solvers.forEach((solver, x) => axisLabels.push({kind: 'solver', item: addLabel(solver, placeOf.get(x), 0, 0), offset: 0.6}));
   statuses.forEach((_, z) => axisLabels.push({kind: 'status', item: addLabel(String(z + 1), 0, 0, z, 0.65), offset: 0.65}));
   axisLabels.push({kind: 'solver', item: addLabel('Solvers', (solvers.length - 1) / 2, 0, 0), offset: 1.3});
   axisLabels.push({kind: 'status', item: addLabel('Statuses → legend', 0, 0, (statuses.length - 1) / 2, 2.7), offset: 1.7});

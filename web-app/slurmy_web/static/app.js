@@ -798,7 +798,8 @@ $('#connection-test')?.addEventListener('click',async()=>{
  // The CSV holds every problem (not just this page), in the current order.
  $('#matrix-download').addEventListener('click',()=>{location.href=`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix.csv?`+query({order});});
  $('#clear-matrix-filter').addEventListener('click',()=>clearOutcomeSelection());
- window.showPairsMatrixSelection=reveal=>{page=0;if(reveal){pane.open=true;pane.scrollIntoView({behavior:'smooth',block:'start'});}load();};
+ // Selections only filter the table; the user opens and scrolls to it when ready.
+ window.showPairsMatrixSelection=()=>{page=0;load();};
  window.refreshPairsMatrix=()=>{if(pane.open)load();};
 })();
 
