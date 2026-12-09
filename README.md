@@ -189,14 +189,14 @@ work below the web interface.
 resources on the cluster, and submits the job. The arrow menu also offers
 prepare-only and dispatch-already-prepared actions.
 
-Use **Stop job** to cancel remaining SLURM cluster tasks, and **Resume job** to
-run only unfinished tasks in the job.
+On a job page, use **Stop** to cancel remaining SLURM cluster tasks, and **Resume**
+to run only unfinished tasks in the job.
 An unfinished job must be stopped before deletion.
 
 When deleting a job whose results have been downloaded to your computer, you can
 keep the local data or remove it too.
 
-**Cluster status** shows SLURM nodes, allocated physical cores, users with active
+**Cluster Status** shows SLURM nodes, allocated physical cores, users with active
 jobs, and running or pending tasks across users.
 It defaults to **CPU-amd**. The pie chart, summary, nodes, users, and tasks all
 follow the selected partition; **All partitions** includes the whole cluster.
@@ -366,17 +366,18 @@ SLURM queue waits, solver runtime and genuinely large resource transfers still
 contribute to time to first result.
 
 On the Workflows page, **Recovery Archive** beside **Your Workflows** lists local
-archived workflows. **Inspect Files** shows a bounded file listing without following
+archived workflows. **Inspect files** shows a bounded file listing without following
 resource symlinks. **Restore** moves a workflow back to its original folder and
-refuses to overwrite an existing definition. **Remove Permanently** asks for
+refuses to overwrite an existing definition. **Remove permanently** asks for
 confirmation before deleting that archived copy; submitted jobs are unaffected.
-Example workflow cards also have **Duplicate**, which creates an editable copy in
+Example workflow cards also have **Copy**, which creates an editable copy in
 Your Workflows while preserving solver paths, TPTP choices and build settings.
 
-Your workflow cards and workflow detail pages have a pencil action for renaming.
+Your workflow cards have a **Rename** button; a workflow can also be renamed in
+its edit pages.
 Renaming is local: folder paths and prepared script bundles are updated, and prior
 workflow locations are retained so submitted jobs stay linked. Existing names are
-never overwritten. Duplicate is available on both user and example cards.
+never overwritten. **Copy** is available on both user and example cards.
 
 Action buttons use locally bundled Font Awesome Free 6.7.2 icons; attribution and
 licenses are in `web-app/slurmy_web/static/vendor/fontawesome/LICENSE.txt`.

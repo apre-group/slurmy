@@ -53,7 +53,7 @@ assert.equal(szsLabel('myCustomStatus'),'myCustomStatus');
         self.assertIn('“limiter” means',overview)
         self.assertIn('id="outcome-cube-legend"',overview)
         self.assertIn('<details id="solver-results" class="panel"><summary>Solver Results Summary</summary>',html)
-        self.assertIn('<details class="outcome-order"><summary>Status order</summary>',overview)
+        self.assertIn('<details class="outcome-order"><summary>Status Order</summary>',overview)
         self.assertIn('>Show 3D plot</button>',results)
         tables=results.index('id="outcome-table-panel"');cube=results.index('id="outcome-cube-panel"')
         self.assertLess(tables,cube)

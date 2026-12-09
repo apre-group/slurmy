@@ -19,7 +19,7 @@ class IssueUIFixTests(unittest.TestCase):
                 'Axioms (<code>axiom-globs.txt</code>)','Problem selection (<code>problem-selection.json</code>)',
                 'Solver-problem pairs (<code>solver-problem-pairs.csv</code>)','Resource limiter (<code>resource-limiter.txt</code>)',
                 'Solver and limiter builds (<code>building.json</code>)','Workflow (<code>workflow.json</code>)',
-                '<code>Makefile</code> (for hardcore users)','Prepared batches (for SLURM monitoring)']
+                '<code>Makefile</code> (for hardcore users)','Prepared Batches (for SLURM Monitoring)']
         self.assertIn('<details id="generated-workflow-files" class="panel"><summary>Generated Workflow Files (for advanced users)</summary>',html)
         positions=[html.index(label) for label in labels]
         self.assertEqual(positions,sorted(positions))

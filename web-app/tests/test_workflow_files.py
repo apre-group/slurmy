@@ -296,7 +296,7 @@ class WorkflowFileTests(unittest.TestCase):
 
     def test_examples_and_symlinks_cannot_be_replaced(self):
         content=(self.directory/'problem-globs.txt').read_text()
-        with patch.object(workflows,'USER_RUNS',self.root/'somewhere-else'),self.assertRaisesRegex(ValueError,'Duplicate an example'):
+        with patch.object(workflows,'USER_RUNS',self.root/'somewhere-else'),self.assertRaisesRegex(ValueError,'Copy an example'):
             workflow_files.replace(self.directory,'problem-globs.txt',content)
         target=self.directory/'problem-globs.txt';target.unlink();target.symlink_to(self.problem)
         with self.assertRaisesRegex(ValueError,'symbolic link'):

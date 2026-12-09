@@ -8,7 +8,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
  function freshness(data){if(prepared)return `Prepared ${new Date(data.refresh.updated*1000).toLocaleString()}${data.refresh.stale?' · workflow changed since preparation':''}`;const info=data.refresh||{},when=info.updated?new Date(info.updated*1000).toLocaleTimeString():'unknown time';return info.stale?`Saved snapshot from ${when} · might be out of date${info.refreshing?' · refreshing in background':''}`:`Last refreshed ${when}`;}
  function pager(container,current,total,size,change,label,resize=null,sizeLabel=null){
   const pages=Math.max(1,Math.ceil(total/size));container.replaceChildren();
-  const previous=button('Previous',()=>change(current-1)),next=button('Next',()=>change(current+1));
+  const previous=button('← Previous',()=>change(current-1)),next=button('Next →',()=>change(current+1));
   previous.disabled=current===0;next.disabled=current+1>=pages;
   const jump=el('label',undefined,'page-jump'),input=el('input');input.type='number';input.min=1;input.max=pages;input.value=current+1;input.setAttribute('aria-label',label);
   input.addEventListener('change',()=>{const value=Number(input.value);if(Number.isInteger(value)&&value>=1&&value<=pages)change(value-1);else input.value=current+1;});
@@ -59,7 +59,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
     const scheduled=el('span',`Scheduled: ${formatTime(batch.scheduled)}`);scheduled.title=host==='local'?'Time this local job was dispatched.':'Time SLURM accepted this batch (Submit time). SSH timestamps are in cluster time; REST timestamps include their UTC offset.';
     const started=el('span',`Started: ${batch.started?formatTime(batch.started):['Pending','Not submitted'].includes(batch.state)?'Not started':'Not recorded'}`);
     if(!prepared){timings.append(scheduled,started);summary.append(timings);}
-    const names=el('p',batch.solvers.length?`Solver configurations in this batch: ${batch.solvers.join(', ')}`:'Solver configurations unavailable','muted');
+    const names=el('p',batch.solvers.length?`Solvers in this batch: ${batch.solvers.join(', ')}`:'Solvers unavailable','muted');
     if(batch.slurm_id)names.append(document.createTextNode(` · ${host==='local'?'Process':'SLURM'} ${batch.slurm_id}${batch.node?' · '+batch.node:''}`));
     details.append(summary,names,content);details.addEventListener('toggle',()=>{if(details.open)loadPairs(details,content,batch,expanded.get(batch.id)||0);else expanded.delete(batch.id);});
     if(expanded.has(batch.id))details.open=true;children.push(details);

@@ -1,4 +1,4 @@
 {% extends 'base.html' %}
 {% block title %}Page Unavailable{% endblock %}
-{% block page_heading %}<p class="eyebrow">WORKSPACE</p><h1>Could Not Open This Page</h1>{% endblock %}
+{% block page_heading %}<h1>Could Not Open This Page</h1>{% endblock %}
 {% block content %}<section class="panel"><p>{{ message }}</p><a class="button secondary" href="{{ url_for('index', host=host) }}">← Back to Slurmy</a></section>{% endblock %}

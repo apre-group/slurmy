@@ -911,7 +911,7 @@ def create_app():
     def edit_workflow():
         path = directory()
         if path.parent != workflows.USER_RUNS.resolve():
-            raise ValueError('Duplicate an example before editing it.')
+            raise ValueError('Copy an example before editing it.')
         data = workflows.decisions(path)
         if data.get('limiter_mode') == 'existing':
             data['limiter'] = workflows.copyable_limiter_configuration(path)['invocation']
@@ -1494,7 +1494,7 @@ def create_app():
     def update_workflow():
         path = directory()
         if path.parent != workflows.USER_RUNS.resolve():
-            raise ValueError('Duplicate an example before editing it.')
+            raise ValueError('Copy an example before editing it.')
         data = request.get_json() or {}
         if request.args.get('stream') == '1':
             def work(progress):
@@ -1599,7 +1599,7 @@ def create_app():
     def delete_workflow():
         path = directory()
         if path.parent != workflows.USER_RUNS.resolve():
-            raise ValueError('Example workflows cannot be deleted. Duplicate one to customize it.')
+            raise ValueError('Example workflows cannot be deleted. Copy one to customize it.')
         expected = path.name.removeprefix('example-')
         options = request.get_json() or {}
         if not isinstance(options.get('permanent', False), bool):

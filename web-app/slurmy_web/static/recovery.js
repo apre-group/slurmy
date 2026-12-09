@@ -23,9 +23,9 @@
         const info=node('div');info.append(node('h3',entry.name),node('small','Archived '+entry.archived,'muted'));
         const actions=node('div',undefined,'tools');
         const restore=node('button','Restore');restore.type='button';
-        const remove=node('button','Remove Permanently','danger');remove.type='button';
+        const remove=node('button','Remove permanently','danger');remove.type='button';
         actions.append(restore,remove);header.append(info,actions);card.append(header);
-        const details=node('details'),summary=node('summary','Inspect Files'),contents=node('pre','Loading files…');
+        const details=node('details'),summary=node('summary','Inspect files'),contents=node('pre','Loading files…');
         details.append(summary,contents);let loaded=false;
         details.addEventListener('toggle',async()=>{
           if(!details.open||loaded)return;loaded=true;
@@ -41,7 +41,7 @@
         remove.addEventListener('click',async()=>{
           restore.disabled=remove.disabled=true;
           try{
-            const choice=await SlurmyDialog.choose({title:'Remove Archived Workflow?',message:`Permanently remove “${entry.name}” and its archived files? This cannot be undone. Submitted jobs are kept.`,danger:true,choices:[{value:'remove',label:'Remove Permanently',danger:true}]});
+            const choice=await SlurmyDialog.choose({title:'Remove Archived Workflow?',message:`Permanently remove “${entry.name}” and its archived files? This cannot be undone. Submitted jobs are kept.`,danger:true,choices:[{value:'remove',label:'Remove permanently',danger:true}]});
             if(choice===null)return;
             report(`Removing ${entry.name}…`);await request('/'+encodeURIComponent(entry.id),{action:'remove',name:entry.name});await load();
           }catch(error){report(error.message,true);}finally{restore.disabled=remove.disabled=false;}

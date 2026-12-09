@@ -216,7 +216,7 @@ function jobActionControls(){
  if(page!=='job')return;
  const stopped=jobData?.state==='STOPPED', complete=jobData?.percent>=100;
  $('#stop-job').disabled=(stopped&&jobAction!=='resume')||complete||jobAction==='stop';
- $('#stop-job').textContent=jobAction==='stop'?'Stopping…':'Stop job';
+ $('#stop-job').textContent=jobAction==='stop'?'Stopping…':'Stop';
  $('#resume-job').disabled=Boolean(jobAction)||!(jobData?.can_resume??stopped)||complete;
  for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction);
 }
@@ -267,13 +267,13 @@ async function deleteJob(id, control, redirect=false){
   const name=jobs.find(job=>job.id===id)?.name||jobData?.name||id;
   const choice=await SlurmyDialog.choose({title:'Delete Job?',danger:true,
    message:`“${name}” will be stopped before its cluster files are deleted. Deleted jobs cannot be resumed.${options.synced?' Choose whether to keep the downloaded results on this computer.':''}`,
-   choices:[{value:'keep',label:options.synced?'Delete Job, Keep Downloads':'Delete Job',danger:true},...(options.synced?[{value:'both',label:'Delete Job and Downloads',danger:true}]:[])]});
+   choices:[{value:'keep',label:options.synced?'Delete job, keep downloads':'Delete job',danger:true},...(options.synced?[{value:'both',label:'Delete job and downloads',danger:true}]:[])]});
   if(choice===null)return;
   const deleteLocal=choice==='both';
   if(options.synced&&!deleteLocal&&(options.percent_complete==null||Number(options.percent_complete)<100)){
    const download=await SlurmyDialog.choose({title:'Download Latest Results?',
     message:`The last download was ${options.percent_complete==null?'not verified':`${Number(options.percent_complete).toFixed(1)}% complete`}. You can download the latest results before deleting “${name}”, or keep your current download.`,
-    choices:[{value:'skip',label:'Keep Current Download',secondary:true},{value:'download',label:'Download Latest Results'}]});
+    choices:[{value:'skip',label:'Keep current download',secondary:true},{value:'download',label:'Download latest results'}]});
    if(download===null)return;
    if(download==='download'){
     control.textContent='Downloading…';
@@ -303,7 +303,7 @@ async function deleteJob(id, control, redirect=false){
  }catch(error){notice(error.message);}finally{control.disabled=false;control.textContent=originalLabel;}
 }
 async function renameJob(id,current){
- const proposed=await SlurmyDialog.text({title:'Rename Job',message:'Choose a display name for this job.',acceptLabel:'Save Name',input:{label:'Job Name',value:current||id,maxLength:100,validate:value=>/[\x00-\x1f\x7f]/.test(value)?'Use a name without control characters.':''}});
+ const proposed=await SlurmyDialog.text({title:'Rename Job',message:'Choose a display name for this job.',acceptLabel:'Save name',input:{label:'Job name',value:current||id,maxLength:100,validate:value=>/[\x00-\x1f\x7f]/.test(value)?'Use a name without control characters.':''}});
  if(proposed===null)return;
  try{
   const result=await api(`/api/jobs/${encodeURIComponent(id)}/name?`+params({}),{name:proposed});
@@ -520,7 +520,7 @@ async function fetchJob(fresh=false){
  renderOutcomes(data.outcomes);
  window.refreshPairsMatrix?.();
  const tasks=$('#tasks-body');if(jobStatusTooltip)jobStatusTooltip.hidden=true;tasks.replaceChildren();
- for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.classList.add('problem-name');problem.title=task.problem;const inspect=task.output?button('Inspect →',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log →',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
+ for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.classList.add('problem-name');problem.title=task.problem;const inspect=task.output?button('Inspect output',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
  if(!data.tasks.length)tasks.append(tableRow(['No matching solver-problem pairs.','','','','','','','','']));
  text('#page-label',`${data.matched} matching solver-problem pairs ·`);$('#task-page').value=taskPage+1;$('#task-page').max=lastPage+1;text('#task-page-count',lastPage+1);$('#previous').disabled=taskPage===0;$('#next').disabled=(taskPage+1)*perPage>=data.matched;
  const selected=new URLSearchParams(location.search).get('call');if(selected&&data.tasks.some(task=>String(task.id)===selected)){const url=new URL(location.href);url.searchParams.delete('call');history.replaceState(null,'',url);openOutput(data.tasks.find(task=>String(task.id)===selected));}
@@ -550,7 +550,7 @@ async function fetchProblem(fresh=false){
  else source.textContent=data.text;
  const truncated=$('#problem-truncated');if(truncated)truncated.hidden=!data.truncated;
  const body=$('#problem-tasks-body');if(jobStatusTooltip)jobStatusTooltip.hidden=true;body.replaceChildren();
- for(const task of data.tasks){const inspect=task.output?link('Inspect →',`/jobs/${encodeURIComponent(jobId)}?`+params({call:task.id})):(task.diagnostic||task.diagnostic_available)?link('Inspect log →',`/jobs/${encodeURIComponent(jobId)}?`+params({diagnostic:task.id})):'—';body.append(tableRow([String(task.id),task.solver||'—',taskStatus(task),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
+ for(const task of data.tasks){const inspect=task.output?link('Inspect output',`/jobs/${encodeURIComponent(jobId)}?`+params({call:task.id})):(task.diagnostic||task.diagnostic_available)?link('Inspect log',`/jobs/${encodeURIComponent(jobId)}?`+params({diagnostic:task.id})):'—';body.append(tableRow([String(task.id),task.solver||'—',taskStatus(task),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
  text('#problem-page-label',`${data.matched} solver-problem pairs ·`);$('#problem-page').value=problemPage+1;$('#problem-page').max=lastPage+1;text('#problem-page-count',lastPage+1);
  $('#problem-previous').disabled=problemPage===0;$('#problem-next').disabled=(problemPage+1)*perPage>=data.matched;
  text('#connection',refreshLabel(data));
@@ -599,7 +599,7 @@ async function renameWorkflow(directory,name,control){
  if(control.disabled)return;
  control.disabled=true;
  try{
-  const chosen=await SlurmyDialog.text({title:'Rename Workflow',message:'The folder is renamed too. Previously submitted jobs remain linked.',acceptLabel:'Rename',input:{label:'Workflow Name',value:name,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+  const chosen=await SlurmyDialog.text({title:'Rename Workflow',message:'The folder is renamed too. Previously submitted jobs remain linked.',acceptLabel:'Rename',input:{label:'Workflow name',value:name,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
   if(chosen===null||chosen===name)return;
   const data=await api('/api/workflows/name?'+params({directory}),{name:chosen});
   location.href=page==='workflow'?'/workflow?'+params({directory:data.directory}):'/workflows?'+params({});
@@ -611,7 +611,7 @@ async function duplicateWorkflow(directory,workflowName,control){
  control.disabled=true;
  try{
   const suggested=workflowName.replace(/^example-/,'')+'-copy';
-  const name=await SlurmyDialog.text({title:'Duplicate Workflow',message:'Create an editable copy in Your Workflows.',acceptLabel:'Create Copy',input:{label:'New Workflow Name',value:suggested,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+  const name=await SlurmyDialog.text({title:'Copy Workflow',message:'Create an editable copy in Your Workflows.',acceptLabel:'Create copy',input:{label:'New workflow name',value:suggested,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
   if(name===null)return;
   const data=await api('/api/workflows/duplicate?'+params({directory}),{name:name.trim()});location.href='/workflow?'+params({directory:data.directory});
  }catch(error){notice(error.message);}finally{control.disabled=false;}
@@ -634,7 +634,7 @@ async function deleteWorkflow(directory,name,control){
   if(!mode){
    const choice=await SlurmyDialog.choose({title:'Delete Workflow?',danger:true,remember:true,
     message:`How would you like to delete “${name}”? Moving it to the recovery archive lets you recover its files later. Permanent deletion cannot be undone. Submitted jobs remain in Job History either way.`,
-    choices:[{value:'archive',label:'Move to Recovery Archive',secondary:true},{value:'permanent',label:'Delete Permanently',danger:true}]});
+    choices:[{value:'archive',label:'Move to recovery archive',secondary:true},{value:'permanent',label:'Delete permanently',danger:true}]});
    if(choice===null){cancelled=true;return;}
    mode=choice.value;
    if(choice.remember)try{localStorage.setItem('slurmy-workflow-delete-choice',JSON.stringify({mode,expires:Date.now()+300000}));}catch{}
@@ -670,7 +670,7 @@ $('#upload-workflow')?.addEventListener('click',()=>$('#workflow-upload-file').c
 $('#workflow-upload-file')?.addEventListener('change',async event=>{
  const file=event.target.files[0];if(!file)return;
  const proposed=file.name.replace(/\.slurmy\.tgz$|\.tar\.gz$|\.tgz$/i,'').toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+/,'')||'imported-workflow';
- const name=await SlurmyDialog.text({title:'Import Workflow',message:'Choose a name for the uploaded workflow.',acceptLabel:'Import Workflow',input:{label:'Workflow Name',value:proposed+'-imported',maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+ const name=await SlurmyDialog.text({title:'Import Workflow',message:'Choose a name for the uploaded workflow.',acceptLabel:'Import workflow',input:{label:'Workflow name',value:proposed+'-imported',maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
  if(name===null){event.target.value='';return;}
  const control=$('#upload-workflow');control.disabled=true;control.textContent='Importing…';
  try{

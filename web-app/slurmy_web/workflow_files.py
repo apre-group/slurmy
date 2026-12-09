@@ -62,7 +62,7 @@ def replace(directory, name, content, progress=None):
     source = definition_file(directory, name)
     name = canonical_name(name)
     if directory.parent != workflows.USER_RUNS.resolve():
-        raise ValueError('Duplicate an example before replacing its files.')
+        raise ValueError('Copy an example before replacing its files.')
     if not isinstance(content, str) or '\x00' in content:
         raise ValueError('Upload a UTF-8 text file without NUL characters.')
     content = content.removeprefix('\ufeff')

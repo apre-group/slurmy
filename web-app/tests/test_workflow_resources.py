@@ -16,7 +16,7 @@ class WorkflowResourceTests(unittest.TestCase):
         source = (STATIC / 'static/builder.js').read_text()
         template = (STATIC / 'templates/new.html').read_text()
         defaults = template.index('<details id="workflow-defaults"')
-        self.assertIn('<summary><span>Workflow defaults</span>', template[defaults:defaults+200])
+        self.assertIn('<summary><span>Workflow Defaults</span>', template[defaults:defaults+200])
         self.assertLess(defaults, template.index('id="workflow-postprocessing"'))
         for text in ("section.id='workflow-resources'", "$('#workflow-postprocessing').before(section)", "function updateWorkflowDefaults(){",
                      "data.pair_resources=workflowResourceValues();", "if(workflowResources)applyWorkflowResources(node);",
