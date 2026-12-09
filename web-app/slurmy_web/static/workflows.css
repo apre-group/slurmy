@@ -775,4 +775,6 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .solver-pick { border: 0; border-radius: 4px; padding: 3px 6px; margin: -3px -6px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .solver-pick:hover, .solver-pick:focus-visible { background: color-mix(in srgb, #2f9e62 10%, var(--white)); }
 .solver-pick.selected { background: color-mix(in srgb, #2f9e62 18%, var(--white)); box-shadow: inset 3px 0 #2f9e62; }
+/* Solver card header: Copy and Remove side by side. */
+.card-actions { display: flex; gap: 8px; align-items: center; }
 

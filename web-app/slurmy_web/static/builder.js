@@ -252,6 +252,23 @@ if(document.body.dataset.page==='new'){
   catch(error){if(request!==copyRequest)return;copyError(error.message);copyPreview.textContent='Could not load configurations.';}
  });
  copySolver.addEventListener('change',()=>{const choice=copySolver.value?copyChoices[Number(copySolver.value)]:null;copyConfirm.disabled=!choice;if(choice)highlightShell(copyPreview,`${choice.command}\nRoot: ${choice.solver_directory}\nLimits: ${choice.cpu_limit}s CPU, ${choice.wc_limit}s WC, ${choice.mem_limit}, ${choice.cores} core(s), ${choice.threads_per_core||1} thread(s)/core\nBuild: ${choice.build_mode==='script'?choice.build_script:'none'}`);else copyPreview.textContent='Choose a solver configuration to preview it.';});
+ // "Copy" on a solver: a new solver in this workflow with the same settings, right below it.
+ function copyName(name){
+  const taken=new Set([...document.querySelectorAll('#configurations [name="solver_name"]')].map(input=>input.value.trim().toLocaleLowerCase()));
+  const base=`${name.trim()||'Solver'} copy`;let candidate=base,number=2;
+  while(taken.has(candidate.toLocaleLowerCase()))candidate=`${base} ${number++}`;
+  return candidate.slice(0,80);
+ }
+ form.addEventListener('click',event=>{
+  const control=event.target.closest('.copy-solver');if(!control)return;
+  const source=control.closest('.configuration'),values=fields(source);
+  values.solver_name=copyName(values.solver_name);
+  const card=add('configuration-template','configurations');source.after(card);fill(card,values);
+  card.querySelector('[name="cpu_limit"]').dataset.cpuAuto=source.querySelector('[name="cpu_limit"]').dataset.cpuAuto||'false';
+  configurationTitle(card);$('#builder-error').hidden=true;visibility();
+  for(const input of card.querySelectorAll('[data-path]'))if(input.value.trim())validatePath(input);
+  card.scrollIntoView({behavior:'smooth',block:'center'});card.querySelector('[name="solver_name"]').focus({preventScroll:true});
+ });
  copyConfirm.addEventListener('click',()=>{const choice=copyChoices[Number(copySolver.value)];if(!copySolver.value||!choice)return;const card=add('configuration-template','configurations');fill(card,choice);$('#builder-error').hidden=true;visibility();copyDialog.close();card.scrollIntoView({behavior:'smooth',block:'center'});for(const input of card.querySelectorAll('[data-path]'))if(input.value.trim())validatePath(input);});
  for(const [plural,singular,target,template,field] of [
   ['problems','problem','globs','glob-template','glob'],

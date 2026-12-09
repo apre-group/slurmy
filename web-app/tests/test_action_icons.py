@@ -14,7 +14,7 @@ const context={window:{},document:{addEventListener(){}},requestAnimationFrame()
 vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),context);
 const api=context.window.SlurmyActionIcons;
 for(const [label,icon] of [['Duplicate workflow 3d-download','copy'],['Rename workflow download','pen'],['Delete workflow copy','trash-can'],['↓ Download','download'],['More download options','chevron-down'],['Browse cluster TPTP','folder-open'],['Restore','clock-rotate-left']])assert.equal(api.iconFor(label),icon);
-for(const source of ['Problem sources','Axiom sources','Configuration'])assert.equal(api.iconFor(source+' from existing workflow'),'copy');
+for(const source of ['Problem sources','Axiom sources','Configuration','Copy configuration','Copy problem sources','Copy axiom sources','Copy resource limiter'])assert.equal(api.iconFor(source+' from existing workflow'),'copy');
 const text={nodeType:3,nodeValue:'↓ Download'},attributes={};
 const control={nodeType:1,childNodes:[text],dataset:{},matches:selector=>selector==='button,a.button,label.button,a.back',closest:()=>null,
  get textContent(){return text.nodeValue;},getAttribute:key=>attributes[key],setAttribute(key,value){attributes[key]=value;},querySelectorAll:()=>[],querySelector:()=>null,classList:{toggle(){}}};
