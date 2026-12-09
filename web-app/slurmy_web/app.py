@@ -90,12 +90,16 @@ def naive_eta_seconds(job):
     return estimate if math.isfinite(estimate) else None
 
 
-def summary(job):
+def job_name_parts(job):
     workflow_directory = current_workflow_directory(job.metadata.get('workflow_directory', ''))
     workflow_name = Path(workflow_directory).name if workflow_directory else ''
     if workflow_name.startswith('example-') and Path(workflow_directory).parent == workflows.USER_RUNS:
         workflow_name = workflow_name.removeprefix('example-')
-    name = job.metadata.get('job_name') or workflow_name or job.job_name
+    return workflow_directory, workflow_name, job.metadata.get('job_name') or workflow_name or job.job_name
+
+
+def summary(job):
+    workflow_directory, workflow_name, name = job_name_parts(job)
     return dict(id=job.job_id, name=name, state=job.state,
                 total=job.task_count, completed=job.effective_completed,
                 percent=job.percent, issues=job.issue_count, created=job.created_epoch,
@@ -142,6 +146,20 @@ def call_outcome(result):
 
 
 LIMITER_CODES = {'Time limit': 'TMO', 'Memory limit': 'MMO'}
+
+
+def job_dimensions(job):
+    """Number of distinct solvers and problems in the job's solver-problem pairs."""
+    cached = getattr(job, '_dimensions', None)
+    if cached is None:
+        definitions = [definition for definition in job.tasks.values() if definition]
+        cached = dict(solver_count=len({d.solver for d in definitions}) if definitions else None,
+                      problem_count=len({d.problem for d in definitions}) if definitions else None)
+        try:
+            job._dimensions = cached
+        except AttributeError:
+            pass
+    return cached
 
 
 def pair_matrix(job):
@@ -605,6 +623,109 @@ def create_app():
         session.setdefault('csrf', secrets.token_hex(32))
         return render_template('error.html', message=message, host=selected_host, csrf=session['csrf']), code
 
+    # Compute-node hardware does not change: it is looked up once per cluster
+    # partition and shared by every workflow. The values are kept on disk, so a
+    # restart has them immediately; at startup they are refreshed in the
+    # background. Failures are not remembered, so a later check retries. The
+    # local backend is always asked, because its core budget is a setting.
+    hardware, hardware_lock, hardware_pending = {}, threading.Lock(), {}
+    hardware_file = STATE / 'hardware.json'
+
+    def save_hardware():
+        with hardware_lock:
+            data = {'|'.join(key): list(value) if isinstance(value, tuple) else value for key, value in hardware.items()}
+        try:
+            STATE.mkdir(parents=True, exist_ok=True)
+            temporary = hardware_file.with_suffix('.tmp')
+            temporary.write_text(json.dumps(data, indent=1, sort_keys=True), encoding='utf-8')
+            temporary.replace(hardware_file)
+        except OSError:
+            pass
+
+    def lookup_hardware(kind, selected_host, partition, compute, refresh=False):
+        if selected_host == 'local':
+            return compute()
+        key = (kind, selected_host, partition)
+        while True:
+            with hardware_lock:
+                if key in hardware and not refresh:
+                    return hardware[key]
+                waiting = hardware_pending.get(key)
+                if waiting is None:
+                    hardware_pending[key] = threading.Event()
+                    break
+            waiting.wait(60)  # another request is already asking the cluster
+            refresh = False
+        try:
+            value = compute()
+            with hardware_lock:
+                hardware[key] = value
+            save_hardware()
+            return value
+        finally:
+            with hardware_lock:
+                hardware_pending.pop(key).set()
+
+    def supported_threads(selected_host, partition, refresh=False):
+        import check_threads
+        return lookup_hardware('threads', selected_host, partition,
+                               lambda: check_threads.check_requested(selected_host, partition, 1), refresh)
+
+    def core_topology(selected_host, partition, refresh=False):
+        import check_threads
+        return lookup_hardware('topology', selected_host, partition,
+                               lambda: tuple(check_threads.dedicated_core_topology(selected_host, partition)), refresh)
+
+    def prefetch_hardware():
+        """At startup: load remembered hardware for all workflows, then refresh it in the background."""
+        try:
+            stored = json.loads(hardware_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            stored = {}
+        targets = set()
+        for text_key, value in stored.items() if isinstance(stored, dict) else ():
+            parts = text_key.split('|')
+            if len(parts) == 3 and parts[0] in ('threads', 'topology') and parts[1] != 'local':
+                with hardware_lock:
+                    hardware[tuple(parts)] = tuple(value) if parts[0] == 'topology' else value
+                targets.add((parts[1], parts[2]))
+        selected_host = os.environ.get('SLURMY_HOST', 'datalab')
+        partitions = {'CPU-amd'}
+        for manifest in workflows.USER_RUNS.glob('*/workflow.json'):
+            try:
+                value = json.loads(manifest.read_text(encoding='utf-8')).get('partition')
+            except (OSError, ValueError):
+                continue
+            if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', value):
+                partitions.add(value)
+        if selected_host != 'local' and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', selected_host):
+            targets.update((selected_host, partition) for partition in partitions)
+        def run():
+            for target_host, partition in sorted(targets):
+                try:
+                    threads = supported_threads(target_host, partition, refresh=True)
+                    sockets, per_socket = core_topology(target_host, partition, refresh=True)
+                    print(f'Compute-node hardware for {target_host}/{partition}: {threads} thread(s) per core, '
+                          f'{sockets} socket(s) × {per_socket} cores.', flush=True)
+                except Exception as exc:
+                    print(f'Could not look up compute-node hardware for {target_host}/{partition}: {exc}', flush=True)
+        threading.Thread(target=run, name='slurmy-hardware-prefetch', daemon=True).start()
+
+    app.config['PREFETCH_HARDWARE'] = prefetch_hardware
+
+    def known_hardware():
+        """Remembered hardware for the builder page, so it needs no request for it."""
+        with hardware_lock:
+            items = list(hardware.items())
+        known = {}
+        for (kind, selected_host, partition), value in items:
+            entry = known.setdefault(f'{selected_host}|{partition}', {})
+            if kind == 'threads':
+                entry['threads'] = value
+            else:
+                entry['sockets'], entry['cores_per_socket'] = value
+        return known
+
     def host():
         return workflows.alias((request.args.get('host') or 'local') if 'host' in request.args else os.environ.get('SLURMY_HOST', 'datalab'))
 
@@ -837,6 +958,30 @@ def create_app():
     def legacy_experiments():
         return redirect(url_for('workflow_list', host=host()))
 
+    def workflow_counts(path):
+        """Solver and problem counts from the saved workflow files, without touching the cluster."""
+        import csv
+        from .workflow_paths import workflow_file
+        def rows(name):
+            file = workflow_file(path, name)
+            if not file.is_file():
+                return None
+            try:
+                with file.open(newline='', encoding='utf-8') as handle:
+                    return list(csv.DictReader(handle))
+            except (OSError, UnicodeError, csv.Error):
+                return None
+        pairs, solvers = rows('solver-problem-pairs.csv'), rows('solvers.csv')
+        if solvers is not None:
+            solver_count = len(solvers)
+        elif pairs is not None:
+            solver_count = len({(row.get('solver_name') or row.get('command'), row.get('solver_directory')) for row in pairs})
+        else:
+            solver_count = None
+        problems = {row.get('problem') for row in pairs or [] if row.get('problem')}
+        return dict(solvers=solver_count,
+                    problems=len(problems) if pairs is not None else None)
+
     @app.get('/workflow')
     def workflow():
         path = directory()
@@ -847,6 +992,7 @@ def create_app():
         name = path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name
         created = created_label(path)
         return page('experiment.html', directory=str(path), name=name, created=created, files=files,
+                    counts=workflow_counts(path),
                     base=str(workflows.USER_RUNS.resolve()) + os.sep,
                     prepared=(path / 'submit.sh').is_file())
 
@@ -856,7 +1002,8 @@ def create_app():
 
     @app.get('/new')
     def new():
-        return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=None, editing=False)
+        return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=None, editing=False,
+                    known_hardware=known_hardware())
 
     @app.get('/api/solver-configurations')
     def solver_configurations():
@@ -900,7 +1047,7 @@ def create_app():
     @app.get('/api/axiom-sources')
     def axiom_sources():
         data = workflows.decisions(directory(), check_paths=False)
-        globs = data.get('axiom_globs') or [f'tptp://{TPTP_DEFAULT_VERSION}/Axioms/**/*.ax']
+        globs = data.get('axiom_globs') or []
         return jsonify(globs=list(dict.fromkeys(globs)))
 
     @app.get('/api/limiter-configuration')
@@ -918,7 +1065,8 @@ def create_app():
             data['limiter_mode'] = 'inline'
             data['limiter_file'] = ''
         return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=data,
-                    editing=True, directory=str(path))
+                    editing=True, directory=str(path), known_hardware=known_hardware(),
+                    counts=workflow_counts(path))
 
     @app.get('/about')
     def about():
@@ -978,7 +1126,17 @@ def create_app():
         remote_ids = {item['id'] for item in items}
         items.extend(item for item in local if item['id'] not in remote_ids and
                      (linked is None or item['directory'] in linked))
-        return jsonify(jobs=items, updated=updated, refresh=g.snapshot_refresh)
+        extra = {}
+        if folder:
+            from job_names import unused_job_name
+            path = Path(folder)
+            base = path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name
+            names = {job_name_parts(job)[2] for job in value.jobs} | {item.get('name') for item in local}
+            try:
+                extra['default_name'] = unused_job_name(base, names)
+            except ValueError:
+                pass
+        return jsonify(jobs=items, updated=updated, refresh=g.snapshot_refresh, **extra)
 
     @app.get('/api/jobs/<job_id>')
     def job_data(job_id):
@@ -997,7 +1155,8 @@ def create_app():
         page_number,per_page,sort,direction=call_page_args()
         rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
-        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh)
+        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh,
+                       **job_dimensions(job))
 
     @app.post('/api/native-pick')
     def native_pick():
@@ -1297,13 +1456,14 @@ def create_app():
 
     @app.post('/api/validate-threads')
     def validate_threads():
-        from check_threads import check_requested
         data = request.get_json() or {}
         requested = data.get('threads_per_core')
         if isinstance(requested, bool) or not str(requested).isdecimal() or int(requested) < 1:
             raise ValueError('Threads per core must be a positive whole number.')
-        supported = check_requested(workflows.alias(data.get('host') or host()),
-                                    workflows.alias(data.get('partition')), int(requested))
+        selected_host, partition = workflows.alias(data.get('host') or host()), workflows.alias(data.get('partition'))
+        supported = supported_threads(selected_host, partition)
+        if int(requested) > supported:
+            raise ValueError(f'{int(requested)} threads per core requested, but partition {partition} on {selected_host} supports {supported}.')
         return jsonify(supported=supported)
 
     @app.post('/api/suggest-batch-size')
@@ -1350,12 +1510,11 @@ def create_app():
 
     @app.post('/api/partition-core-topology')
     def partition_core_topology():
-        from check_threads import dedicated_core_topology
         data = request.get_json() or {}
         selected_host = workflows.alias(data.get('host') or host())
         partition = workflows.alias(data.get('partition'))
         try:
-            sockets, per_socket = dedicated_core_topology(selected_host, partition)
+            sockets, per_socket = core_topology(selected_host, partition)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError(f'Cannot inspect compute-node topology: {exc}') from exc
         return jsonify(sockets=sockets, cores_per_socket=per_socket)

@@ -392,8 +392,6 @@ def specification(data, destination_override=None, progress=None):
         check_requested(host, partition, maximum)
     rows = order_jobpairs(rows, pair_order)
     axiom_patterns = []
-    if host!='local' and data.get('axiom_mode') == 'custom' and not data.get('axiom_globs'):
-        raise ValueError('Add at least one axiom source, such as the default cluster TPTP glob.')
     for value in data.get('axiom_globs', []):
         if not isinstance(value, str) or not value.strip():
             raise ValueError('Enter an axiom path or glob.')

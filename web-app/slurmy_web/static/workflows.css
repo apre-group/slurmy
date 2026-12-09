@@ -64,7 +64,7 @@
 .workflow-management > .tools { display: flex; flex-wrap: nowrap; white-space: nowrap; }
 .dispatch-controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: flex-end; gap: 12px; }
 .dispatch-name { margin: 0; min-width: 220px; }
-.dispatch-name input { width: 250px; }
+.dispatch-name input { width: 24ch; max-width: 100%; }
 .job-row-actions { display: flex; gap: 6px; white-space: nowrap; }
 .job-row-actions button { padding: 7px 9px; }
 .submission-actions { padding-left: 28px; border-left: 1px solid var(--line); }
@@ -514,7 +514,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 
 .job-title-row { display: flex; gap: 12px; align-items: center; }
 .job-title-row h1 { min-width: 0; }
-.job-title-row .job-rename-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; padding: 7px; width: 34px; height: 34px; }
 .job-rename-button svg { width: 19px; height: 19px; }
 .job-results-heading { flex-wrap: wrap; }
 .job-completion { margin: 0; font-size: 14px; color: var(--muted); }

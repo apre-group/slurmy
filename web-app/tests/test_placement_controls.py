@@ -64,7 +64,7 @@ state={error:'SSH unavailable'};syncPlacement(card);assert.equal(retry.hidden,fa
         source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
         helper=source[source.index(' function ensureCoreTopology(){'):source.index(' function syncPlacement(card){')]
         code=r'''
-const assert=require('assert');let coreTopologyState=null,selectedHost='a',partition='CPU-amd',csrf='token';
+const assert=require('assert');let coreTopologyState=null,selectedHost='a',partition='CPU-amd',csrf='token';const knownHardware={};
 const rootValue=name=>name==='host'?selectedHost:partition;
 let timer,requests=[],updates=0;
 const setTimeout=fn=>{timer=fn;return 1;},clearTimeout=()=>{};
@@ -90,6 +90,9 @@ const fetch=(path,options)=>new Promise(resolve=>requests.push({path,options,res
         with patch('check_threads.dedicated_core_topology',return_value=(2,32)) as query:
             response=client.post('/api/partition-core-topology',json={'host':'datalab','partition':'CPU-amd'},headers={'X-CSRF-Token':'test'})
         self.assertEqual(response.json,{'sockets':2,'cores_per_socket':32});query.assert_called_once_with('datalab','CPU-amd')
+        with patch('check_threads.dedicated_core_topology',side_effect=AssertionError('hardware is remembered')):
+            response=client.post('/api/partition-core-topology',json={'host':'datalab','partition':'CPU-amd'},headers={'X-CSRF-Token':'test'})
+        self.assertEqual(response.json,{'sockets':2,'cores_per_socket':32})
         with patch('check_threads.dedicated_core_topology',side_effect=ValueError('Mixed topology')):
-            response=client.post('/api/partition-core-topology',json={'partition':'CPU-amd'},headers={'X-CSRF-Token':'test'})
+            response=client.post('/api/partition-core-topology',json={'host':'datalab','partition':'GPU-mixed'},headers={'X-CSRF-Token':'test'})
         self.assertEqual(response.status_code,400);self.assertIn('Mixed topology',response.json['error'])

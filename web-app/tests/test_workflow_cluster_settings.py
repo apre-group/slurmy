@@ -132,20 +132,23 @@ class ClusterSettingsTests(unittest.TestCase):
         client = app.test_client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
-        def request(value):
-            return client.post('/api/validate-threads', json=dict(host='datalab', partition='CPU-amd',
+        def request(value, partition='CPU-amd'):
+            return client.post('/api/validate-threads', json=dict(host='datalab', partition=partition,
                                threads_per_core=value), headers={'X-CSRF-Token':'test'})
-        with patch('check_threads.subprocess.run') as run:
+        with patch('check_threads.slurm_api.enabled', return_value=False), patch('check_threads.subprocess.run') as run:
             run.return_value.returncode = 0
             run.return_value.stdout = '2\n2\n'
             self.assertEqual(request(2).json, {'supported':2})
             self.assertEqual(request(3).status_code, 400)
             self.assertIn('supports 2', request(3).json['error'])
+            self.assertEqual(run.call_count, 1)  # the partition's hardware is looked up once
             run.return_value.stdout = '1\n2\n'
-            self.assertIn('mixed', request(1).json['error'])
+            self.assertIn('mixed', request(1, 'mixed-part').json['error'])
             run.return_value.returncode = 1
             run.return_value.stderr = 'Connection refused'
-            self.assertIn('Connection refused', request(1).json['error'])
+            self.assertIn('Connection refused', request(1, 'down-part').json['error'])
+            self.assertIn('Connection refused', request(1, 'down-part').json['error'])  # failures are retried
+            self.assertEqual(run.call_count, 4)
         for value in (0, -1, True, 1.5, ''):
             self.assertEqual(request(value).status_code, 400)
 

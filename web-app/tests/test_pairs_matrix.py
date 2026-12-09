@@ -72,6 +72,10 @@ class PairsMatrixTests(unittest.TestCase):
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
         return app.test_client()
 
+    def test_job_data_reports_solver_and_problem_counts(self):
+        data = self.client().get('/api/jobs/example?host=datalab').json
+        self.assertEqual((data['solver_count'], data['problem_count']), (2, 2))
+
     def test_matrix_csv_has_every_problem_in_the_chosen_order(self):
         client = self.client()
         response = client.get('/api/jobs/example/matrix.csv?host=datalab&order=name')

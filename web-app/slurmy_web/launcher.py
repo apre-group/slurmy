@@ -129,7 +129,8 @@ def main(argv=None):
         from waitress import create_server
         from . import create_app
         app = create_app()
-        server = create_server(app, host='127.0.0.1', port=args.port, threads=8)
+        app.config['PREFETCH_HARDWARE']()
+        server = create_server(app, host='127.0.0.1', port=args.port, threads=24)
         recovery_stop = threading.Event()
         def monitor_idle_jobs():
             while not recovery_stop.wait(30):

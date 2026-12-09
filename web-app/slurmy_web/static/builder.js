@@ -1,6 +1,10 @@
 'use strict';
 if(document.body.dataset.page==='new'){
- const form=$('#builder');let step=0;const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=$('#builder-context');const editing=context?.dataset.editing==='true';
+ const form=$('#builder');let step=0;
+ // Hardware does not change: remembered values come with the page; one lookup per host/partition serves every card.
+ const threadSupport=new Map(),knownHardware=JSON.parse(document.getElementById('builder-hardware')?.textContent||'{}');
+ for(const [key,value] of Object.entries(knownHardware))if(Number.isSafeInteger(value.threads))threadSupport.set(key,{settled:true,promise:Promise.resolve(value.threads)});
+const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=$('#builder-context');const editing=context?.dataset.editing==='true';
  const repoRoot=document.body.dataset.repoRoot;
  let coreTopologyState=null;
  if(!editing&&!initial.mode)initial.mode='interactive';
@@ -233,7 +237,7 @@ if(document.body.dataset.page==='new'){
  }
  for(const values of initial.configurations||[]){const card=add('configuration-template','configurations');fill(card,{...values,solver_name:values.solver_name||values.command?.trim().split(/\s+/)[0]?.split('/').pop()||''});const resource=(initial.resources||[]).find(item=>item.role==='solver'&&item.root===values.solver_directory);if(resource)fill(card,{build_mode:resource.mode,build_source:resource.source,build_script:resource.script,build_policy:resource.build_policy||'always'});setCardCollapsed(card,true);}
  const globs=initial.globs?.length?initial.globs:[];for(const [index,value] of globs.entries())fill(add('glob-template','globs'),value===null?null:{glob:value,problem_selection:initial.problem_selections?.[index]||'',problem_selection_mode:initial.problem_selection_modes?.[index],problem_selection_files:initial.problem_selection_files?.[index]});
- for(const value of initial.axiom_globs?.length?initial.axiom_globs:document.body.dataset.host==='local'?[]:[`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/Axioms/**/*.ax`])fill(add('axiom-glob-template','axiom-globs'),{axiom_glob:value});
+ for(const value of Array.isArray(initial.axiom_globs)?initial.axiom_globs:document.body.dataset.host==='local'?[]:[`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/Axioms/**/*.ax`])fill(add('axiom-glob-template','axiom-globs'),{axiom_glob:value});
  let limiterLoaded=false;
  for(const values of initial.resources||[])if(values.role==='limiter'){if(!limiterLoaded){addResource('limiter',values);limiterLoaded=true;}}else if(initial.mode!=='interactive')addResource('solver',values);
  const copyDialog=$('#copy-configuration-dialog'),copyWorkflow=$('#copy-workflow'),copySolver=$('#copy-solver'),copyPreview=$('#copy-configuration-preview'),copyConfirm=$('#confirm-copy-configuration');
@@ -398,7 +402,18 @@ if(document.body.dataset.page==='new'){
  $('#limiter-browse').addEventListener('click',async()=>{const invocation=$('[name="limiter"]');const current=invocation.value.trim()||invocation.placeholder;const first=current.match(/^(?:'[^']*'|"[^"]*"|\S+)/)?.[0]||'';remoteBrowser=false;const binary=first.replace(/^['"]|['"]$/g,'');pickedInput={dataset:{path:'file'},value:binary};pickedPathCallback=path=>{const rest=current.slice(first.length).trimStart();const quoted="'"+path.replace(/'/g,"'\\''")+"'";invocation.value=quoted+(rest?' '+rest:'');invocation.refreshShell?.();updateLimiterStatus();};const initial=(binary.startsWith('/')?binary.replace(/\/[^/]*$/,''):'')||localDirectory;const native=await nativePick('file',initial,'Choose the resource limiter executable',$('#limiter-browse'));if(native){if(native.path){const callback=pickedPathCallback;pickedPathCallback=null;callback(native.path);}else pickedPathCallback=null;return;}$('#path-select-directory').hidden=true;picker.showModal();browse(initial);});
  // Repeated card fields are read from their card, never from a flattened form.
  function rootValue(name){return name==='host'?document.body.dataset.host:form.querySelector(`[name="${name}"]`).value;}
- function updateStepStates(){
+ function updateHeading(){
+  const counts=$('#builder-heading-counts');if(!counts)return;
+  const heading=$('#builder-heading-name');if(heading)heading.textContent=form.querySelector('[name="name"]')?.value.trim()||heading.dataset.default;
+  const jobpairs=rootValue('mode')==='jobpairs';
+  if(!jobpairs)counts.dataset.solvers=String(document.querySelectorAll('#configurations .configuration').length);
+  const globs=[...document.querySelectorAll('[name="glob"]')];
+  if(!jobpairs&&globs.every(input=>input.dataset.validated&&input.dataset.validated===input.value))counts.dataset.problems=String(globs.reduce((sum,input)=>sum+(Number(input.dataset.problemCount)||0),0));
+  const part=(n,word)=>` · ${Number(n).toLocaleString()} ${word}${Number(n)===1?'':'s'}`;
+  counts.textContent=part(counts.dataset.solvers,'solver')+part(counts.dataset.problems,'problem');
+ }
+ form.addEventListener('input',event=>{if(event.target.name==='name'||event.target.name==='mode')updateHeading();});
+ function updateStepStates(){updateHeading();
   syncGlobalPostprocessor();
   const readyPath=input=>input&&input.value.trim()&&input.dataset.validated===input.value;
   const cards=[...document.querySelectorAll('#configurations .configuration')];
@@ -427,10 +442,10 @@ if(document.body.dataset.page==='new'){
   const mode=rootValue('mode');const problems=[...document.querySelectorAll('[name="glob"]')];
   const inputsReady=mode==='jobpairs'||(problems.length>0&&problems.every(ready));
   const axioms=[...document.querySelectorAll('[name="axiom_glob"]')];
-  const axiomsReady=(axioms.length>0||rootValue('host')==='local')&&axioms.every(ready);
+  const axiomsReady=axioms.every(ready);
   for(const [id,valid,label] of [
    ['problem-selection',inputsReady,mode==='jobpairs'?'From solver-problem-pairs.csv':inputsReady?`${problems.length} source${problems.length===1?'':'s'} ready`:'Check problem sources'],
-   ['axiom-selection',axiomsReady,axiomsReady?`${axioms.length} axiom source${axioms.length===1?'':'s'} ready`:'Check axiom sources']]){
+   ['axiom-selection',axiomsReady,axiomsReady?(axioms.length?`${axioms.length} axiom source${axioms.length===1?'':'s'} ready`:'No axiom sources'):'Check axiom sources']]){
    const section=$('#'+id),status=$('.solver-section-status',section);if(!status)continue;section.dataset.state=valid?'valid':'invalid';status.textContent=label;
   }
   updateStepStates();
@@ -468,17 +483,29 @@ if(document.body.dataset.page==='new'){
   if(!/^[1-9][0-9]*$/.test(value)){report('Enter a positive whole number.',false);refreshResources(card);state.finish();return;}
   status.className='thread-validation validation';status.replaceChildren(el('span',undefined,'spinner'),document.createTextNode(' Checking compute nodes…'));input.removeAttribute('aria-invalid');
   refreshResources(card);
+  const key=`${selectedHost}|${partition}`,known=threadSupport.get(key);
   state.timer=setTimeout(async()=>{
-   state.controller=new AbortController();
    try{
-    const response=await fetch('/api/validate-threads',{method:'POST',signal:state.controller.signal,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({host:selectedHost,partition,threads_per_core:Number(value)})});
-    const result=await response.json();if(threadChecks.get(input)!==state||!input.isConnected)return;
-    if(!response.ok)throw new Error(result.error||'Could not validate compute nodes.');
-    input.dataset.threadValid='true';report(`Valid · ${selectedHost}/${partition} supports up to ${result.supported} threads per core.`,true);
-   }catch(error){if(error.name==='AbortError'||threadChecks.get(input)!==state||!input.isConnected)return;report(error.message,false);}
+    const supported=await supportedThreads(selectedHost,partition);if(threadChecks.get(input)!==state||!input.isConnected)return;
+    if(Number(value)>supported)throw new Error(`${value} threads per core requested, but partition ${partition} on ${selectedHost} supports ${supported}.`);
+    input.dataset.threadValid='true';report(`Valid · ${selectedHost}/${partition} supports up to ${supported} threads per core.`,true);
+   }catch(error){if(threadChecks.get(input)!==state||!input.isConnected)return;report(error.message,false);}
    finally{state.finish();}
    refreshResources(card);
-  },350);
+  },known?.settled?0:350);
+ }
+ // Hardware does not change: one lookup per host/partition serves every solver card.
+ function supportedThreads(selectedHost,partition){
+  const key=`${selectedHost}|${partition}`;let entry=threadSupport.get(key);
+  if(!entry){
+   entry={};entry.promise=(async()=>{
+    const response=await fetch('/api/validate-threads',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({host:selectedHost,partition,threads_per_core:1})});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||'Could not validate compute nodes.');
+    entry.settled=true;return result.supported;
+   })();
+   entry.promise.catch(()=>threadSupport.delete(key));threadSupport.set(key,entry);
+  }
+  return entry.promise;
  }
  form.addEventListener('input',event=>{if(event.target.name==='threads_per_core')checkThreads(event.target);else if(['host','partition'].includes(event.target.name))form.querySelectorAll('[name="threads_per_core"]').forEach(checkThreads);});
  form.addEventListener('change',event=>{if(['host','partition'].includes(event.target.name))form.querySelectorAll('[name="threads_per_core"]').forEach(checkThreads);});
@@ -493,6 +520,8 @@ if(document.body.dataset.page==='new'){
   if(coreTopologyState?.key===key)return coreTopologyState;
   if(coreTopologyState){clearTimeout(coreTopologyState.timer);coreTopologyState.controller?.abort();coreTopologyState.finish();}
   const state={key,loading:true};state.ready=new Promise(resolve=>{state.finish=resolve;});coreTopologyState=state;
+  const known=knownHardware[`${selectedHost}|${partition}`];
+  if(known&&Number.isSafeInteger(known.sockets)&&Number.isSafeInteger(known.cores_per_socket)){state.topology={sockets:known.sockets,cores_per_socket:known.cores_per_socket};state.loading=false;state.finish();return state;}
   state.timer=setTimeout(async()=>{
    state.controller=new AbortController();
    try{
@@ -721,7 +750,7 @@ if(document.body.dataset.page==='new'){
   const originalSelection=selection();
   if(/^(tptp:\/\/|cluster:|local:)/.test(input.value))setSourceValue(input,input.value);const original=input.value,originalSource=sourceValue(input);if(status){status.className='validation';status.textContent='Checking…';}
   const finish=beginWork(input.name==='glob'?'Checking problem path or archive…':input.name==='axiom_glob'?'Checking axiom path or archive…':'Checking local path…');
-  try{const result=await api('/api/validate-path?'+params({host:rootValue('host')}),{kind:input.dataset.path,role:input.name==='axiom_glob'?'axiom':'problem',value:originalSource,selection:originalSelection});if(input.value!==original||sourceValue(input)!==originalSource||selection()!==originalSelection)return false;if(status){status.className='validation valid';const where=input._sourceSelect?(input._sourceSelect.value==='cluster'?'on cluster · ':'local · '):'';status.textContent=result.count?`${result.count} files matched · ${where}${clusterDisplay(result.path)}`:`Found · ${where}${clusterDisplay(result.path)}`;}input.dataset.validated=original;const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return true;}
+  try{const result=await api('/api/validate-path?'+params({host:rootValue('host')}),{kind:input.dataset.path,role:input.name==='axiom_glob'?'axiom':'problem',value:originalSource,selection:originalSelection});if(input.value!==original||sourceValue(input)!==originalSource||selection()!==originalSelection)return false;if(status){status.className='validation valid';const where=input._sourceSelect?(input._sourceSelect.value==='cluster'?'on cluster · ':'local · '):'';status.textContent=result.count?`${result.count} files matched · ${where}${clusterDisplay(result.path)}`:`Found · ${where}${clusterDisplay(result.path)}`;}input.dataset.validated=original;if(input.name==='glob')input.dataset.problemCount=String(result.count||1);const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return true;}
   catch(error){if(input.value===original&&sourceValue(input)===originalSource&&selection()===originalSelection&&status){status.className='validation invalid';status.textContent=error.message;}delete input.dataset.validated;const card=input.closest('.configuration');if(card)updateSolverStatus(card);if(input.name==='glob'||input.name==='axiom_glob')updateProblemStatus();if(input.closest('#limiter-resources'))updateLimiterStatus();updateStepStates();return false;}
   finally{finish();}
  }

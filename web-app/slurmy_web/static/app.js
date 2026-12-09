@@ -456,7 +456,7 @@ function refreshLabel(data){
  if(info.stale)return `Saved snapshot from ${when} · might be out of date${info.error?' · cluster refresh failed; retry delayed':info.refreshing?' · refreshing in background':''}`;
  return `Last refreshed ${when}`;
 }
-async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
+async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;const jobName=$('#new-job-name');if(jobName&&data.default_name&&!jobName.dataset.edited){jobName.value=data.default_name;jobName.dataset.defaultLoaded='true';fitJobName();}for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
 // ID · Solver · Problem · Status · CPU · WC · Memory · Node · SLURM ID, as in the pair's table row.
 function showPairHeading(task){
  const title=$('#output-title'),problem=task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'';
@@ -513,7 +513,7 @@ async function fetchJob(fresh=false){
  const lastPage=Math.max(0,Math.ceil(data.matched/perPage)-1);if(taskPage>lastPage){taskPage=lastPage;syncTableUrl();scheduleRefresh();return;}
  syncTableUrl();
  const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory)origin.append(document.createTextNode('(from '),link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory})),document.createTextNode(')'));}
- text('#job-display-name',data.name);document.title=`${data.name} · Slurmy`;
+ {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}document.title=`${data.name} · Slurmy`;
   jobActionControls();
  text('#connection',refreshLabel(data));
  renderJobCompletion(data);
@@ -584,14 +584,16 @@ $('#sync-debug')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`
 $('#sync-starexec')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec'});});
 $('#stop-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'stop'}));
 $('#resume-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'resume'}));
-$('#rename-job')?.addEventListener('click',()=>renameJob(document.body.dataset.job,$('#job-display-name').textContent));
+
 $('#delete-job')?.addEventListener('click',event=>deleteJob(document.body.dataset.job,event.currentTarget,true));
 const submitMenu=$('#submit-menu'),submitMenuToggle=$('#submit-menu-toggle');
 function closeSubmitMenu(){if(!submitMenu)return;submitMenu.hidden=true;submitMenuToggle.setAttribute('aria-expanded','false');}
 submitMenuToggle?.addEventListener('click',()=>{submitMenu.hidden=!submitMenu.hidden;submitMenuToggle.setAttribute('aria-expanded',String(!submitMenu.hidden));});
 document.addEventListener('click',event=>{if(submitMenu&&!event.target.closest('#submit-menu-toggle')&&!event.target.closest('#submit-menu'))closeSubmitMenu();if(syncMenu&&!event.target.closest('#sync-menu-toggle')&&!event.target.closest('#sync-menu'))closeSyncMenu();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&submitMenu&&!submitMenu.hidden){closeSubmitMenu();submitMenuToggle.focus();}});
-function workflowAction(action){closeSubmitMenu();startOperation('/api/workflow/action?'+params({directory:document.body.dataset.directory}),{action,name:$('#new-job-name')?.value||''});}
+function fitJobName(){const input=$('#new-job-name');if(input)input.style.width=`${Math.min(60,Math.max(24,(input.value||input.placeholder).length+4))}ch`;}
+{const input=$('#new-job-name');if(input){fitJobName();input.addEventListener('input',()=>{input.dataset.edited=input.value.trim()?'true':'';fitJobName();});}}
+function workflowAction(action){closeSubmitMenu();startOperation('/api/workflow/action?'+params({directory:document.body.dataset.directory}),{action,name:(input=>input&&(input.dataset.edited||input.dataset.defaultLoaded)?input.value:'')($('#new-job-name'))});}
 $('#prepare')?.addEventListener('click',()=>workflowAction('prepare'));
 $('#submit')?.addEventListener('click',()=>workflowAction('prepare-submit'));
 $('#submit-only')?.addEventListener('click',()=>workflowAction('submit'));
