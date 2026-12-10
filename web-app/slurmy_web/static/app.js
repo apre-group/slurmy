@@ -733,7 +733,12 @@ $('#connection-test')?.addEventListener('click',async()=>{
 // Solver-Problem Pairs Table: problems × solvers (status, CPU and WC time per pair), loaded only while open.
 (()=>{const pane=$('#pairs-matrix');if(!pane)return;
  // Columns with equal Success counts are ordered by average CPU or WC time (faster first), as chosen.
- const matrixTieBreak=$('#matrix-tiebreak');try{const saved=localStorage.getItem('slurmy-matrix-tiebreak');if(matrixTieBreak&&['cpu','wall'].includes(saved))matrixTieBreak.value=saved;}catch{}
+ // Solver columns are sorted by successes (with the tie-break) or by name.
+ let matrixColumns='successes';try{if(localStorage.getItem('slurmy-matrix-columns')==='name')matrixColumns='name';}catch{}
+ const columnsButton=$('#matrix-columns');
+ function showMatrixColumns(){if(columnsButton)columnsButton.textContent=matrixColumns==='name'?'Sort solvers by successes':'Sort solvers by name';const tie=$('#matrix-tiebreak')?.closest('label');if(tie)tie.hidden=matrixColumns==='name';}
+ columnsButton?.addEventListener('click',()=>{matrixColumns=matrixColumns==='name'?'successes':'name';try{localStorage.setItem('slurmy-matrix-columns',matrixColumns);}catch{}showMatrixColumns();page=0;load();});
+ const matrixTieBreak=$('#matrix-tiebreak');showMatrixColumns();try{const saved=localStorage.getItem('slurmy-matrix-tiebreak');if(matrixTieBreak&&['cpu','wall'].includes(saved))matrixTieBreak.value=saved;}catch{}
  const table=$('#pairs-matrix-table'),orderButton=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
  let order='workflow',page=0,request=0,lastPage=0;
  const perPage=()=>Math.max(1,Math.min(10000,Math.floor(Number(size.value))||100));
@@ -782,7 +787,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
  // The statuses selected in the Results Overview filter the table (and the CSV) to matching problems.
- function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu'}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
+ function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu',columns:matrixColumns}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
  const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;

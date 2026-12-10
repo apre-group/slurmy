@@ -802,3 +802,4 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .outcome-time-wall { display: inline-block; text-align: left; }
 .outcome-tiebreak { flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-weight: 500; }
 .outcome-tiebreak select { width: auto; }
+.outcome-tiebreak[hidden] { display: none; }

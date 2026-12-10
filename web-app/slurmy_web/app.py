@@ -258,7 +258,9 @@ def selected_outcomes():
 
 def ordered_solvers(matrix):
     """Solvers by decreasing Success count; equal counts by increasing average CPU or WC time
-    of their successful pairs (the tie query argument), then by name."""
+    of their successful pairs (the tie query argument), then by name. With columns=name, by name only."""
+    if request.args.get('columns') == 'name':
+        return sorted(matrix['solvers'], key=lambda solver: (solver.casefold(), solver))
     which = 'wall' if request.args.get('tie') == 'wall' else 'cpu'
     summary = dict(zip(matrix['solvers'], matrix['summary']))
     def key(solver):
