@@ -291,6 +291,40 @@ def validate_postprocessor_command(command, directory, allowed_roots=(), allow_e
     return result
 
 
+def path_backed_files(data, index):
+    """The name-file parts of problem source INDEX when any of them has a path (else None)."""
+    files, modes = data.get('problem_selection_files') or [], data.get('problem_selection_modes') or []
+    parts = files[index] if index < len(files) and isinstance(files[index], list) else []
+    if (index < len(modes) and modes[index] != 'files') or not any(isinstance(part, dict) and part.get('path') for part in parts):
+        return None
+    return [part for part in parts if isinstance(part, dict)]
+
+
+def refresh_name_files(data):
+    """Read files of problem names again (at save), so the saved names match the files on disk."""
+    selections = list(data.get('problem_selections') or [])
+    for index in range(len(data.get('problem_selection_files') or [])):
+        parts = path_backed_files(data, index)
+        if parts is None:
+            continue
+        for part in parts:
+            if part.get('path'):
+                part['content'] = problem_selection.read_part(part)
+        selections += [''] * (index + 1 - len(selections))
+        selections[index] = '\n'.join(part.get('content', '') for part in parts)
+    data['problem_selections'] = selections
+
+
+def saved_selections(data):
+    """problem-selection.json: plain names, or names plus the files to read again at dispatch."""
+    result = []
+    for index, text in enumerate(data.get('problem_selections') or []):
+        parts = path_backed_files(data, index)
+        result.append(text if parts is None else
+                      {'names': text, 'files': [{'path': part['path']} if part.get('path') else {'content': part.get('content', '')} for part in parts]})
+    return result
+
+
 def specification(data, destination_override=None, progress=None):
     data = dict(data)
     if not isinstance(data.get('get_computer_info', True), bool):
@@ -376,6 +410,7 @@ def specification(data, destination_override=None, progress=None):
             pattern, matches = ((value,cluster_matches[value]) if isinstance(value,str) and value in cluster_matches else problem_glob(value, progress=progress, host=host))
             patterns.append(pattern)
             problem_sources.append(matches)
+        refresh_name_files(data)
         problems=problem_selection.merge(problem_sources,data.get('problem_selections',[]))
         if any(problem_selection.names(choice) for choice in data.get('problem_selections',[])):data['_problem_order']=problems
         else:data.pop('_problem_order',None)
@@ -499,7 +534,7 @@ def specification(data, destination_override=None, progress=None):
         selections=data.get('problem_selections') or []
         selection_flag=''
         if any(problem_selection.names(choice) for choice in selections):
-            files['problem-selection.json']=json.dumps(selections,indent=2)+'\n'
+            files['problem-selection.json']=json.dumps(saved_selections(data),indent=2)+'\n'
             selection_flag=' --problem-selection-file problem-selection.json'
 
         files['Makefile'] += ('\n.PHONY: pairs refresh-problems\npairs: solver-problem-pairs.csv\n\n'
@@ -937,7 +972,7 @@ def decisions(directory, check_paths=True):
                 pair_order=setting('PAIR_ORDER', 'solver-major'),
                 get_computer_info=setting('GET_COMPUTER_INFO', 'true').lower() not in {'false', '0', 'no'},
                 mode=mode, jobpairs=jobpairs, configurations_file='', configurations=configs,
-                globs=globs, problem_selections=json.loads((directory/'problem-selection.json').read_text()) if (directory/'problem-selection.json').is_file() else [], axiom_globs=axiom_globs, axiom_mode='custom' if axiom_globs else 'cluster', building_mode='create', building_file='', resources=resources,
+                globs=globs, problem_selections=[problem_selection.entry_text(entry) for entry in json.loads((directory/'problem-selection.json').read_text())] if (directory/'problem-selection.json').is_file() else [], axiom_globs=axiom_globs, axiom_mode='custom' if axiom_globs else 'cluster', building_mode='create', building_file='', resources=resources,
                 limiter_mode='inline', limiter_file='', limiter=limiter))
 
 

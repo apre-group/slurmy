@@ -1181,6 +1181,18 @@ def create_app():
         return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh,
                        **job_dimensions(job))
 
+    @app.post('/api/name-file')
+    def name_file():
+        """Read a local file of problem names chosen by path (it is read again at save and dispatch)."""
+        import problem_selection
+        value = (request.get_json() or {}).get('path')
+        if not isinstance(value, str) or not value.startswith('/'):
+            raise ValueError('Choose a file of problem names by its full path.')
+        path = Path(value)
+        if path.is_file() and path.stat().st_size > 20 * 2**20:
+            raise ValueError('That file is too large to be a list of problem names (over 20 MB).')
+        return jsonify(name=path.name, path=str(path), content=problem_selection.read_part({'path': str(path)}))
+
     @app.post('/api/native-pick')
     def native_pick():
         # The server runs on the user's own computer, so it can show the system's file dialog.

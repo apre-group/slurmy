@@ -82,7 +82,8 @@ def main() -> int:
                             for line in args.problem_globs_file.read_text().splitlines() if line.strip())
         if not patterns:
             raise SlurmyError("provide --problems or --problem-globs-file")
-        selections=json.loads(args.problem_selection_file.read_text()) if args.problem_selection_file else None
+        # Files of problem names are read again now, so edits made since saving take effect.
+        selections=[problem_selection.entry_text(entry, reread=True) for entry in json.loads(args.problem_selection_file.read_text())] if args.problem_selection_file else None
         count = expand(args.configurations, patterns, args.output, args.order,selections)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

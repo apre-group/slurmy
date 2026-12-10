@@ -34,7 +34,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  }
  let workflowResources=null; // workflow-level resources section, created before solvers load
  function prefillExamples(root){root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(input=>{if(!input.value && !['glob','account'].includes(input.name))input.value=input.placeholder;});}
- function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){showPostprocessorValues(node);updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
+ function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',event=>addNameFile(node,event.currentTarget));prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){showPostprocessorValues(node);updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
  $('#add-configuration').addEventListener('click',()=>{const card=add('configuration-template','configurations');$('#builder-error').hidden=true;visibility();card.scrollIntoView({behavior:'smooth',block:'start'});});
  $('#add-glob').addEventListener('click',()=>add('glob-template','globs'));
  $('#add-axiom-glob').addEventListener('click',()=>add('axiom-glob-template','axiom-globs'));
@@ -63,6 +63,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);if(node?.closest?.('#workflow-defaults'))openWorkflowDefaults();}
  function configurationTitle(card){const name=card.querySelector('[name="solver_name"]').value.trim(),caption=$('h3',card);const toggle=$('.collapse-toggle',caption);caption.textContent=name||'New solver';if(toggle){toggle.setAttribute('aria-label',`${card.classList.contains('collapsed')?'Expand':'Collapse'} ${caption.textContent}`);caption.prepend(toggle);}}
  function nameFileContents(files){return files.map(file=>file.content).join('\n');}
+function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?'Read again from disk when saving and dispatching.':'';}
  function renderNameFiles(row){
   const list=row.querySelector('.problem-name-file-list');if(!list)return;
   row._cancelNameFileDrag?.();
@@ -74,7 +75,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
     row.querySelector('.problem-name-files')._request=null;row.querySelector('.problem-name-files')._reading=false;row._nameFiles.splice(index,1);renderNameFiles(row);
     const text=row.querySelector('[name="problem_selection"]');text.value=nameFileContents(row._nameFiles);row._filesDraft=text.value;
     const picker=row.querySelector('.problem-name-files');picker.value='';picker.setCustomValidity(row._nameFiles.length?'':'Choose one or more files of problem names.');
-    row.querySelector('.problem-names-status').textContent=row._nameFiles.length?`${row._nameFiles.length} name ${row._nameFiles.length===1?'file':'files'} selected.`:'No files selected.';
+    row.querySelector('.problem-names-status').textContent=nameFilesStatus(row);
     text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));
    });
    item.title='Drag to reorder';name.textContent='⠿ '+file.name;
@@ -162,10 +163,10 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
   row._namesMode=mode.value;row._namesDraft=mode.value==='names'?text.value:'';row._filesDraft=mode.value==='files'?text.value:'';
   row.querySelector('.problem-names-files').hidden=mode.value!=='files';row.querySelector('.problem-names-text').hidden=mode.value!=='names';
   if(mode.value==='disabled')text.value='';
-  row._nameFiles=Array.isArray(values?.problem_selection_files)?values.problem_selection_files.filter(file=>typeof file?.name==='string'&&typeof file?.content==='string'):[];
+  row._nameFiles=Array.isArray(values?.problem_selection_files)?values.problem_selection_files.filter(file=>typeof file?.name==='string'&&typeof file?.content==='string').map(file=>({name:file.name,content:file.content,...(typeof file.path==='string'&&file.path?{path:file.path}:{})})):[];
   if(mode.value==='files'&&nameFileContents(row._nameFiles)!==text.value)row._nameFiles=text.value?[{name:'Saved names',content:text.value}]:[];
   renderNameFiles(row);
-  if(mode.value==='files')row.querySelector('.problem-names-status').textContent=row._nameFiles.length?`${row._nameFiles.length} name ${row._nameFiles.length===1?'file':'files'} selected.`:'No name files added yet.';
+  if(mode.value==='files')row.querySelector('.problem-names-status').textContent=nameFilesStatus(row);
   mode.refreshShell?.();
  }
  function clusterDisplay(value){
@@ -343,6 +344,22 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  // Local browsing uses the system's own file dialog (shown by the Slurmy server on this computer),
  // falling back to the built-in browser when none is available (WSL, no desktop, an error).
  let nativePickerUnavailable=false;
+ async function addNameFile(row,control){
+  const picker=row.querySelector('.problem-name-files'),status=row.querySelector('.problem-names-status'),text=row.querySelector('[name="problem_selection"]');
+  const last=(row._nameFiles||[]).map(file=>file.path).filter(Boolean).pop();
+  const result=await nativePick('file',last?last.replace(/\/[^/]*$/,''):localDirectory,'Choose a file of problem names',control);
+  if(!result){picker.value='';picker.click();return;}  // No system dialog here: the browser's upload copies the names once.
+  if(result.cancelled)return;
+  const finish=beginWork('Reading file of problem names…');
+  try{
+   const file=await api('/api/name-file',{path:result.path});
+   row._nameFiles=(row._nameFiles||[]).concat([{name:file.name,path:file.path,content:file.content}]);
+   text.value=nameFileContents(row._nameFiles);row._filesDraft=text.value;renderNameFiles(row);
+   picker.setCustomValidity('');status.textContent=nameFilesStatus(row);
+   text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));
+  }catch(error){status.textContent=error.message;}
+  finally{finish();}
+ }
  async function nativePick(kind,start,title,control){
   if(nativePickerUnavailable)return null;
   if(control)control.disabled=true;
@@ -792,7 +809,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
    if(row._namesMode==='files')row._filesDraft=text.value;else if(row._namesMode==='names')row._namesDraft=text.value;
    text.value=mode.value==='files'?(row._filesDraft||''):mode.value==='names'?(row._namesDraft||''):'';
    row._namesMode=mode.value;picker.setCustomValidity(mode.value==='files'&&!text.value.trim()&&!picker.files.length?'Choose one or more files of problem names.':'');
-   status.textContent=mode.value==='files'&&text.value.trim()?row._nameFiles.length?`${row._nameFiles.length} name ${row._nameFiles.length===1?'file':'files'} selected.`:'No name files added yet.':'';
+   status.textContent=mode.value==='files'&&text.value.trim()?nameFilesStatus(row):'';
    text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));return;
   }
   const files=[...picker.files];if(!files.length)return;
@@ -802,7 +819,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
    const contents=await Promise.all(files.map(file=>file.text()));if(picker._request!==request)return;
    row._nameFiles=(row._nameFiles||[]).concat(files.map((file,index)=>({name:file.name,content:contents[index].replace(/^\uFEFF/,'')})));
    text.value=nameFileContents(row._nameFiles);row._filesDraft=text.value;renderNameFiles(row);picker.value='';
-   picker.setCustomValidity('');status.textContent=`${row._nameFiles.length} name ${row._nameFiles.length===1?'file':'files'} selected.`;
+   picker.setCustomValidity('');status.textContent=nameFilesStatus(row);
    text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));
   }catch(error){if(picker._request===request){picker.setCustomValidity('Could not read the selected files. Choose them again.');status.textContent='Could not read the selected files. The previous names have been kept.';}}
   finally{if(picker._request===request)picker._reading=false;finish();}

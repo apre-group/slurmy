@@ -378,7 +378,7 @@ function renderJobCompletion(data){
 function jobStatusBar(job){
  const container=el('div',undefined,'job-status-summary');
  const total=job.total||0, completed=job.completed||0;
- const description=total?`${completed.toLocaleString()} / ${total.toLocaleString()} finished${completed<total?` · ${(total-completed).toLocaleString()} unfinished`:''}`:job.provisional?'Preparing submission metadata…':'Awaiting cluster metadata…';
+ const description=total?`${completed.toLocaleString()} / ${total.toLocaleString()} finished${completed<total?` · ${(total-completed).toLocaleString()} unfinished`:''}`:job.provisional?'Preparing submission metadata…':'Waiting for cluster metadata…';
  const heading=el('div',undefined,'job-status-heading');
  if(job.snapshot_stale)heading.append(el('small','Saved snapshot','muted'));
  heading.append(badge(total&&completed>=total?'Complete':job.state),el('span',description,'progress-label'));

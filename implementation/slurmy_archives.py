@@ -16,8 +16,9 @@ import tempfile
 import zipfile
 
 ARCHIVE_SUFFIXES = ('.zip', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.tar.xz', '.txz')
-PROBLEM_SUFFIXES = ('.p', '.tptp')
-AXIOM_SUFFIXES = ('.ax', '.p', '.tptp')
+# Problem and axiom files may have any name: every file a source matches is used.
+PROBLEM_SUFFIXES = ()
+AXIOM_SUFFIXES = ()
 CACHE = Path(__file__).resolve().parents[1] / 'workflows/my-workflows' / '.problem-archives'
 TPTP_ROOT = '/share/datasets/TPTP'
 TPTP_DEFAULT_VERSION = 'TPTP-v10.0.0'
@@ -70,7 +71,7 @@ if mode == 'browse':
     for entry in os.scandir(path):
         if entry.name.startswith('.') or not contained(entry.path): continue
         directory = entry.is_dir()
-        if directory or (entry.is_file() and entry.name.endswith(('.ax', '.p', '.tptp'))):
+        if directory or entry.is_file():
             entries.append(dict(name=entry.name, path='tptp://' + os.path.relpath(entry.path, root), directory=directory))
     entries.sort(key=lambda item: (not item['directory'], item['name'].casefold()))
     current = 'tptp://' + relative
@@ -84,7 +85,7 @@ else:
         files = []
         for path in sorted(glob.iglob(os.path.join(root, pattern), recursive=True)):
             rel = os.path.relpath(path, root).split(os.sep)
-            if len(rel) >= 3 and rel[1] == ('Axioms' if axiom_mode else 'Problems') and os.path.isfile(path) and path.endswith(('.ax','.p','.tptp') if axiom_mode else ('.p','.tptp')) and contained(path):
+            if len(rel) >= 3 and rel[1] == ('Axioms' if axiom_mode else 'Problems') and os.path.isfile(path) and contained(path):
                 files.append(path)
         matches[pattern] = files
         if mode not in {'globs','axiom_globs'}:
@@ -191,7 +192,10 @@ def _safe_name(value: str, suffixes=PROBLEM_SUFFIXES) -> PurePosixPath | None:
     path = PurePosixPath(value)
     if path.is_absolute() or not path.parts or any(part in {'', '.', '..'} for part in path.parts):
         return None
-    return path if path.name.lower().endswith(suffixes) else None
+    # Hidden files and macOS archive metadata (__MACOSX, ._name) are not problems or axioms.
+    if any(part.startswith('.') or part == '__MACOSX' for part in path.parts):
+        return None
+    return path if not suffixes or path.name.lower().endswith(suffixes) else None
 
 
 def _members(path: Path, suffixes=PROBLEM_SUFFIXES):
@@ -214,7 +218,8 @@ def _members(path: Path, suffixes=PROBLEM_SUFFIXES):
 
 def _archive_files(path: Path, materialize: bool, suffixes: tuple[str, ...], label: str,
                    progress=None) -> list[Path]:
-    identity = f'{label}:{path.resolve()}:{path.stat().st_size}:{path.stat().st_mtime_ns}'
+    # The accepted names are part of the identity, so archives cached under older rules are read again.
+    identity = f'{label}:{",".join(suffixes) or "any"}:{path.resolve()}:{path.stat().st_size}:{path.stat().st_mtime_ns}'
     destination = CACHE / hashlib.sha256(identity.encode()).hexdigest()[:20]
     index = destination / '.members.json'
     if (destination / '.complete').is_file() and index.is_file():
@@ -237,7 +242,7 @@ def _archive_files(path: Path, materialize: bool, suffixes: tuple[str, ...], lab
     if progress:
         progress('indexed', str(path), len(names), 0)
     if not names:
-        raise ValueError(f'Archive contains no {label.lower()} files ({", ".join(suffixes)}): {path}')
+        raise ValueError(f'Archive contains no {label.lower()} files' + (f' ({", ".join(suffixes)})' if suffixes else '') + f': {path}')
     if len(names) != len(set(names)):
         raise ValueError(f'Archive contains duplicate {label.lower()} paths: {path}')
     if materialize and not (destination / '.complete').is_file():
@@ -334,7 +339,8 @@ if browse:
   for entry in os.scandir(path):
    try:
     directory=entry.is_dir()
-    if directory or (entry.is_file() and entry.name.endswith(('.p','.tptp','.ax'))):
+    if entry.name.startswith('.'):continue
+    if directory or entry.is_file():
      items.append(dict(name=entry.name,path=entry.path,directory=directory))
    except OSError:continue
  except OSError as error:raise SystemExit(str(error))
@@ -343,7 +349,7 @@ if browse:
 else:
  result={}
  for pattern in paths:
-  result[pattern]=sorted(set(path for path in glob.iglob(pattern,recursive=True) if os.path.isfile(path) and os.access(path,os.R_OK) and path.endswith(tuple(value['suffixes']))))
+  result[pattern]=sorted(set(path for path in glob.iglob(pattern,recursive=True) if os.path.isfile(path) and os.access(path,os.R_OK) and (not value['suffixes'] or path.endswith(tuple(value['suffixes'])))))
  print(json.dumps(result))
 '''
     paths=[cluster_path(path) for path in (value if isinstance(value,list) else [value])]

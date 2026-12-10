@@ -47,3 +47,15 @@ class ProblemSelectionTests(unittest.TestCase):
             self.assertEqual([Path(row['problem']).name for row in rows],['C.p','C.p','A.p','A.p'])
             self.assertEqual([row['solver_name'] for row in rows],['First','Second','First','Second'])
             self.assertEqual([row['problem'] for row in order_jobpairs(rows,'problem-major')],[row['problem'] for row in rows])
+
+    def test_name_files_are_read_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = Path(folder)/'names.txt'
+            names.write_text('﻿B.p\nA.p\n')
+            entry = {'names': 'A.p\nB.p', 'files': [{'path': str(names)}, {'content': 'C.p'}]}
+            self.assertEqual(problem_selection.names(entry), ['A.p', 'B.p'])  # saved names, without reading
+            self.assertEqual(problem_selection.names(problem_selection.entry_text(entry, reread=True)), ['B.p', 'A.p', 'C.p'])
+            self.assertEqual(problem_selection.entry_text('X.p', reread=True), 'X.p')
+            names.unlink()
+            with self.assertRaisesRegex(ValueError, 'File of problem names not found'):
+                problem_selection.entry_text(entry, reread=True)

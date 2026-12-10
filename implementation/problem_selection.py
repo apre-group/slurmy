@@ -1,8 +1,37 @@
-"""Apply explicit filename filtering without losing a user's requested order."""
-from pathlib import PurePosixPath
+"""Apply explicit filename filtering without losing a user's requested order.
+
+A saved selection (one per problem source) is either the text of the names, one
+per line, or an object {"names": TEXT, "files": [PART, ...]} for names that came
+from files. Each PART is {"path": FILE} for a file that is read again when the
+workflow is saved and when a job is dispatched, or {"content": TEXT} for names
+whose file could not be named (copied once). TEXT is the parts' contents joined
+by newlines, as last read.
+"""
+from pathlib import Path, PurePosixPath
+
+
+def read_part(part):
+    """Contents of one part of a names selection; a path is read from disk now."""
+    if isinstance(part, dict) and part.get('path'):
+        path = Path(part['path'])
+        if not path.is_file():
+            raise ValueError(f'File of problem names not found: {path}')
+        return path.read_text(encoding='utf-8', errors='replace').lstrip('\ufeff')
+    return part.get('content', '') if isinstance(part, dict) else ''
+
+
+def entry_text(value, reread=False):
+    """The names text of a saved selection; with reread, files are read again."""
+    if isinstance(value, dict):
+        parts = value.get('files') or []
+        if reread and any(isinstance(part, dict) and part.get('path') for part in parts):
+            return '\n'.join(read_part(part) for part in parts)
+        return value.get('names', '')
+    return value
 
 
 def names(value):
+    value=entry_text(value)
     if isinstance(value,str):return list(dict.fromkeys(line.strip() for line in value.splitlines() if line.strip()))
     if isinstance(value,list) and all(isinstance(name,str) for name in value):return list(dict.fromkeys(value))
     raise ValueError('Problem filenames must be a list or one filename per line.')

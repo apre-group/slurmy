@@ -83,7 +83,7 @@ def replace(directory, name, content, progress=None):
         elif name == 'problem-selection.json':
             selections=json.loads(content)
             if not isinstance(selections,list):raise ValueError('Problem selections must be a JSON list, aligned with problem sources.')
-            data['problem_selections']=selections
+            data['problem_selections']=[workflows.problem_selection.entry_text(entry) for entry in selections]
         elif name == 'solvers.csv':
             data.update(mode='interactive', configurations=workflows.imported_rows(temporary, True), configurations_file='')
         elif name in {'problem-globs.txt', 'axiom-globs.txt'}:

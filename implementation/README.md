@@ -644,9 +644,11 @@ Each problem source has **Select and order specific filenames (optional)**.
 Choose **Disabled** to use every matched problem, **Problem names** to type one
 name per line, or **Files of problem names**
 to import multiple text files. Files are concatenated in the displayed order;
-only the file picker is shown in file mode, and the imported names are saved
-inside the workflow, so exports
-do not depend on the original list files. Absolute paths match the full problem
+only the file picker is shown in file mode. Files chosen with the system file
+dialog are remembered by path and read again when the workflow is saved and each
+time a job is dispatched, so edits to them take effect; a missing file is then an
+error naming it. Where no system dialog is available, the browser's upload copies
+the names once. The names as last read are also saved inside the workflow. Absolute paths match the full problem
 path exactly (cluster paths may use `/share/...`); relative names match only their
 last filename component. Enter names in the desired execution order. Names must
 match exactly one file in that source; missing or ambiguous names are errors.

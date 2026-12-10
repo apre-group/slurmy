@@ -115,7 +115,7 @@ const beginWork=()=>()=>{};const validatePath=async()=>{validated++};
 (async()=>{
 await change({target:picker});
 assert.equal(text.value,'B.p\nA.p\n/other/C.p\nrelative/D.p');assert.equal(validated,1);assert.equal(picker.error,'');
-assert.equal(status.textContent,'2 name files selected.');
+assert.equal(status.textContent,'');  // uploaded copies: no re-read note
 assert.equal(namesPanel.hidden,true);
 assert.equal(list.children.length,2);
 picker.files=[{name:'third.txt',text:async()=> 'E.p'}];await change({target:picker});

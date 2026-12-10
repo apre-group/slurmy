@@ -660,6 +660,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .problem-filename-selection { margin-bottom: 16px; }
 .problem-filename-selection[open] > summary { margin-bottom: 12px; }
 .problem-filename-selection textarea { width: 100%; }
+.problem-filename-selection > label:has(.problem-names-mode) { margin-bottom: 6px; }
 .prepared-batch-inspector > summary { gap: 12px; }
 
 .build-parallel-info {margin-bottom:12px;font-size:13px;color:var(--ink)}
@@ -787,3 +788,10 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .page-title-block { min-width: 0; margin-right: auto; }
 .page-title-block h1 { margin: 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
 .job-heading .tools { align-items: center; }
+/* Name files follow the Add name file button on the same line; notes go below. */
+.problem-names-files:not([hidden]) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.problem-names-files .problem-name-file-list { margin: 0; }
+.problem-names-files > small { flex: 1 0 100%; }
+.problem-names-files > small:empty { display: none; }
+/* .glob-row button adds a top margin meant for the Remove button; not for these. */
+.problem-names-files .add-name-files, .problem-name-file-list .remove-name-file { margin-top: 0; }
