@@ -442,7 +442,7 @@ function renderJobs(){
  $('#empty').hidden=filtered.length!==0;
  text('#jobs-page-label',`${filtered.length} matching jobs ·`);$('#jobs-page').value=jobsPage+1;$('#jobs-page').max=Math.max(1,Math.ceil(filtered.length/perPage));text('#jobs-page-count',Math.max(1,Math.ceil(filtered.length/perPage)));
  $('#jobs-previous').disabled=jobsPage===0;$('#jobs-next').disabled=(jobsPage+1)*perPage>=filtered.length;
- text('#stat-total',visible.length);text('#stat-active',visible.filter(j=>['RUNNING','PENDING','SUBMITTED','SUBMITTING','DISPATCHING'].includes(j.state)).length);text('#stat-done',visible.reduce((a,j)=>a+j.completed,0).toLocaleString());
+ {const active=visible.filter(j=>['RUNNING','PENDING','SUBMITTED','SUBMITTING','DISPATCHING'].includes(j.state)).length;text('#stat-total',visible.length);text('#stat-active',active);if($('#jobs-summary')){const finished=visible.reduce((a,j)=>a+j.completed,0);text('#jobs-summary',`${visible.length.toLocaleString()} job${visible.length===1?'':'s'} · ${active.toLocaleString()} active · ${finished.toLocaleString()} solver-problem pair${finished===1?'':'s'} finished`);};}text('#stat-done',visible.reduce((a,j)=>a+j.completed,0).toLocaleString());
 }
 function watchRecovery(data){
  const id=data?.recovery_operation;

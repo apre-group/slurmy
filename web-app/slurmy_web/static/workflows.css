@@ -743,6 +743,7 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 /* Solver-Problem Pairs Table: compact problems × solvers matrix, one line per entry. */
 .matrix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 14px 0 6px; }
 .matrix-tools .page-size-control { margin: 0; }
+.section-heading .tools .page-size-control { margin: 0; }
 #pairs-matrix-table { width: auto; font-size: 12px; border-collapse: separate; border-spacing: 0; }
 #pairs-matrix-table th, #pairs-matrix-table td { padding: 5px 10px; white-space: nowrap; }
 #pairs-matrix-table thead th { position: sticky; z-index: 2; text-transform: none; letter-spacing: 0; font-size: 11px; }
