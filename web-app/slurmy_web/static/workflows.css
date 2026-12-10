@@ -460,17 +460,20 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
   pointer-events: none;
 }
 
-/* Page titles share the header with the host picker; long names wrap safely. */
+/* Page titles; long names wrap safely. */
 .topbar { height: auto; min-height: 96px; padding-top: 18px; padding-bottom: 18px; }
+/* Pages whose content and menu highlight make a title unnecessary leave the heading empty. */
+.topbar:has(> .topbar-title:empty) { display: none; }
 .topbar-title { flex: 1; min-width: 0; }
 .topbar-title .eyebrow { margin: 0 0 5px; overflow-wrap: anywhere; }
 .topbar-title h1 { margin: 0; font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
-.topbar #host-form { flex: 0 0 auto; }
+.connection-host { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; }
+.connection-host label { margin: 0; line-height: var(--control-height); }
+.connection-host input { width: 22ch; }
+.connection-host-help { margin: 6px 0 14px; }
 @media (max-width: 760px) {
   .topbar { align-items: flex-start; flex-direction: column; gap: 16px; }
   .topbar-title h1 { font-size: 23px; }
-  .topbar #host-form { flex-wrap: wrap; width: 100%; }
-  .topbar #host-form input { flex: 1; width: 100px; }
 }
 
 .workflow-list-actions { justify-content: flex-end; }
@@ -626,7 +629,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 /* Peer panel headings share a size, including native disclosure summaries. */
 .panel > summary { font-size: 18px; font-weight: 600; }
 .batch-timings { display: flex; flex-wrap: wrap; gap: 5px 20px; flex-basis: 100%; color: var(--muted); font-size: 11px; font-weight: 400; }
-.topbar > #connection-toggle { height: var(--control-height); min-height: var(--control-height); padding-block: 9px; line-height: 20px; display: inline-flex; align-items: center; justify-content: center; }
+#connection-toggle { height: var(--control-height); min-height: var(--control-height); padding-block: 9px; line-height: 20px; display: inline-flex; align-items: center; justify-content: center; }
 .cluster-pair-identifiers .cluster-job-batch-count { display: inline; margin: 0; }
 .batch-inspector { scroll-margin-top: 20px; }
 .cluster-core-mode { display: flex; flex-direction: row; align-items: center; gap: 10px; white-space: nowrap; }
@@ -778,3 +781,8 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 
 
 .builder-save-note { margin: 6px 0 0; text-align: right; font-size: 13px; }
+
+/* Titles moved from the page header into the first content row. */
+.page-title-block { min-width: 0; margin-right: auto; }
+.page-title-block h1 { margin: 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
+.job-heading .tools { align-items: center; }

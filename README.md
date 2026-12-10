@@ -89,7 +89,7 @@ Host datalab
 ```
 
 Slurmy uses `datalab` by default. Set the environment variable `SLURMY_HOST` or choose another SSH host in the app
-if your alias differs. 
+(**Connection ▾** on the Cluster Status page) if your alias differs. 
 
 </blockquote>
 </details>
@@ -341,7 +341,7 @@ at most 50 submitted tasks per user; the batch-size review warns when a workload
 cannot fit at once and suggests a larger batch size where possible. Other jobs
 using your account can reduce the available slots.
 
-Use **Connection ▾** beside the upper-right SSH host to select **SLURM REST API**
+Use **Connection ▾** on the Cluster Status page to select **SLURM REST API**
 and configure the server URL/port and API version. Datalab defaults to
 `http://slurmapi.datalab.tuwien.ac.at:6820` and `v0.0.40`. Slurmy bootstraps a
 short-lived token with `scontrol token` over SSH, keeps it in local server memory,
@@ -459,9 +459,9 @@ just like the debug button in the interface.
 
 ### Running on This Computer
 
-Clear the SSH host field to select **(local backend)**. A blank host (or `--host local` in the download CLI) uses native local execution, without SSH or SLURM. Native local execution supports **Linux and macOS**. Install the project requirements (`python3 -m pip install -r requirements.txt`), which include `psutil` for macOS process accounting. Linux uses Bash, `taskset`, `setsid`, `timeout`, `tar`, `awk`, `tee`, and the included Linux runsolver. macOS uses the system Bash and Slurmy’s native Python supervisor; it does not require GNU coreutils or a newer Bash. Compiler/build-tool requirements depend on your chosen solvers.
+In **Connection ▾** on the Cluster Status page, clear the SSH host field and press **Connect** to select **(local backend)**. A blank host (or `--host local` in the download CLI) uses native local execution, without SSH or SLURM. Native local execution supports **Linux and macOS**. Install the project requirements (`python3 -m pip install -r requirements.txt`), which include `psutil` for macOS process accounting. Linux uses Bash, `taskset`, `setsid`, `timeout`, `tar`, `awk`, `tee`, and the included Linux runsolver. macOS uses the system Bash and Slurmy’s native Python supervisor; it does not require GNU coreutils or a newer Bash. Compiler/build-tool requirements depend on your chosen solvers.
 
-**Connection** configures the physical-core budget, memory budget, maximum concurrent batches, and local TPTP directory. That directory contains version folders such as `TPTP-v10.0.0`; ordinary local problem and axiom sources work too. Local workflows may leave axiom sources empty when their problems need no extra axioms.
+**Connection ▾** on the Local Status page configures the physical-core budget, memory budget, maximum concurrent batches, and local TPTP directory. That directory contains version folders such as `TPTP-v10.0.0`; ordinary local problem and axiom sources work too. Local workflows may leave axiom sources empty when their problems need no extra axioms.
 
 Prepare and dispatch builds configured resources locally, commits runtime/problem inputs to a separate job directory, and runs batches within the shared local budgets. Builds receive `MAKEFLAGS`, `CMAKE_BUILD_PARALLEL_LEVEL`, and `SLURM_CPUS_PER_TASK` as a compatibility variable; this does not invoke SLURM. Unchanged-source build reuse is supported. Batches run pairs sequentially; different batches can run in parallel. Other applications can still use the same hardware. Linux pins solver processes to allocated CPUs. macOS uses core slots for admission control and supplies solver parallelism variables; it cannot pin processes to specific CPUs, so a solver that ignores its thread settings can use additional cores. Neither backend claims OS-wide reservations.
 

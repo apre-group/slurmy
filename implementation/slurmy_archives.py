@@ -95,7 +95,7 @@ else:
         from local_backend import settings
         local_root = Path(settings()['tptp_root'])
         if not local_root.is_dir():
-            raise ValueError('Local TPTP directory is missing. Set it in Connection, or browse local problem/axiom files.')
+            raise ValueError('Local TPTP directory is missing. Set it under Connection on the Local Status page, or browse local problem/axiom files.')
         arguments = ['python3','-',str(local_root),base64.b64encode(relative.encode()).decode() or '-',
                      'browse' if browse else ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob']
         result = subprocess.run(arguments,input=script.encode(),capture_output=True,timeout=120)

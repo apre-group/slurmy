@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block page_heading %}<h1 id="job-display-name" class="job-title" title="Job ID: {{ job_id }}">Loading Job…</h1><p id="job-workflow-origin" class="job-workflow-origin" hidden></p>{% endblock %}
+{% block page_heading %}{% endblock %}
 {% block title %}Job{% endblock %}
 {% block data %}data-page="job" data-job="{{ job_id }}"{% endblock %}
 {% block scripts %}<script type="module" src="{{ url_for('static', filename='outcome-3d.js') }}"></script><script defer src="{{ url_for('static', filename='job-batches.js') }}"></script>{% endblock %}
@@ -7,7 +7,7 @@
 <p id="job-attention" class="panel job-attention" role="status" hidden></p>
 <details id="submission-diagnostic" class="panel" hidden><summary>Submission Diagnostic</summary><pre id="submission-controller-log"></pre></details>
 
-<div class="heading job-heading"><div class="tools"><div class="split-action"><button id="sync" type="button" title="Download the summary CSV and solver stdout, stderr, and postprocessing archives">↓ Download</button><button id="sync-menu-toggle" type="button" aria-label="More download options" aria-haspopup="true" aria-expanded="false" aria-controls="sync-menu">▾</button><div id="sync-menu" class="split-menu" hidden><button id="sync-debug" type="button">Debug download</button><button id="sync-starexec" type="button">Download StarExec-compatible results</button></div></div>
+<div class="heading job-heading"><div class="tools"><div class="page-title-block"><h1 id="job-display-name" class="job-title" title="Job ID: {{ job_id }}">Loading Job…</h1><p id="job-workflow-origin" class="job-workflow-origin" hidden></p></div><div class="split-action"><button id="sync" type="button" title="Download the summary CSV and solver stdout, stderr, and postprocessing archives">↓ Download</button><button id="sync-menu-toggle" type="button" aria-label="More download options" aria-haspopup="true" aria-expanded="false" aria-controls="sync-menu">▾</button><div id="sync-menu" class="split-menu" hidden><button id="sync-debug" type="button">Debug download</button><button id="sync-starexec" type="button">Download StarExec-compatible results</button></div></div>
 <button id="stop-job" class="secondary" type="button" title="Cancel running and queued tasks, keeping completed results for Resume">Stop</button><button id="resume-job" class="secondary" type="button" title="Keep completed results and retry unfinished solver-problem pairs">Resume</button><button id="refresh" class="secondary">↻ Refresh</button><button id="delete-job" class="danger" title="Stop the job, wait for SLURM tasks to exit, then delete it. Deleted jobs cannot be resumed.">Delete</button></div><div><p id="connection" class="muted" role="status">Loading live and historical records…</p></div></div>
 
 <section id="results-overview" class="panel" aria-label="Job results overview"><div class="section-heading job-results-heading"><h2>Results Overview</h2><p id="job-completion" class="job-completion" role="status">Loading completion…</p></div>

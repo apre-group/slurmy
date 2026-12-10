@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block page_heading %}<h1>Workflows</h1>{% endblock %}
+{% block page_heading %}{% endblock %}
 {% block title %}Workflows{% endblock %}
 {% block content %}
 {% if request.args.get('restored') %}<div class="callout">Workflow <strong>{{ request.args.get('restored') }}</strong> was restored to Your Workflows.</div>{% endif %}

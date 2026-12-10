@@ -798,7 +798,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  $('#close-batch-explanation').addEventListener('click',()=>batchDialog.close());
  $('#explain-batch-suggestion').addEventListener('click',async()=>{batchDialog.showModal();if(!lastBatchPlan)await suggestBatchSize();if(lastBatchPlan)renderBatchExplanation(lastBatchPlan);else text('#batch-explanation-content','The calculation is unavailable. Complete the solver and problem settings, then try again.');});
  function renderBatchExplanation(data){
-  if(rootValue('host')==='local'){text('#batch-explanation-content',`There are ${data.total_pairs} solver-problem pairs. Using half the local CPU capacity gives ${data.assumed_parallelism} parallel batches; dividing the pairs by that capacity and rounding up suggests ${data.batch_size} pairs per batch. Local batches queue automatically without a SLURM submission or WC time limit. CPU and memory budgets are configured in Connection.`);return;}
+  if(rootValue('host')==='local'){text('#batch-explanation-content',`There are ${data.total_pairs} solver-problem pairs. Using half the local CPU capacity gives ${data.assumed_parallelism} parallel batches; dividing the pairs by that capacity and rounding up suggests ${data.batch_size} pairs per batch. Local batches queue automatically without a SLURM submission or WC time limit. CPU and memory budgets are configured under Connection on the Local Status page.`);return;}
   const content=$('#batch-explanation-content');content.replaceChildren();
   const flow=el('div',undefined,'batch-math-flow');content.append(flow);
   const amount=(number,singular,plural=singular+'s')=>`${number.toLocaleString()} ${number===1?singular:plural}`;
