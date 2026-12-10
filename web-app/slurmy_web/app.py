@@ -148,6 +148,18 @@ def call_outcome(result):
 LIMITER_CODES = {'Time limit': 'TMO', 'Memory limit': 'MMO'}
 
 
+def job_outcomes(job):
+    """call_outcome for every result of a job snapshot, worked out once per snapshot."""
+    cached = getattr(job, '_call_outcomes', None)
+    if cached is None or len(cached) != len(job.results):
+        cached = {task_id: call_outcome(result) for task_id, result in job.results.items()}
+        try:
+            job._call_outcomes = cached
+        except AttributeError:
+            pass
+    return cached
+
+
 def job_dimensions(job):
     """Number of distinct solvers and problems in the job's solver-problem pairs."""
     cached = getattr(job, '_dimensions', None)
@@ -170,6 +182,7 @@ def pair_matrix(job):
     the SZS Success ontology, as in the Results Overview."""
     problems, cells, success, solvers = {}, {}, Counter(), set()
     no_success, solver_problems = Counter(), Counter()
+    outcomes, shown = job_outcomes(job), {}
     for task_id in sorted(set(job.tasks) | set(job.results)):
         definition = job.tasks.get(task_id)
         if not definition:
@@ -181,32 +194,35 @@ def pair_matrix(job):
             continue
         solver_problems[definition.solver] += 1
         result = job.results.get(task_id)
-        label, source = call_outcome(result)
         if result is None:
             progress = job.call_progress.get(task_id)
             state = 'running' if progress and progress.state == 'running' else 'pending'
             cells[key] = dict(id=task_id, code=state, label='Not finished (' + state + ')', cpu=None, wall=None, success=False, finished=False,
                               outcome=['Not finished', ''])
             continue
-        if source == 'solver':
-            code = szs.mnemonic(label) or label
-        elif source == 'resource limiter':
-            code = LIMITER_CODES.get(label, label)
-        elif label == 'Solver error':
-            code = 'ERR'
-        elif szs.mnemonic(label):
-            code = szs.mnemonic(label)
-        else:
-            code = label
-        shown_source = 'limiter' if source == 'resource limiter' else source
-        is_success = source == 'solver' and szs.ontology(label) == 'Success'
+        label, source = outcomes.get(task_id) or call_outcome(result)
+        if (label, source) not in shown:
+            if source == 'solver':
+                code = szs.mnemonic(label) or label
+            elif source == 'resource limiter':
+                code = LIMITER_CODES.get(label, label)
+            elif label == 'Solver error':
+                code = 'ERR'
+            elif szs.mnemonic(label):
+                code = szs.mnemonic(label)
+            else:
+                code = label
+            shown_source = 'limiter' if source == 'resource limiter' else source
+            shown[(label, source)] = (code, label + (f' ({shown_source})' if shown_source else ''),
+                                      source == 'solver' and szs.ontology(label) == 'Success', [label, source])
+        code, text, is_success, outcome = shown[(label, source)]
         if is_success:
             success[definition.solver] += 1
         else:
             no_success[definition.solver] += 1
-        cells[key] = dict(id=task_id, code=code, label=label + (f' ({shown_source})' if shown_source else ''),
+        cells[key] = dict(id=task_id, code=code, label=text,
                           cpu=result.cpu_seconds, wall=result.wall_seconds, success=is_success, finished=True,
-                          outcome=[label, source])
+                          outcome=outcome)
     ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
     return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
                 success=[success[name] for name in ordered_solvers], cells=cells,
@@ -251,10 +267,15 @@ def filtered_summary(matrix, selected, solvers=None):
     if not selected:
         return [base[solver] for solver in solvers]
     wanted = wanted_outcomes(selected)
+    if '_by_solver' not in matrix:
+        grouped = {}
+        for (path, name), cell in matrix['cells'].items():
+            grouped.setdefault(name, []).append(cell)
+        matrix['_by_solver'] = grouped
     summary = []
     for solver in solvers:
         counts = base[solver]
-        chosen = [cell for (path, name), cell in matrix['cells'].items() if name == solver and tuple(cell['outcome']) in wanted]
+        chosen = [cell for cell in matrix['_by_solver'].get(solver, ()) if tuple(cell['outcome']) in wanted]
         summary.append(dict(success=sum(cell['success'] for cell in chosen),
                             no_success=sum(cell['finished'] and not cell['success'] for cell in chosen),
                             problems=counts['problems']))
@@ -274,9 +295,10 @@ def history_outcomes(job):
             if count > 0:
                 counts[call_outcome(ResultRecord(0, True, status, postprocess_status=szs))] += count
     elif job.results:
-        for result in job.results.values():
+        outcomes = job_outcomes(job)
+        for task_id, result in job.results.items():
             if result.complete:
-                counts[call_outcome(result)] += 1
+                counts[outcomes[task_id]] += 1
     else:
         for status, count in job.status_counts.items():
             counts[call_outcome(ResultRecord(0, True, status))] += count
@@ -296,8 +318,9 @@ def outcome_breakdown(job):
     counts = Counter()
     by_solver = Counter()
     solver_names = {definition.solver or 'Unknown solver' for definition in job.tasks.values()}
-    for task_id, result in job.results.items():
-        label, source = call_outcome(result)
+    outcomes = job_outcomes(job)
+    for task_id in job.results:
+        label, source = outcomes[task_id]
         counts[(label, source)] += 1
         solver = job.tasks.get(task_id)
         by_solver[(label, source, solver.solver if solver and solver.solver else 'Unknown solver')] += 1

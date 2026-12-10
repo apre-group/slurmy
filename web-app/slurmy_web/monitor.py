@@ -8,6 +8,7 @@ import szs
 
 
 import base64
+import functools
 import csv
 import gzip
 from dataclasses import dataclass, field
@@ -929,7 +930,9 @@ def inferred_solver_name(command: str) -> str:
     return 'Unknown solver'
 
 
+@functools.lru_cache(maxsize=4096)
 def canonical_szs(value):
+    # Statuses repeat across hundreds of thousands of results: look each one up once.
     return szs.canonical(value) if szs.mnemonic(value) else ''
 
 
