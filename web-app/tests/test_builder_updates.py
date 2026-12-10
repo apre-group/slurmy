@@ -36,7 +36,7 @@ class BuilderUpdateTests(unittest.TestCase):
         self.assertIn(b'id="workflow-postprocessing"',response.data)
         self.assertIn(b'name="workflow_postprocessor_mode"',response.data)
         self.assertNotIn(b'name="postprocessor_override"',response.data)
-        self.assertIn(b'value="workflow">From workflow (Built-in SZS postprocessor)',response.data)
+        self.assertIn(b'value="workflow">From workflow (SZS postprocessor)',response.data)
         self.assertIn(b'placeholder="From workflow (30 seconds)"',response.data)
         self.assertIn(b'/share/datasets/TPTP/TPTP-v10.0.0/Axioms/**/*.ax',response.data)
         self.assertIn(b'Add another axiom source',response.data)

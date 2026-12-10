@@ -20,7 +20,7 @@ class SolverLimitTests(unittest.TestCase):
             for name in ['calls/0','rootfs/runtime','results/index','progress']:(root/name).mkdir(parents=True)
             shutil.copy2(TEMPLATES/'csv.sh',root/'csv.sh')
             (root/'szs.sh').write_text(szs.shell_library())
-            for source,target in [('postprocessing.py','postprocessing.py'),('szs.py','szs.py'),('postprocessors/default_szs.py','default_postprocessor.py')]:
+            for source,target in [('postprocessing.py','postprocessing.py'),('szs.py','szs.py'),('postprocessors/SZS.py','default_postprocessor.py')]:
                 shutil.copy2(TEMPLATES.parent/source,root/target)
             (root/'calls/0/config.sh').write_text('TASK_ID=0\nTASK_KEY=abcdef\nCORES=1\nTHREADS_PER_CORE=1\nWC_LIMIT='+str(wall_limit)+'\nSOLVER_ROOT_REL=runtime\n')
             with (root/'calls/0/config.sh').open('a') as config:
@@ -84,10 +84,14 @@ exit '''+str(code)+'\n')
         row=self.run_pair('% szs STATUS ASS(TMO,THM)\n','no-success',code=0)
         self.assertEqual(row['szs_status'],'Assumed(Timeout,Theorem)')
 
-    def test_hash_prefixed_status_and_start_only_dataform_are_recognized(self):
-        row=self.run_pair('0.00/0.01   # SZS status Theorem\n0.00/0.01   # SZS output start CNFRefutation\n','ok',code=0)
+    def test_hash_prefixed_status_and_only_ended_dataform_are_recognized(self):
+        row=self.run_pair('0.00/0.01   # SZS status Theorem\n0.00/0.01   # SZS output start CNFRefutation\n0.00/0.01   # SZS output end CNFRefutation\n','ok',code=0)
         self.assertEqual(row['szs_status'],'Theorem')
         self.assertEqual(row['szs_output'],'CNFRefutation')
+        # An output that was started but never ended (e.g. stopped by a limit) is incomplete.
+        row=self.run_pair('0.00/0.01   # SZS status Theorem\n0.00/0.01   # SZS output start CNFRefutation\n','ok',code=0)
+        self.assertEqual(row['szs_status'],'Theorem')
+        self.assertEqual(row['szs_output'],'')
 
     def test_vampire_internal_timeout_on_stdout_or_stderr(self):
         for stderr in (False,True):

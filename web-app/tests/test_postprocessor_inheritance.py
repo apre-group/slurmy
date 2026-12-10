@@ -17,10 +17,10 @@ const assert=require('assert');
 const option={textContent:''};
 const workflow={id:'workflow-postprocessing',mode:{value:'default'},timeout:{value:'30'}};
 const card={id:'solver',mode:{value:'workflow',querySelector:()=>option,refreshShell(){}},timeout:{value:''}};
-const $=()=>workflow,postField=(node,name)=>node[name];
+const $=()=>workflow,postField=(node,name)=>node[name],showPostprocessorValues=()=>{};
 '''+functions+r'''
 inheritPostprocessorLabels(card);
-assert.equal(option.textContent,'From workflow (Built-in SZS postprocessor)');
+assert.equal(option.textContent,'From workflow (SZS postprocessor)');
 assert.equal(card.timeout.placeholder,'From workflow (30 seconds)');
 assert.equal(card.timeout.value,'');assert(positiveTimeout(card));
 workflow.mode.value='custom';workflow.timeout.value='45';inheritPostprocessorLabels(card);

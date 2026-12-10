@@ -574,7 +574,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         (assets / "szs.sh").write_text(szs.shell_library())
         shutil.copyfile(REPO/'implementation/szs.py',assets/'szs.py')
         shutil.copyfile(REPO/'implementation/postprocessing.py',assets/'postprocessing.py')
-        shutil.copyfile(REPO/'implementation/postprocessors/default_szs.py',assets/'default_postprocessor.py')
+        shutil.copyfile(REPO/'implementation/postprocessors/SZS.py',assets/'default_postprocessor.py')
         # Reuse the local build driver. Remote recipes build in a disposable
         # copy of the declared root; downloaded files preserve that layout.
         shutil.copy2(REPO / "implementation/build/slurmy-build.py", assets / "builds/driver.py")

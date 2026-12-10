@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class PostprocessingTests(unittest.TestCase):
-    def test_literal_assignments_and_last_assignment(self):
+    def test_literal_assignments_and_first_assignment(self):
         text = '''arbitrary solver output
 % SZS data some_name = first
  SZS data some_name= second = "quoted", value
@@ -27,10 +27,30 @@ szs data ignored=wrong case
 prefix SZS data ignored=prefix
 SZS data 1bad=no
 '''
-        expected = {'some_name': 'second = "quoted", value', 'Status': 'UPPER',
+        expected = {'some_name': 'first', 'Status': 'UPPER',
                     'status': 'sat', 'empty': '', '_key.1-x': 'café'}
         self.assertEqual(parse_data(text), expected)
         self.assertEqual(parse_data(iter(text.splitlines(True))), expected)
+
+    def test_regular_szs_lines_and_first_wins(self):
+        text = '''solver chatter
+% SZS status Theorem for PUZ001+1
+SZS output start CNFRefutation for PUZ001+1
+SZS output end CNFRefutation for PUZ001+1
+SZS data status=CounterSatisfiable
+SZS status GaveUp
+SZS data answer=unsat
+szs status Wrong
+'''
+        self.assertEqual(parse_data(text), {'status': 'Theorem', 'output_start': 'CNFRefutation', 'output_end': 'CNFRefutation',
+                                            'output': 'CNFRefutation', 'answer': 'unsat'})
+        self.assertEqual(parse_data('SZS output end Proof\nSZS output start Model\n'),
+                         {'output_end': 'Proof', 'output_start': 'Model', 'output': 'Proof'})
+        # An output that was started but never ended is incomplete: no output form.
+        self.assertEqual(parse_data('SZS output start Proof\n'), {'output_start': 'Proof'})
+        self.assertEqual(parse_data('SZS output start Model\nSZS data output=Proof\n'),
+                         {'output_start': 'Model', 'output': 'Proof'})
+        self.assertEqual(parse_data('SZS data status=Satisfiable\nSZS status Theorem\n'), {'status': 'Satisfiable'})
 
     def test_key_length(self):
         self.assertEqual(parse_data('SZS data ' + 'a'*128 + '=yes'), {'a'*128: 'yes'})
@@ -57,7 +77,9 @@ SZS data 1bad=no
                          ['Satisfiable', 'CNFRefutation', 'ok', 'sat'])
         self.assertEqual(self.helper('SZS data status=ASS( TMO , THM )')[1:],
                          ['Assumed(Timeout,Theorem)', '', 'no-success', 'ASS( TMO , THM )'])
-        self.assertEqual(self.helper('% SZS status Theorem\n')[1:], ['', '', '', ''])
+        # The regular SZS form is accepted as well as SZS data assignments.
+        self.assertEqual(self.helper('% SZS status Theorem for PUZ001+1\nSZS output start Proof\nSZS output end Proof\n')[1:], ['Theorem', 'Proof', 'ok', 'Theorem'])
+        self.assertEqual(self.helper('% SZS status Theorem\nSZS output start Proof\n')[1:], ['Theorem', '', 'ok', 'Theorem'])
 
     def adapter(self, stdout, stderr='', copied=False):
         with tempfile.TemporaryDirectory() as folder:
@@ -65,11 +87,11 @@ SZS data 1bad=no
             out, err = folder/'stdout', folder/'stderr'
             out.write_text(stdout)
             err.write_text(stderr)
-            script = ROOT/'postprocessors/default_szs.py'
+            script = ROOT/'postprocessors/SZS.py'
             if copied:
-                shutil.copy(script, folder/'default_szs.py')
+                shutil.copy(script, folder/'SZS.py')
                 shutil.copy(ROOT/'szs.py', folder/'szs.py')
-                script = folder/'default_szs.py'
+                script = folder/'SZS.py'
             result = subprocess.run([sys.executable, str(script), str(out), str(err)],
                                     capture_output=True, text=True, check=True)
             return parse_data(result.stdout)
@@ -82,11 +104,29 @@ SZS data 1bad=no
                                      {'status': name})
         for name, tla in szs.DATA_FORMS.items():
             with self.subTest(form=name):
-                self.assertEqual(self.adapter(f'% SZS output start {tla} for p'), {'output': name})
+                self.assertEqual(self.adapter(f'% SZS output start {tla} for p\n% SZS output end {tla} for p'), {'output': name})
+                self.assertEqual(self.adapter(f'% SZS output start {tla} for p'), {})  # never ended: incomplete
+
+    def test_smt_postprocessor(self):
+        script = ROOT/'postprocessors/SMT.py'
+        def run(stdout, stderr=''):
+            with tempfile.TemporaryDirectory() as folder:
+                out, err = Path(folder)/'out', Path(folder)/'err'
+                out.write_text(stdout); err.write_text(stderr)
+                result = subprocess.run([sys.executable, str(script), str(out), str(err)], capture_output=True, text=True, check=True)
+                return parse_data(result.stdout)
+        self.assertEqual(run('unsat\nsat\n'), {'status': 'Unsatisfiable', 'answer': 'unsat'})  # the first answer wins
+        self.assertEqual(run(' sat \n'), {'status': 'Satisfiable', 'answer': 'sat'})
+        self.assertEqual(run('(error "bad input")\nunknown\n'), {'status': 'Error', 'answer': 'unknown', 'error': 'bad input'})
+        self.assertEqual(run('', '(error "line 3: bad")\n'), {'status': 'Error', 'error': 'line 3: bad'})
+        self.assertEqual(run('sat\n(error "model not available")\n'), {'status': 'Satisfiable', 'answer': 'sat'})
+        self.assertEqual(run('saturation\n'), {})
 
     def test_mixed_logs_and_qualified_status(self):
         self.assertEqual(self.adapter('% SZS status Theorem\n% SZS output start Proof\n',
                                       '0.1 % SZS status ASS( TMO , THM ) for p\n% SZS output end CRf\n'),
+                         {'status': 'Theorem', 'output': 'CNFRefutation'})  # first status wins; only an ended output counts
+        self.assertEqual(self.adapter('', '0.1 % SZS status ASS( TMO , THM ) for p\n% SZS output end CRf\n'),
                          {'status': 'Assumed(Timeout,Theorem)', 'output': 'CNFRefutation'})
 
     def test_solver_limits_and_status_precedence(self):
@@ -103,9 +143,9 @@ SZS data 1bad=no
 
     def test_cli_errors_are_nonzero_and_clear(self):
         for script, args in [('postprocessing.py', ['missing-log']),
-                             ('postprocessors/default_szs.py', ['missing-out', 'missing-err']),
-                             ('postprocessors/default_szs.py', []),
-                             ('postprocessors/default_szs.py', ['one', 'two', 'three'])]:
+                             ('postprocessors/SZS.py', ['missing-out', 'missing-err']),
+                             ('postprocessors/SZS.py', []),
+                             ('postprocessors/SZS.py', ['one', 'two', 'three'])]:
             result = subprocess.run([sys.executable, str(ROOT/script), *args], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(result.stderr)

@@ -1,6 +1,7 @@
 'use strict';
 if(document.body.dataset.page==='new'){
  const form=$('#builder');let step=0;
+ const SZS_FOLDER=`${document.body.dataset.repoRoot}/implementation/postprocessors`,SZS_INVOCATION='python3 SZS.py {{stdout}} {{stderr}}';
  // Hardware does not change: remembered values come with the page; one lookup per host/partition serves every card.
  const threadSupport=new Map(),knownHardware=JSON.parse(document.getElementById('builder-hardware')?.textContent||'{}');
  for(const [key,value] of Object.entries(knownHardware))if(Number.isSafeInteger(value.threads))threadSupport.set(key,{settled:true,promise:Promise.resolve(value.threads)});
@@ -33,7 +34,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  }
  let workflowResources=null; // workflow-level resources section, created before solvers load
  function prefillExamples(root){root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(input=>{if(!input.value && !['glob','account'].includes(input.name))input.value=input.placeholder;});}
- function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
+ function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',()=>{const picker=node.querySelector('.problem-name-files');picker.value='';picker.click();});prefillExamples(node);if(node.matches('.configuration')){node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:/share/datasets/TPTP/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){showPostprocessorValues(node);updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
  $('#add-configuration').addEventListener('click',()=>{const card=add('configuration-template','configurations');$('#builder-error').hidden=true;visibility();card.scrollIntoView({behavior:'smooth',block:'start'});});
  $('#add-glob').addEventListener('click',()=>add('glob-template','globs'));
  $('#add-axiom-glob').addEventListener('click',()=>add('axiom-glob-template','axiom-globs'));
@@ -181,7 +182,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  }
  function sourceValue(input){return input._sourceSelect?.value==='cluster'?'cluster:'+input.value.trim():input.value;}
  function fill(node,values){for(const [name,value] of Object.entries(values||{})){const field=node.querySelector(`[name="${name}"]`);if(field){if(field.type==='checkbox')field.checked=value===true;else if(['glob','axiom_glob'].includes(name))setSourceValue(field,value??'');else if(name==='cores')setCoreRequest(field,value??'1');else field.value=name==='problem_selection'&&Array.isArray(value)?value.join('\n'):name.startsWith('omit_')?String(value||false).toLowerCase():(value??'');if(name==='cpu_limit')field.dataset.cpuAuto='false';field.refreshShell?.();}}if(node.matches('.glob-row'))initializeProblemNames(node,values);if(node.matches('.configuration')){initializePostprocessor(node,values);configurationTitle(node);updateSolverStatus(node);queueMicrotask(()=>validateSolverCommand(node));queueMicrotask(()=>validatePostprocessor(node));queueMicrotask(()=>validateEnvironment(node));queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}}
- fill($('#workflow-postprocessing'),Object.fromEntries(Object.entries(initial.postprocessor||{mode:'default',timeout:30}).map(([key,value])=>['workflow_postprocessor_'+key,value])));
+ fill($('#workflow-postprocessing'),Object.fromEntries(Object.entries(initial.postprocessor||{mode:'default',timeout:30}).map(([key,value])=>['workflow_postprocessor_'+key,value])));showPostprocessorValues($('#workflow-postprocessing'));
  if(document.body.dataset.host==='local'){for(const name of ['partition','reservation','account','max_outstanding'])form.querySelector(`[name="${name}"]`)?.closest('label')?.setAttribute('hidden','');for(const button of form.querySelectorAll('[data-browse-tptp]'))button.textContent='Browse local TPTP…';}
  for(const name of ['name','partition','account','reservation','batch_size','max_outstanding','pair_order','mode','jobpairs','configurations_file','limiter_mode','limiter_file','limiter']){const field=form.querySelector(`[name="${name}"]`);if(field&&initial[name]!==undefined)field.value=initial[name];}
  $('[name="get_computer_info"]').checked=initial.get_computer_info!==false;
@@ -630,15 +631,16 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
    card.querySelector('[name="command"]').dataset.commandValidated===solverCommandKey(card);
   const postMode=value('postprocessor_mode');
   inheritPostprocessorLabels(card);
-  card.querySelector('[data-postprocessor-custom]').hidden=postMode!=='custom';
-  card.querySelector('[data-postprocessor-default]').hidden=postMode!=='default';
+  card.querySelector('[data-postprocessor-custom]').hidden=false;
+  card.querySelector('[data-postprocessor-default]').hidden=true;
+  const resetPost=card.querySelector('[data-reset-postprocessor]');if(resetPost)resetPost.disabled=postMode==='workflow';
   card.querySelector('[data-postprocessor-active]').hidden=postMode==='none'||(postMode==='workflow'&&postField($('#workflow-postprocessing'),'mode').value==='none');
   const override=postMode!=='workflow';
   const postReady=positiveTimeout(card)&&(!override||postMode==='none'||postMode==='default'||(pathReady('postprocessor_directory')&&card.querySelector('[name="postprocessor_command"]').dataset.commandValidated===postprocessorKey(card)));
   const buildReady=!buildSelected||((!value('build_source')||pathReady('build_source'))&&pathReady('build_script'));
   const limitsReady=resourcesReady(card);
   for(const [section,ready,good,bad] of [
-   ['postprocessing',postReady,!override?'Uses workflow setting':postMode==='none'?'Disabled':postMode==='default'?'Built-in SZS postprocessor':'Custom postprocessor ready','Set folder, command and timeout'],
+   ['postprocessing',postReady,!override?'Uses workflow setting':postMode==='none'?'Disabled':postMode==='default'?'SZS postprocessor':'Custom postprocessor ready','Set folder, command and timeout'],
    ['runtime',runtimeReady,'Runtime ready','Set root and command'],
    ['build',buildReady,buildSelected?'Build ready':'No build selected','Set a valid source (or leave blank) and build script'],
    ['limits',limitsReady,'Resources ready','Set solver-problem pair resources']]){
@@ -676,10 +678,11 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
   const legacy=values?.postprocessor_override;
   if(values?.postprocessor_mode_inherit===true||legacy===false)postField(card,'mode').value='workflow';
   if(values?.postprocessor_timeout_inherit===true||legacy===false)postField(card,'timeout').value='';
+  showPostprocessorValues(card);
  }
  function inheritPostprocessorLabels(card){
   const workflow=$('#workflow-postprocessing'),mode=postField(workflow,'mode').value;
-  const label={default:'Built-in SZS postprocessor',custom:'Custom postprocessor',none:'None'}[mode];
+  const label={default:'SZS postprocessor',custom:'Custom postprocessor',none:'None'}[mode];
   const option=postField(card,'mode').querySelector('[value="workflow"]');
   if(option&&option.textContent!==`From workflow (${label})`){option.textContent=`From workflow (${label})`;postField(card,'mode').refreshShell?.();}
   postField(card,'timeout').placeholder=`From workflow (${postField(workflow,'timeout').value||30} seconds)`;
@@ -689,9 +692,9 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  function syncGlobalPostprocessor(){
   const card=$('#workflow-postprocessing');if(!card)return;
   const mode=postField(card,'mode').value,root=postField(card,'directory'),command=postField(card,'command');
-  card.querySelector('[data-postprocessor-custom]').hidden=mode!=='custom';card.querySelector('[data-postprocessor-default]').hidden=mode!=='default';card.querySelector('[data-postprocessor-active]').hidden=mode==='none';
+  card.querySelector('[data-postprocessor-custom]').hidden=false;card.querySelector('[data-postprocessor-default]').hidden=true;card.querySelector('[data-postprocessor-active]').hidden=mode==='none';
   const ready=mode==='none'||(positiveTimeout(card)&&(mode==='default'||(root.value.trim()&&root.dataset.validated===root.value&&command.dataset.commandValidated===postprocessorKey(card))));
-  card.dataset.state=ready?'valid':'invalid';card.querySelector('.solver-section-status').textContent=ready?(mode==='none'?'Disabled':mode==='default'?'Built-in SZS postprocessor':'Custom postprocessor ready'):'Set folder, command and timeout';
+  card.dataset.state=ready?'valid':'invalid';card.querySelector('.solver-section-status').textContent=ready?(mode==='none'?'Disabled':mode==='default'?'SZS postprocessor':'Custom postprocessor ready'):'Set folder, command and timeout';
   updateWorkflowDefaults();
  }
  function refreshPostprocessing(card){if(card.id==='workflow-postprocessing'){syncGlobalPostprocessor();document.querySelectorAll('.configuration').forEach(updateSolverStatus);updateStepStates();}else updateSolverStatus(card);}
@@ -705,6 +708,28 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
   try{const result=await api('/api/validate-postprocessor',{...data,allowed_roots:(initial.resources||[]).map(item=>item.root).filter(Boolean)});if(key!==postprocessorKey(card))return false;input.dataset.commandValidated=key;status.className='postprocessor-validation validation valid';status.textContent=result.message;refreshPostprocessing(card);return true;}
   catch(error){if(key!==postprocessorKey(card))return false;delete input.dataset.commandValidated;status.className='postprocessor-validation validation invalid';status.textContent=error.message;refreshPostprocessing(card);return false;}
  }
+ // Postprocessing is shown as a folder and an invocation. The hidden mode select follows them:
+ // the bundled SZS.py folder and invocation → built-in default; an empty folder → none; else custom.
+ // A solver that has not changed them keeps following the workflow defaults (mode "workflow").
+ function postModeFor(card){const folder=postField(card,'directory').value.trim().replace(/\/+$/,''),invocation=postField(card,'command').value.trim();return !folder?'none':folder===SZS_FOLDER&&invocation===SZS_INVOCATION?'default':'custom';}
+ function showPostprocessorValues(card){
+  const mode=postField(card,'mode').value,folder=postField(card,'directory'),invocation=postField(card,'command');
+  if(mode==='workflow'){const workflow=$('#workflow-postprocessing');folder.value=postField(workflow,'directory').value;invocation.value=postField(workflow,'command').value;}
+  else if(mode==='default'){folder.value=SZS_FOLDER;invocation.value=SZS_INVOCATION;}
+  else if(mode==='none')folder.value='';
+  invocation.refreshShell?.();
+ }
+ form.addEventListener('input',event=>{
+  if(!/^(workflow_)?postprocessor_(directory|command)$/.test(event.target.name||''))return;
+  const card=event.target.closest('.configuration,#workflow-postprocessing');if(!card)return;
+  const mode=postField(card,'mode');mode.value=postModeFor(card);mode.refreshShell?.();
+  if(card.id==='workflow-postprocessing')document.querySelectorAll('.configuration').forEach(other=>{if(postField(other,'mode').value==='workflow')showPostprocessorValues(other);});
+ },true);
+ form.addEventListener('click',event=>{
+  const reset=event.target.closest('[data-reset-postprocessor]');if(!reset)return;
+  const card=reset.closest('.configuration');postField(card,'mode').value='workflow';postField(card,'timeout').value='';showPostprocessorValues(card);
+  delete postField(card,'command').dataset.commandValidated;refreshPostprocessing(card);
+ });
  const postprocessorTimers=new WeakMap();
  form.addEventListener('input',event=>{if(event.target.name?.startsWith('workflow_postprocessor_'))document.querySelectorAll('.configuration').forEach(updateSolverStatus);});
  form.addEventListener('change',event=>{if(event.target.name?.startsWith('workflow_postprocessor_'))document.querySelectorAll('.configuration').forEach(updateSolverStatus);});

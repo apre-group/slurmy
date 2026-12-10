@@ -73,7 +73,7 @@ def main():
                         ('remote_submit.sh', templates/'remote_submit.sh'), ('call.sh', templates/'call.sh'),
                         ('batch.sh', templates/'batch.sh'),
                         ('postprocessing.py', templates.with_name('postprocessing.py')),
-                        ('default_postprocessor.py', templates.parent/'postprocessors/default_szs.py'),
+                        ('default_postprocessor.py', templates.parent/'postprocessors/SZS.py'),
                         ('szs.py', templates.with_name('szs.py')))}
                     from szs import shell_library
                     updates['szs.sh'] = base64.b64encode(shell_library().encode()).decode('ascii')

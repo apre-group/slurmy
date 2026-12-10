@@ -744,10 +744,13 @@ small scheduler helper scripts for older jobs and preserves completed results.
 
 ## Postprocessing Solver Output
 
-In **Solvers → Workflow Postprocessing**, select the **Built-in SZS postprocessor**, a custom
-postprocessor, or **None**. Solvers use **From workflow** by default; choosing
-another mode overrides it for that solver. Custom software is specified
-by its local folder and entrypoint command, for example `python3 parse.py`,
+In **Solvers → Workflow Defaults → Postprocessing**, the **Postprocessor folder**
+and **Invocation** start with the bundled SZS postprocessor
+(`implementation/postprocessors` and `python3 SZS.py {{stdout}} {{stderr}}`).
+Empty the folder for no postprocessing. Each solver follows the workflow setting
+until its own folder or invocation is changed; **Reset to workflow postprocessing**
+restores that. Custom software is specified
+by its local folder and invocation, for example `python3 parse.py`,
 `bash parse.sh`, or `./parser`. The folder is uploaded with the workflow's other
 resources. Commands run from that folder on the compute node after the prover
 finishes. Slurmy appends two quoted filename arguments: raw prover stdout first,
@@ -768,8 +771,15 @@ SZS data note = quotes, commas and = signs are literal values
 ```
 
 Names start with a letter or underscore and may then contain letters, numbers,
-underscores, dots or hyphens (up to 128 characters). Values are text, and the last
-assignment to a name wins. `status` supplies the solver-problem pair's displayed
+underscores, dots or hyphens (up to 128 characters). Values are text, and the first
+assignment to a name wins; later ones are ignored. The regular SZS lines
+(https://szs.tptp.org/) are accepted too: `SZS status VALUE` is the same as
+`SZS data status=VALUE`, `SZS output start VALUE` the same as
+`SZS data output_start=VALUE`, and `SZS output end VALUE` the same as
+`SZS data output_end=VALUE`. Without an explicit `SZS data output=…` line, the
+output form is taken from `output_end` only: an output is complete only when its
+end line was printed, so a solver stopped by a resource limit part-way through a
+proof records no output form. `status` supplies the solver-problem pair's displayed
 outcome, preserving custom names such as SMT-LIB `sat` or `unsat`. Other fields
 appear under **Result details** and become columns in the standard CSV, with
 blank cells for pairs that do not supply them. The CSV retains `execution_status`
@@ -782,9 +792,16 @@ output streams. Standard downloads include a fourth file,
 a same-named directory, using the same solver/problem/pair filename convention.
 Debug downloads retain these files in the individual pair archives as well.
 
-The bundled example lives at `implementation/postprocessors/default_szs.py`. It
+For SMT-LIB solvers, `implementation/postprocessors/SMT.py` (invocation
+`python3 SMT.py {{stdout}} {{stderr}}`) reports the first `sat`, `unsat` or
+`unknown` answer as Satisfiable, Unsatisfiable or Unknown, keeps the raw answer as
+`answer`, and reports an SMT-LIB `(error "…")` before the answer as Error (ERR),
+even if an answer follows.
+
+The bundled SZS postprocessor lives at `implementation/postprocessors/SZS.py`. It
 recognizes SZS statuses and output forms (including official three-letter names)
-and emits `SZS data status=Theorem` and, when present, `SZS data output=Proof`.
+and emits `SZS data status=Theorem` and, when a complete output was printed (its
+`SZS output end` line is present), `SZS data output=Proof`.
 Prover-output recognition is implemented there rather than hardcoded in the
 worker. Existing SZS conversions and StarExec downloads remain available.
 
