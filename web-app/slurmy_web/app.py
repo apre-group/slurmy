@@ -7,7 +7,7 @@ import szs
 
 
 from dataclasses import asdict
-from collections import Counter
+from collections import Counter, defaultdict
 import base64
 import csv
 import io
@@ -174,6 +174,20 @@ def job_dimensions(job):
     return cached
 
 
+def add_success_times(totals, cpu, wall):
+    if cpu is not None and math.isfinite(cpu):
+        totals[0] += cpu; totals[1] += 1
+    if wall is not None and math.isfinite(wall):
+        totals[2] += wall; totals[3] += 1
+
+
+def average_success_times(totals):
+    """Average CPU and WC seconds over successful pairs (None when there are none)."""
+    cpu_sum, cpu_count, wall_sum, wall_count = totals or (0.0, 0, 0.0, 0)
+    return dict(success_cpu=cpu_sum / cpu_count if cpu_count else None,
+                success_wall=wall_sum / wall_count if wall_count else None)
+
+
 def pair_matrix(job):
     """Problems × solvers: each solver-problem pair's status code, CPU and wall time.
 
@@ -183,6 +197,7 @@ def pair_matrix(job):
     problems, cells, success, solvers = {}, {}, Counter(), set()
     no_success, solver_problems = Counter(), Counter()
     outcomes, shown = job_outcomes(job), {}
+    success_times = defaultdict(lambda: [0.0, 0, 0.0, 0])  # per solver: CPU sum, count, WC sum, count
     for task_id in sorted(set(job.tasks) | set(job.results)):
         definition = job.tasks.get(task_id)
         if not definition:
@@ -217,6 +232,7 @@ def pair_matrix(job):
                                       source == 'solver' and szs.ontology(label) == 'Success', [label, source])
         code, text, is_success, outcome = shown[(label, source)]
         if is_success:
+            add_success_times(success_times[definition.solver], result.cpu_seconds, result.wall_seconds)
             success[definition.solver] += 1
         else:
             no_success[definition.solver] += 1
@@ -226,7 +242,8 @@ def pair_matrix(job):
     ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
     return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
                 success=[success[name] for name in ordered_solvers], cells=cells,
-                summary=[dict(success=success[name], no_success=no_success[name], problems=solver_problems[name]) for name in ordered_solvers])
+                summary=[dict(success=success[name], no_success=no_success[name], problems=solver_problems[name],
+                              **average_success_times(success_times.get(name))) for name in ordered_solvers])
 
 
 def selected_outcomes():
@@ -239,10 +256,21 @@ def selected_outcomes():
     return set(zip(outcomes, origins))
 
 
+def ordered_solvers(matrix):
+    """Solvers by decreasing Success count; equal counts by increasing average CPU or WC time
+    of their successful pairs (the tie query argument), then by name."""
+    which = 'wall' if request.args.get('tie') == 'wall' else 'cpu'
+    summary = dict(zip(matrix['solvers'], matrix['summary']))
+    def key(solver):
+        average = summary[solver].get('success_' + which)
+        return (-summary[solver]['success'], math.inf if average is None else average, solver.casefold())
+    return sorted(matrix['solvers'], key=key)
+
+
 def selected_solvers(matrix):
     """Solvers chosen in the Solver Results Summary (all of them when none are chosen), in table order."""
     chosen = set(request.args.getlist('solver'))
-    return [solver for solver in matrix['solvers'] if solver in chosen] if chosen else list(matrix['solvers'])
+    return [solver for solver in ordered_solvers(matrix) if not chosen or solver in chosen]
 
 
 def matching_problems(matrix, problems, selected, solvers=None):
@@ -276,9 +304,13 @@ def filtered_summary(matrix, selected, solvers=None):
     for solver in solvers:
         counts = base[solver]
         chosen = [cell for cell in matrix['_by_solver'].get(solver, ()) if tuple(cell['outcome']) in wanted]
+        totals = [0.0, 0, 0.0, 0]
+        for cell in chosen:
+            if cell['success']:
+                add_success_times(totals, cell['cpu'], cell['wall'])
         summary.append(dict(success=sum(cell['success'] for cell in chosen),
                             no_success=sum(cell['finished'] and not cell['success'] for cell in chosen),
-                            problems=counts['problems']))
+                            problems=counts['problems'], **average_success_times(totals)))
     return summary
 
 
@@ -317,13 +349,21 @@ def outcome_breakdown(job):
     """Count final SZS answers or fallback execution outcomes across all calls."""
     counts = Counter()
     by_solver = Counter()
+    # CPU and WC time totals per status and solver, with how many pairs reported each.
+    times = {}
     solver_names = {definition.solver or 'Unknown solver' for definition in job.tasks.values()}
     outcomes = job_outcomes(job)
-    for task_id in job.results:
+    for task_id, result in job.results.items():
         label, source = outcomes[task_id]
         counts[(label, source)] += 1
         solver = job.tasks.get(task_id)
-        by_solver[(label, source, solver.solver if solver and solver.solver else 'Unknown solver')] += 1
+        key = (label, source, solver.solver if solver and solver.solver else 'Unknown solver')
+        by_solver[key] += 1
+        total_times = times.setdefault(key, [0.0, 0, 0.0, 0])
+        if result.cpu_seconds is not None and math.isfinite(result.cpu_seconds):
+            total_times[0] += result.cpu_seconds; total_times[1] += 1
+        if result.wall_seconds is not None and math.isfinite(result.wall_seconds):
+            total_times[2] += result.wall_seconds; total_times[3] += 1
     total = max(job.task_count, len(job.tasks), len(job.results))
     unfinished = max(0, total - len(job.results))
     if unfinished:
@@ -346,7 +386,8 @@ def outcome_breakdown(job):
                 ('resource limiter error', 'resource limiter'): 9,
                 ('not finished', ''): 11}
     return [{'label': label, 'source': source, 'count': count,
-             'solvers': [{'name': name, 'count': by_solver[(label, source, name)]}
+             'solvers': [{'name': name, 'count': by_solver[(label, source, name)],
+                          **dict(zip(('cpu_sum', 'cpu_count', 'wall_sum', 'wall_count'), times.get((label, source, name), (0.0, 0, 0.0, 0))))}
                          for name in sorted(solver_names | {name for (outcome, origin, name) in by_solver
                                                            if (outcome, origin) == (label, source)}, key=str.casefold)]}
             for (label, source), count in sorted(
@@ -1261,6 +1302,10 @@ def create_app():
             summary_row += [f"{counts['success']}/{counts['no_success']}/{counts['problems']}", '', '']
         writer.writerow(summary_row)
         number = lambda value: '' if value is None else f'{value:.3f}'.rstrip('0').rstrip('.')
+        times_row = ['Success CPU/WC', 'Average CPU and WC seconds of successful pairs']
+        for counts in summary:
+            times_row += ['', number(counts.get('success_cpu')), number(counts.get('success_wall'))]
+        writer.writerow(times_row)
         for path in problems:
             row = [problem_name(path), path]
             for solver in solvers:

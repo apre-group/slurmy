@@ -84,8 +84,9 @@ class PairsMatrixTests(unittest.TestCase):
         rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
         self.assertEqual(rows[0], ['Problem', 'Path', 'E status', 'E CPU (s)', 'E WC (s)', 'V status', 'V CPU (s)', 'V WC (s)'])
         self.assertEqual(rows[1], ['Summary', 'Successes/NoSuccesses/problems', '1/1/2', '', '', '0/1/2', '', ''])
-        self.assertEqual(rows[2], ['A.p', '/T/A.p', 'GUP', '1.25', '1.5', 'pending', '', ''])
-        self.assertEqual(rows[3], ['B+Eq.p', '/T/B+Eq.p', 'THM', '0.176', '0.124', 'TMO', '60', '60'])
+        self.assertEqual(rows[2], ['Success CPU/WC', 'Average CPU and WC seconds of successful pairs', '', '0.176', '0.124', '', '', ''])
+        self.assertEqual(rows[3], ['A.p', '/T/A.p', 'GUP', '1.25', '1.5', 'pending', '', ''])
+        self.assertEqual(rows[4], ['B+Eq.p', '/T/B+Eq.p', 'THM', '0.176', '0.124', 'TMO', '60', '60'])
 
     def test_one_pair_row_for_the_output_overlay(self):
         data = self.client().get('/api/jobs/example/tasks/0?host=datalab').get_json()
@@ -102,18 +103,20 @@ class PairsMatrixTests(unittest.TestCase):
         both = client.get('/api/jobs/example/matrix?host=datalab&outcome=GaveUp&origin=solver&outcome=Theorem&origin=solver').get_json()
         self.assertEqual(both['total_problems'], 2)
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=datalab&outcome=GaveUp&origin=solver').get_data(as_text=True))))
-        self.assertEqual([row[0] for row in rows[2:]], ['A.p'])
+        self.assertEqual([row[0] for row in rows[3:]], ['A.p'])
 
 
     def test_summary_counts_only_selected_statuses_but_keeps_problem_count(self):
         client = self.client()
         query = 'host=datalab&outcome=Theorem&origin=solver&outcome=Time+limit&origin=resource+limiter'
         data = client.get('/api/jobs/example/matrix?' + query).get_json()
-        self.assertEqual(data['summary'], [dict(success=1, no_success=0, problems=2), dict(success=0, no_success=1, problems=2)])
+        self.assertEqual(data['summary'], [dict(success=1, no_success=0, problems=2, success_cpu=0.176, success_wall=0.124),
+                                           dict(success=0, no_success=1, problems=2, success_cpu=None, success_wall=None)])
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?' + query).get_data(as_text=True))))
         self.assertEqual(rows[1][2:], ['1/0/2', '', '', '0/1/2', '', ''])
         unfiltered = client.get('/api/jobs/example/matrix?host=datalab').get_json()
-        self.assertEqual(unfiltered['summary'], [dict(success=1, no_success=1, problems=2), dict(success=0, no_success=1, problems=2)])
+        self.assertEqual(unfiltered['summary'], [dict(success=1, no_success=1, problems=2, success_cpu=0.176, success_wall=0.124),
+                                                 dict(success=0, no_success=1, problems=2, success_cpu=None, success_wall=None)])
 
 
     def test_selected_solvers_limit_the_columns(self):
@@ -121,7 +124,7 @@ class PairsMatrixTests(unittest.TestCase):
         data = client.get('/api/jobs/example/matrix?host=datalab&solver=V').get_json()
         self.assertEqual((data['solvers'], data['all_solvers']), (['V'], 2))
         self.assertEqual([len(row['cells']) for row in data['rows']], [1, 1])
-        self.assertEqual(data['summary'], [dict(success=0, no_success=1, problems=2)])
+        self.assertEqual(data['summary'], [dict(success=0, no_success=1, problems=2, success_cpu=None, success_wall=None)])
         # statuses are matched only in the chosen solvers' columns: GaveUp is E's, so nothing matches for V
         self.assertEqual(client.get('/api/jobs/example/matrix?host=datalab&solver=V&outcome=GaveUp&origin=solver').get_json()['total_problems'], 0)
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=datalab&solver=V').get_data(as_text=True))))

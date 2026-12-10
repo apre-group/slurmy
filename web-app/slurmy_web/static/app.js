@@ -732,6 +732,8 @@ $('#connection-test')?.addEventListener('click',async()=>{
  check();})();
 // Solver-Problem Pairs Table: problems × solvers (status, CPU and WC time per pair), loaded only while open.
 (()=>{const pane=$('#pairs-matrix');if(!pane)return;
+ // Columns with equal Success counts are ordered by average CPU or WC time (faster first), as chosen.
+ const matrixTieBreak=$('#matrix-tiebreak');try{const saved=localStorage.getItem('slurmy-matrix-tiebreak');if(matrixTieBreak&&['cpu','wall'].includes(saved))matrixTieBreak.value=saved;}catch{}
  const table=$('#pairs-matrix-table'),orderButton=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
  let order='workflow',page=0,request=0,lastPage=0;
  const perPage=()=>Math.max(1,Math.min(10000,Math.floor(Number(size.value))||100));
@@ -760,7 +762,10 @@ $('#connection-test')?.addEventListener('click',async()=>{
   for(const solver of data.solvers){const th=el('th',solver);th.scope='col';headRow.append(th);}
   const successRow=el('tr','', 'matrix-success-row'),successLabel=el('th','Summary');successLabel.scope='row';successLabel.title='Successes/NoSuccesses/number of problems for each solver, over all problems';
   successRow.append(successLabel,...data.solvers.map((solver,index)=>{const counts=data.summary?.[index]||{success:data.success[index],no_success:0,problems:0};const th=el('th',`${counts.success.toLocaleString()}/${counts.no_success.toLocaleString()}/${counts.problems.toLocaleString()}`,'matrix-total');th.title=`${solver}: ${counts.success} Success, ${counts.no_success} NoSuccess, ${counts.problems} problems`;return th;}));
-  head.append(headRow,successRow);
+  // Average CPU/WC time of each solver's successful pairs (those counted in the Summary row).
+  const timesRow=el('tr','','matrix-success-row matrix-times-row'),timesLabel=el('th','Success CPU/WC');timesLabel.scope='row';timesLabel.title='Average CPU/WC time of each solver’s successful solver-problem pairs';
+  timesRow.append(timesLabel,...data.solvers.map((solver,index)=>{const counts=data.summary?.[index]||{};const th=el('th',pairTimes(counts.success_cpu,counts.success_wall)||'—','matrix-total');th.title=`${solver}: average CPU/WC time of its successful pairs`;return th;}));
+  head.append(headRow,successRow,timesRow);
   const body=el('tbody');
   for(const row of data.rows){
    const tr=el('tr'),name=el('th');name.scope='row';const first=row.cells.find(Boolean);
@@ -777,7 +782,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
  // The statuses selected in the Results Overview filter the table (and the CSV) to matching problems.
- function query(values){const search=new URLSearchParams(params(values));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
+ function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu'}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
  const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;
@@ -791,6 +796,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
  table.addEventListener('click',event=>openPair(event.target.closest('td[data-task-id]')));
  table.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const target=event.target.closest('td[data-task-id]');if(target){event.preventDefault();openPair(target);}}});
  pane.addEventListener('toggle',()=>{if(pane.open)load();});
+ matrixTieBreak?.addEventListener('change',()=>{try{localStorage.setItem('slurmy-matrix-tiebreak',matrixTieBreak.value);}catch{}page=0;load();});
  orderButton.addEventListener('click',()=>{order=order==='workflow'?'name':'workflow';orderButton.textContent=order==='workflow'?'Sort problems by name':'Sort problems in workflow order';page=0;load();});
  previous.addEventListener('click',()=>{if(page>0){page--;load();}});
  next.addEventListener('click',()=>{if(page<lastPage){page++;load();}});

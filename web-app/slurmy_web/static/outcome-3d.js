@@ -33,7 +33,7 @@ scene.add(new THREE.AmbientLight(0xffffff, 2));
 const lamp = new THREE.DirectionalLight(0xffffff, 2.5);
 lamp.position.set(-3, 8, 5); scene.add(lamp);
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(), bars = [];
-let statuses = [], solvers = [], counts = [];
+let statuses = [], solvers = [], counts = [], times = [];
 const axisLabels = [];
 let themeDirty = false, themeFrame = null;
 let latestItems = [], preferredStatusOrder = [];
@@ -58,6 +58,27 @@ function isSuccess(item) {
   const catalog = typeof szsCatalog !== 'undefined' ? szsCatalog : {};
   return catalog[item.label]?.ontology === 'Success';
 }
+// Average CPU and WC times over the pairs with the given statuses, as "(CPU/WCms)" or "(CPU/WCs)".
+function averageTimes(x, indexes) {
+  let cpu = 0, cpuCount = 0, wall = 0, wallCount = 0;
+  for (const z of indexes) { const entry = times[x]?.[z] || {}; cpu += entry.cpu_sum || 0; cpuCount += entry.cpu_count || 0; wall += entry.wall_sum || 0; wallCount += entry.wall_count || 0; }
+  if (!cpuCount && !wallCount) return '';
+  const values = [cpuCount ? cpu / cpuCount : null, wallCount ? wall / wallCount : null];
+  const largest = Math.max(...values.filter(value => value != null));
+  const format = largest < 1 ? value => String(Math.round(value * 1000)) : largest < 100 ? value => value.toFixed(2) : value => String(Math.round(value));
+  const [cpuText, wallText] = values.map(value => value == null ? '—' : format(value));
+  return {cpu: cpuText, wall: wallText + (largest < 1 ? 'ms' : 's') + ')'};
+}
+// Average CPU or WC seconds over the pairs with the given statuses (0 when none reported a time).
+function averageSeconds(x, indexes, which) {
+  let total = 0, count = 0;
+  for (const z of indexes) { const entry = times[x]?.[z] || {}; total += entry[`${which}_sum`] || 0; count += entry[`${which}_count`] || 0; }
+  return count ? total / count : 0;
+}
+// Equal counts in columns with times are ordered by average CPU or WC time, as chosen below the pane title.
+const tieBreak = document.querySelector('#outcome-tiebreak');
+try { const saved = localStorage.getItem('slurmy-outcome-tiebreak'); if (tieBreak && ['cpu', 'wall'].includes(saved)) tieBreak.value = saved; } catch {}
+tieBreak?.addEventListener('change', () => { try { localStorage.setItem('slurmy-outcome-tiebreak', tieBreak.value); } catch {} renderTable(); });
 function sumOf(x, indexes) { return indexes.reduce((sum, z) => sum + counts[x][z], 0); }
 function fillCountTable(target, columns, rows, caption, selectable = false) {
   target.replaceChildren();
@@ -77,6 +98,11 @@ function fillCountTable(target, columns, rows, caption, selectable = false) {
   }
   head.append(header); target.append(head);
   const body = make('tbody');
+  const widths = new Map(columns.filter(column => column.detail).map(column => [column, Math.max(1, ...rows.map(x => column.value(x).toLocaleString().length))]));
+  const timeWidths = new Map(columns.filter(column => column.detail).map(column => {
+    const parts = rows.map(x => column.detail(x)).filter(Boolean);
+    return [column, {cpu: Math.max(0, ...parts.map(part => part.cpu.length)), wall: Math.max(0, ...parts.map(part => part.wall.length))}];
+  }));
   rows.forEach(x => {
     const row = make('tr'), name = make('th'); name.scope = 'row';
     if (selectable && window.chooseSolver) {
@@ -89,8 +115,23 @@ function fillCountTable(target, columns, rows, caption, selectable = false) {
     } else name.textContent = solvers[x];
     row.append(name);
     for (const column of columns) {
-      const cell = make('td', column.value(x).toLocaleString());
+      const cell = make('td', column.detail ? undefined : column.value(x).toLocaleString());
       if (column.summary) cell.className = 'outcome-count-summary';
+      if (column.detail) {
+        // Counts get a fixed width (the column's widest count), so they line up and the times start at one place.
+        cell.classList.add('outcome-count-with-times');
+        const count = make('span', column.value(x).toLocaleString()); count.className = 'outcome-count-value';
+        count.style.minWidth = `${widths.get(column)}ch`; cell.append(count);
+        const detail = column.detail(x), slots = timeWidths.get(column);
+        if (detail) {
+          // "(CPU/WC)": "(" in a fixed place, CPU right-aligned and WC left-aligned in fixed slots, so "(" and "/" line up.
+          const extra = make('span'); extra.className = 'outcome-count-times'; extra.title = column.detailTitle || '';
+          const cpu = make('span', detail.cpu), wall = make('span', detail.wall);
+          cpu.className = 'outcome-time-cpu'; cpu.style.minWidth = `${slots.cpu}ch`;
+          wall.className = 'outcome-time-wall'; wall.style.minWidth = `${slots.wall}ch`;
+          extra.append('(', cpu, '/', wall); cell.append(extra);
+        }
+      }
       row.append(cell);
     }
     body.append(row);
@@ -119,7 +160,9 @@ function renderTable() {
   const lastSuccess = successes.length ? successes[successes.length - 1] : -1;
   const statusColumn = z => ({key: `status-${z}`, title: tableLabel(statuses[z]), sortTitle: labelFor(statuses[z]), value: x => counts[x][z]});
   const codes = indexes => indexes.map(z => tableLabel(statuses[z])).join(', ');
-  const successTotal = {key: 'success', title: 'Success', sortTitle: `Total of Success statuses (${codes(successes)})`, value: x => sumOf(x, successes), summary: true};
+  const successTotal = {key: 'success', title: 'Success', sortTitle: `Total of Success statuses (${codes(successes)})`, value: x => sumOf(x, successes), summary: true,
+    detail: x => averageTimes(x, successes), detailTitle: 'Average CPU/WC time of the successful solver-problem pairs',
+    tie: x => averageSeconds(x, successes, tieBreak?.value || 'cpu')};
   const noSuccessTotal = {key: 'nosuccess', title: 'NoSuccess', sortTitle: `Total of NoSuccess statuses (${codes(noSuccesses)})`, value: x => sumOf(x, noSuccesses), summary: true};
   const summary = [successTotal, noSuccessTotal,
     {key: 'unfinished', title: 'Unfinished', sortTitle: 'Unfinished solver-problem pairs', value: x => sumOf(x, unfinished)},
@@ -127,14 +170,17 @@ function renderTable() {
   // Split the finished statuses after the last Success column. Their totals are in the Summary table.
   const firstStatuses = finished.filter(z => z <= lastSuccess), restStatuses = finished.filter(z => z > lastSuccess);
   // Both status tables are always shown; one with no statuses keeps its header but has no rows.
-  const first = firstStatuses.map(statusColumn), second = restStatuses.map(statusColumn);
+  // Success status columns also show the average CPU/WC time of their pairs.
+  const first = firstStatuses.map(z => ({...statusColumn(z), ...(isSuccess(statuses[z]) ? {detail: x => averageTimes(x, [z]), detailTitle: `Average CPU/WC time of the ${labelFor(statuses[z])} solver-problem pairs`, tie: x => averageSeconds(x, [z], tieBreak?.value || 'cpu')} : {})})), second = restStatuses.map(statusColumn);
   const firstEmpty = !firstStatuses.length, secondEmpty = !restStatuses.length;
   const sortColumn = [...summary, ...first, ...second].find(column => column.key === countSort.key);
   if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
   const rows = solvers.map((_, x) => x);
   rows.sort((a, b) => {
     if (countSort.key === 'solver') return (countSort.direction === 'asc' ? 1 : -1) * solvers[a].localeCompare(solvers[b]);
-    return (countSort.direction === 'asc' ? 1 : -1) * (sortColumn.value(a) - sortColumn.value(b)) || solvers[a].localeCompare(solvers[b]);
+    // Decreasing counts break ties by increasing average time (faster first), increasing counts by decreasing time.
+    const direction = countSort.direction === 'asc' ? 1 : -1;
+    return direction * (sortColumn.value(a) - sortColumn.value(b)) || (sortColumn.tie ? -direction * (sortColumn.tie(a) - sortColumn.tie(b)) : 0) || solvers[a].localeCompare(solvers[b]);
   });
   const reordered = JSON.stringify(rows) !== JSON.stringify(solverOrder);
   solverOrder = rows;
@@ -354,6 +400,7 @@ function update(items, resetView = true) {
   statuses = (items || []).map(item => ({label: item.label, source: item.source, color: item.color}));
   solvers = [...new Set(statuses.flatMap((_, z) => (items[z].solvers || []).map(solver => solver.name)))].sort((a, b) => a.localeCompare(b));
   counts = solvers.map(solver => items.map(item => (item.solvers || []).find(entry => entry.name === solver)?.count || 0));
+  times = solvers.map(solver => items.map(item => (item.solvers || []).find(entry => entry.name === solver) || {}));
   const axesChanged = previousAxes !== JSON.stringify([solvers, statuses.map(labelFor)]);
   if (!axesChanged && previousCounts === JSON.stringify(counts)) return;
   renderTable(); rebuild(axesChanged && resetView); resize();

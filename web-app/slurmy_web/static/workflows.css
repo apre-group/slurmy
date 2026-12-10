@@ -698,7 +698,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .outcome-order > .muted { margin: 8px 0 0; }
 .outcome-tables { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 28px; border-top: 0; padding-top: 0; }
 .outcome-tables > .table-scroll { flex: 0 1 auto; max-width: 100%; }
-.solver-results-actions { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.solver-results-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
 .outcome-tables[hidden] { display: none; }
 #solver-results .outcome-cube-panel { margin-top: 10px; padding-top: 0; border-top: 0; }
 /* Results Overview: one-row Summary table on its own line, then the two status lists at half width each. */
@@ -795,3 +795,10 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .problem-names-files > small:empty { display: none; }
 /* .glob-row button adds a top margin meant for the Remove button; not for these. */
 .problem-names-files .add-name-files, .problem-name-file-list .remove-name-file { margin-top: 0; }
+.outcome-count-table td.outcome-count-with-times { text-align: left; white-space: nowrap; }
+.outcome-count-value { display: inline-block; font-variant-numeric: tabular-nums; text-align: right; }
+.outcome-count-times { margin-left: 0.6em; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.outcome-time-cpu { display: inline-block; text-align: right; }
+.outcome-time-wall { display: inline-block; text-align: left; }
+.outcome-tiebreak { flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-weight: 500; }
+.outcome-tiebreak select { width: auto; }
