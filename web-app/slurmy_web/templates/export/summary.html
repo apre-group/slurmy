@@ -1,0 +1,118 @@
+{% extends 'export/_base.html' %}
+{% block title %}Solver Results Summary{% endblock %}
+{% block heading %}Solver Results Summary{% endblock %}
+{% block other_link %}<a href="{{ pairs_page }}">Solver-Problem Pairs Table</a>{% endblock %}
+{% block style %}
+.tables { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 22px; }
+.count-table th, .count-table td { text-align: right; }
+.count-table th:first-child, .count-table td:first-child { text-align: left; }
+.count-table tbody th { font-weight: 600; background: color-mix(in srgb, var(--paper) 70%, var(--white)); }
+.count-table td.total { font-weight: 650; }
+.count-table td.with-times { text-align: left; }
+.value { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+.times { margin-left: .6em; color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
+.times .cpu { display: inline-block; text-align: right; }
+.times .wall { display: inline-block; text-align: left; }
+{% endblock %}
+{% block content %}
+<section class="panel">
+<h2>Solver Results Summary</h2>
+<p class="muted">Counts of solver-problem pairs by solver and status. In the Success column of the Summary table and in the Success status columns, the values in brackets after each count are the average CPU/WC times of that solver’s pairs counted there, in milliseconds (ms) or seconds (s): e.g. <code>46 (2.33/2.45s)</code> is 46 pairs that took 2.33 s of CPU time and 2.45 s of WC (wall-clock) time on average. Click a column heading to sort; when a column with times is sorted, solvers with equal counts are ordered by average time (faster first for decreasing counts), using the time chosen here.</p>
+<div class="tools"><label class="inline">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label></div>
+<div class="tables"><div class="table-scroll"><table id="summary" class="count-table"></table></div><div class="table-scroll"><table id="success" class="count-table"></table></div><div class="table-scroll"><table id="nosuccess" class="count-table"></table></div></div>
+</section>
+<footer>A static copy of the Solver Results Summary; it does not update. Status names follow the SZS ontology (https://szs.tptp.org/).</footer>
+{% endblock %}
+{% block script %}
+const {statuses, solvers, counts, times} = DATA;
+const tie = document.getElementById('tie');
+if (['cpu', 'wall'].includes(remember('slurmy-export-tiebreak'))) tie.value = remember('slurmy-export-tiebreak');
+tie.addEventListener('change', () => { remember('slurmy-export-tiebreak', tie.value); render(); });
+const sort = {key: 'success', direction: 'desc'};
+const all = statuses.map((_, z) => z);
+const finished = all.filter(z => !statuses[z].unfinished), unfinished = all.filter(z => statuses[z].unfinished);
+const successes = finished.filter(z => statuses[z].success), noSuccesses = finished.filter(z => !statuses[z].success);
+const lastSuccess = successes.length ? successes[successes.length - 1] : -1;
+const sum = (x, indexes) => indexes.reduce((total, z) => total + counts[x][z], 0);
+function average(x, indexes, which) {
+  let total = 0, count = 0;
+  for (const z of indexes) { const [cpu, cpuCount, wall, wallCount] = times[x][z]; total += which === 'cpu' ? cpu : wall; count += which === 'cpu' ? cpuCount : wallCount; }
+  return count ? total / count : null;
+}
+const withTimes = (column, indexes) => ({...column, detail: x => timeParts(average(x, indexes, 'cpu'), average(x, indexes, 'wall')), tie: x => average(x, indexes, tie.value) ?? 0});
+const codes = indexes => indexes.map(z => statuses[z].short).join(', ');
+const statusColumn = z => ({key: 'status-' + z, title: statuses[z].short, tip: statuses[z].name, value: x => counts[x][z]});
+const summaryColumns = [
+  withTimes({key: 'success', title: 'Success', tip: `Total of Success statuses (${codes(successes)})`, value: x => sum(x, successes), total: true}, successes),
+  {key: 'nosuccess', title: 'NoSuccess', tip: `Total of NoSuccess statuses (${codes(noSuccesses)})`, value: x => sum(x, noSuccesses), total: true},
+  {key: 'unfinished', title: 'Unfinished', tip: 'Unfinished solver-problem pairs', value: x => sum(x, unfinished)},
+  {key: 'total', title: 'Total', tip: 'All solver-problem pairs', value: x => sum(x, all), total: true}];
+const firstColumns = finished.filter(z => z <= lastSuccess).map(z => statuses[z].success ? withTimes(statusColumn(z), [z]) : statusColumn(z));
+const restColumns = finished.filter(z => z > lastSuccess).map(statusColumn);
+const columns = [...summaryColumns, ...firstColumns, ...restColumns];
+function order() {
+  const rows = solvers.map((_, x) => x), column = columns.find(item => item.key === sort.key), direction = sort.direction === 'asc' ? 1 : -1;
+  return rows.sort((a, b) => {
+    if (!column) return direction * solvers[a].localeCompare(solvers[b]);
+    // Decreasing counts break ties by increasing average time (faster first), increasing counts by decreasing time.
+    return direction * (column.value(a) - column.value(b)) || (column.tie ? -direction * (column.tie(a) - column.tie(b)) : 0) || solvers[a].localeCompare(solvers[b]);
+  });
+}
+function fill(table, caption, tableColumns, rows) {
+  table.replaceChildren(make('caption', caption));
+  const head = make('thead'), header = make('tr');
+  for (const column of [{key: 'solver', title: 'Solver', tip: 'Solver name'}, ...tableColumns]) {
+    const th = make('th'), button = make('button', `${column.title} ${sort.key === column.key ? (sort.direction === 'asc' ? '↑' : '↓') : '↕'}`, 'sort');
+    button.title = 'Sort by ' + column.tip;
+    button.addEventListener('click', () => { sort.direction = sort.key === column.key && sort.direction === 'desc' ? 'asc' : sort.key === column.key ? 'desc' : column.key === 'solver' ? 'asc' : 'desc'; sort.key = column.key; render(); });
+    th.append(button); header.append(th);
+  }
+  head.append(header); table.append(head);
+  const body = make('tbody');
+  // Counts get the width of the column's widest count, and the times fixed slots, so they line up.
+  const widths = new Map(tableColumns.map(column => [column, Math.max(1, ...rows.map(x => column.value(x).toLocaleString().length))]));
+  const slots = new Map(tableColumns.filter(column => column.detail).map(column => {
+    const parts = rows.map(x => column.detail(x)).filter(Boolean);
+    return [column, {cpu: Math.max(0, ...parts.map(part => part.cpu.length)), wall: Math.max(0, ...parts.map(part => part.wall.length)) + 1}];
+  }));
+  for (const x of rows) {
+    const tr = make('tr'); tr.append(make('th', solvers[x]));
+    for (const column of tableColumns) {
+      const td = make('td', column.detail ? undefined : column.value(x).toLocaleString());
+      if (column.total) td.classList.add('total');
+      if (column.detail) {
+        td.classList.add('with-times');
+        const value = make('span', column.value(x).toLocaleString(), 'value'); value.style.minWidth = widths.get(column) + 'ch'; td.append(value);
+        const parts = column.detail(x);
+        if (parts) {
+          const span = make('span', undefined, 'times'), cpu = make('span', parts.cpu, 'cpu'), wall = make('span', parts.wall + ')', 'wall');
+          cpu.style.minWidth = slots.get(column).cpu + 'ch'; wall.style.minWidth = slots.get(column).wall + 'ch';
+          span.title = 'Average CPU/WC time'; span.append('(', cpu, '/', wall); td.append(span);
+        }
+      }
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  table.append(body);
+  // Character widths approximate the slots; once drawn, use the widest actual text in each column.
+  (window.requestAnimationFrame || setTimeout)(() => {
+    for (const cls of ['value', 'cpu', 'wall']) {
+      const groups = new Map();
+      for (const span of table.querySelectorAll('td .' + cls)) { const index = span.closest('td').cellIndex; (groups.get(index) || groups.set(index, []).get(index)).push(span); }
+      for (const spans of groups.values()) {
+        for (const span of spans) span.style.minWidth = '0';
+        const widest = Math.max(...spans.map(span => span.getBoundingClientRect().width));
+        if (widest > 0) for (const span of spans) span.style.minWidth = Math.ceil(widest) + 'px';
+      }
+    }
+  });
+}
+function render() {
+  const rows = order();
+  fill(document.getElementById('summary'), 'Summary', summaryColumns, rows);
+  fill(document.getElementById('success'), 'Success statuses', firstColumns, firstColumns.length ? rows : []);
+  fill(document.getElementById('nosuccess'), 'NoSuccess statuses', restColumns, restColumns.length ? rows : []);
+}
+render();
+{% endblock %}

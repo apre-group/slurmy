@@ -456,6 +456,15 @@ internal job ID still selects the remote results. Explicit output paths retain
 the existing behavior; relative paths resolve from your current directory. Debug downloads require rsync,
 just like the debug button in the interface.
 
+On a job's page, **Download ▾ → Download web pages** saves
+`job-results/web-pages/<job name>/solver-results-summary.html` and
+`solver-problem-pairs-table.html`: standalone copies of the Solver Results
+Summary and the Solver-Problem Pairs Table, with the job's data embedded. They
+open in any browser without Slurmy and keep sorting (including the CPU/WC
+tie-break), problem and solver ordering, paging, status and solver filters, and
+CSV export. Downloading again replaces them with the current results. The 3D plot
+and pair outputs are not included.
+
 
 ### Running on This Computer
 

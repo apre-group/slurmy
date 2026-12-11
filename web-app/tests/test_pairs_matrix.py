@@ -72,6 +72,28 @@ class PairsMatrixTests(unittest.TestCase):
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
         return app.test_client()
 
+    def test_web_pages_are_written_with_embedded_data(self):
+        import json, re, tempfile
+        from slurmy_web import app as app_module
+        client = self.client()
+        with client.session_transaction() as session:
+            session['csrf'] = 'test'
+        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)):
+            response = client.post('/api/jobs/example/web-pages?host=datalab', json={}, headers={'X-CSRF-Token': 'test'})
+            self.assertEqual(response.status_code, 200)
+            directory = Path(folder) / 'job-results' / 'web-pages' / 'Slurmy'  # the job's display name
+            self.assertEqual(sorted(path.name for path in directory.iterdir()), ['solver-problem-pairs-table.html', 'solver-results-summary.html'])
+            def embedded(name):
+                html = (directory / name).read_text()
+                return json.loads(re.search(r'<script id="page-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+            summary = embedded('solver-results-summary.html')
+            self.assertEqual(summary['solvers'], ['E', 'V'])
+            self.assertIn('THM (solver)', [status['short'] for status in summary['statuses']])
+            pairs = embedded('solver-problem-pairs-table.html')
+            self.assertEqual([problem['name'] for problem in pairs['problems']], ['B+Eq.p', 'A.p'])
+            first = pairs['rows'][0][pairs['solvers'].index('E')]
+            self.assertEqual((pairs['kinds'][first[0]]['code'], first[1], first[2]), ('THM', 0.176, 0.124))
+
     def test_job_data_reports_solver_and_problem_counts(self):
         data = self.client().get('/api/jobs/example?host=datalab').json
         self.assertEqual((data['solver_count'], data['problem_count']), (2, 2))

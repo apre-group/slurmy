@@ -72,5 +72,39 @@ class ClusterExecutableTests(unittest.TestCase):
         self.assertIn('/home/me/.local/swipl/bin/swipl GLoop.pl ', solver)
         self.assertNotIn('cluster:', solver)
 
+
+class ClusterExecutableCacheTests(unittest.TestCase):
+    def setUp(self):
+        workflows._cluster_executables.clear()
+        self.addCleanup(workflows._cluster_executables.clear)
+
+    def test_simultaneous_checks_share_one_ssh_command_and_found_paths_are_kept(self):
+        import threading
+        calls = []
+        def lookup(executables, host):
+            calls.append(sorted(executables))
+            return {name: '/found/' + name.strip('/~') for name in executables}
+        names = [f'/home/me/solver{i}/prove' for i in range(19)] + ['/home/me/solver0/prove']
+        with patch.object(workflows, 'lookup_cluster_executables', side_effect=lookup):
+            results = {}
+            threads = [threading.Thread(target=lambda name=name: results.setdefault(name, workflows.check_cluster_executable(name, 'datalab'))) for name in names]
+            for thread in threads: thread.start()
+            for thread in threads: thread.join()
+            self.assertEqual(results['/home/me/solver3/prove'], '/found/home/me/solver3/prove')
+            self.assertEqual(workflows.check_cluster_executable('/home/me/solver7/prove', 'datalab'), '/found/home/me/solver7/prove')
+        self.assertEqual(len(calls), 1)  # one SSH command for all 19 different executables
+        self.assertEqual(len(calls[0]), 19)
+
+    def test_missing_executables_and_unreachable_cluster_are_kept_only_briefly(self):
+        with patch.object(workflows, 'lookup_cluster_executables', return_value={'missing': None}), patch.object(workflows, 'CLUSTER_EXECUTABLE_MISS_TTL', 0):
+            self.assertIsNone(workflows.check_cluster_executable('missing', 'datalab'))
+        with patch.object(workflows, 'lookup_cluster_executables', return_value={'missing': '/opt/missing'}) as again:
+            self.assertEqual(workflows.check_cluster_executable('missing', 'datalab'), '/opt/missing')
+            again.assert_called_once()
+        with patch.object(workflows, 'lookup_cluster_executables', side_effect=OSError('cannot reach datalab')):
+            with self.assertRaises(OSError):
+                workflows.check_cluster_executable('other', 'datalab')
+
+
 if __name__ == '__main__':
     unittest.main()

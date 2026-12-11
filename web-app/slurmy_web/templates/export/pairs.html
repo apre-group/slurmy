@@ -1,0 +1,145 @@
+{% extends 'export/_base.html' %}
+{% block title %}Solver-Problem Pairs Table{% endblock %}
+{% block heading %}Solver-Problem Pairs Table{% endblock %}
+{% block other_link %}<a href="{{ summary_page }}">Solver Results Summary</a>{% endblock %}
+{% block style %}
+#matrix { font-size: 12px; border-collapse: separate; border-spacing: 0; }
+#matrix th, #matrix td { padding: 5px 10px; border-bottom: 1px solid var(--line); }
+#matrix th + th, #matrix th + td, #matrix td + td { border-left: 1px solid var(--line); }
+#matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--white); font-size: 11px; text-align: right; }
+#matrix thead th:first-child { text-align: left; }
+#matrix thead tr.summary th { top: 27px; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+#matrix thead tr.times th { top: 53px; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; border-bottom: 2px solid var(--line); }
+#matrix tbody th { position: sticky; left: 0; z-index: 1; background: var(--white); text-align: left; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+#matrix td { font-variant-numeric: tabular-nums; }
+#matrix .entry { display: flex; justify-content: space-between; gap: 10px; }
+#matrix .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#matrix td.success { background: color-mix(in srgb, #2f9e62 16%, var(--white)); }
+#matrix td.nosuccess { background: color-mix(in srgb, #d9546f 13%, var(--white)); }
+#matrix td.unfinished, #matrix td.missing { color: var(--muted); }
+#matrix td.dimmed { opacity: .4; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-start; margin: 4px 0 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.chips > span { color: var(--muted); font-size: 12px; margin-right: 2px; }
+.chip { padding: 3px 9px; border-radius: 999px; font-size: 12px; }
+.chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--white)); border-color: var(--accent); font-weight: 600; }
+.pagination { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+{% endblock %}
+{% block content %}
+<section class="panel">
+<h2>Solver-Problem Pairs Table</h2>
+<div class="tools"><button id="problem-order" type="button">Sort problems by name</button><button id="solver-order" type="button">Sort solvers by name</button><label class="inline" id="tie-label">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label><label class="inline">Problems per page <input id="page-size" type="number" min="1" max="100000" value="100" style="width:90px"></label><button id="download" type="button">Download as CSV</button></div>
+<div class="filters"><div class="chips" id="status-filter"><span>Statuses:</span></div><div class="chips" id="solver-filter"><span>Solvers:</span></div><button id="clear" type="button" hidden>Clear filters</button></div>
+<p class="muted">One row per problem and one column per solver. Solvers are ordered by decreasing Success count, with equal counts ordered by the average CPU or WC time of their successful pairs (faster first) as chosen above, or by name. The Summary row gives each solver’s Successes/NoSuccesses/number of problems, and the Success CPU/WC row the average CPU/WC time of each solver’s successful pairs (when statuses are selected, of the successful pairs with a selected status). Each entry is <code>STATUS CPU/WC time</code>, e.g. <code>THM 154/122ms</code> is a Theorem found in 154 ms of CPU time and 122 ms of WC (wall-clock) time. Success entries are green, NoSuccess entries pink, and unfinished pairs plain. Selecting statuses shows only problems with a selected status for a shown solver; selecting solvers shows only their columns.</p>
+<div class="table-scroll"><table id="matrix"></table></div>
+<div class="pagination"><button id="previous" type="button">← Previous</button><span id="page-label"></span><button id="next" type="button">Next →</button></div>
+</section>
+<footer>A static copy of the Solver-Problem Pairs Table; it does not update. Pair outputs are not included: open the job in Slurmy, or use its downloaded archives.</footer>
+{% endblock %}
+{% block script %}
+const {problems, solvers, kinds, rows, outcomes} = DATA;
+const state = {problemOrder: 'workflow', solverOrder: remember('slurmy-export-columns') === 'name' ? 'name' : 'successes', page: 0, statuses: new Set(), solvers: new Set()};
+const tie = document.getElementById('tie'), pageSize = document.getElementById('page-size');
+if (['cpu', 'wall'].includes(remember('slurmy-export-tiebreak'))) tie.value = remember('slurmy-export-tiebreak');
+const outcomeKey = outcome => outcome[0] + '\u0000' + outcome[1];
+const kindAt = (p, s) => { const cell = rows[p][s]; return cell ? kinds[cell[0]] : null; };
+// Per solver: Successes, NoSuccesses, problems and average success times, over the chosen statuses (all when none).
+function summaryFor(s) {
+  let success = 0, noSuccess = 0, total = 0, cpu = 0, cpuCount = 0, wall = 0, wallCount = 0;
+  for (let p = 0; p < problems.length; p++) {
+    const cell = rows[p][s]; if (!cell) continue; total++;
+    const kind = kinds[cell[0]];
+    if (state.statuses.size && !state.statuses.has(outcomeKey(kind.outcome))) continue;
+    if (kind.success) { success++; if (cell[1] != null) { cpu += cell[1]; cpuCount++; } if (cell[2] != null) { wall += cell[2]; wallCount++; } }
+    else if (kind.finished) noSuccess++;
+  }
+  return {success, noSuccess, problems: total, cpu: cpuCount ? cpu / cpuCount : null, wall: wallCount ? wall / wallCount : null};
+}
+let base = null;
+function solverOrder() {
+  const order = solvers.map((_, s) => s);
+  if (state.solverOrder === 'name') return order.sort((a, b) => solvers[a].localeCompare(solvers[b]));
+  // Decreasing Success count; equal counts by increasing average time of successful pairs, then by name.
+  base ||= solvers.map((_, s) => { const saved = state.statuses; state.statuses = new Set(); const value = summaryFor(s); state.statuses = saved; return value; });
+  const time = s => base[s][tie.value] ?? Infinity;
+  return order.sort((a, b) => base[b].success - base[a].success || time(a) - time(b) || solvers[a].localeCompare(solvers[b]));
+}
+function problemOrder() {
+  const order = problems.map((_, p) => p);
+  return state.problemOrder === 'name' ? order.sort((a, b) => problems[a].name.toLowerCase().localeCompare(problems[b].name.toLowerCase()) || problems[a].path.localeCompare(problems[b].path)) : order;
+}
+function shown() {
+  const columns = solverOrder().filter(s => !state.solvers.size || state.solvers.has(solvers[s]));
+  const matches = p => !state.statuses.size || columns.some(s => { const kind = kindAt(p, s); return kind && state.statuses.has(outcomeKey(kind.outcome)); });
+  return {columns, problemRows: problemOrder().filter(matches)};
+}
+function cell(p, s) {
+  const td = make('td'), entry = rows[p][s];
+  if (!entry) { td.textContent = '—'; td.className = 'missing'; return td; }
+  const kind = kinds[entry[0]];
+  td.className = !kind.finished ? 'unfinished' : kind.success ? 'success' : 'nosuccess';
+  if (state.statuses.size && !state.statuses.has(outcomeKey(kind.outcome))) td.classList.add('dimmed');
+  const box = make('span', undefined, 'entry'); box.append(make('span', kind.code, 'code'), make('span', pairTimes(entry[1], entry[2])));
+  td.append(box);
+  td.title = `${solvers[s]} · ${problems[p].name} · ${kind.label}` + (entry[1] != null ? ` · CPU ${entry[1]} s` : '') + (entry[2] != null ? ` · WC ${entry[2]} s` : '');
+  return td;
+}
+function render() {
+  document.getElementById('problem-order').textContent = state.problemOrder === 'workflow' ? 'Sort problems by name' : 'Sort problems in workflow order';
+  document.getElementById('solver-order').textContent = state.solverOrder === 'name' ? 'Sort solvers by successes' : 'Sort solvers by name';
+  document.getElementById('tie-label').hidden = state.solverOrder === 'name';
+  document.getElementById('clear').hidden = !state.statuses.size && !state.solvers.size;
+  for (const chip of document.querySelectorAll('.chip')) chip.setAttribute('aria-pressed', String((chip.dataset.status ? state.statuses : state.solvers).has(chip.dataset.status || chip.dataset.solver)));
+  const {columns, problemRows} = shown(), table = document.getElementById('matrix');
+  const perPage = Math.max(1, Number(pageSize.value) || 100), pages = Math.max(1, Math.ceil(problemRows.length / perPage));
+  state.page = Math.min(state.page, pages - 1);
+  const head = make('thead'), names = make('tr'), summaryRow = make('tr', undefined, 'summary'), timesRow = make('tr', undefined, 'times');
+  names.append(make('th', 'Problem')); summaryRow.append(make('th', 'Summary')); timesRow.append(make('th', 'Success CPU/WC'));
+  for (const s of columns) {
+    const value = summaryFor(s);
+    names.append(make('th', solvers[s]));
+    const counts = make('th', `${value.success.toLocaleString()}/${value.noSuccess.toLocaleString()}/${value.problems.toLocaleString()}`); counts.title = `${solvers[s]}: ${value.success} Success, ${value.noSuccess} NoSuccess, ${value.problems} problems`; summaryRow.append(counts);
+    timesRow.append(make('th', pairTimes(value.cpu, value.wall) || '—'));
+  }
+  head.append(names, summaryRow, timesRow);
+  const body = make('tbody');
+  for (const p of problemRows.slice(state.page * perPage, (state.page + 1) * perPage)) {
+    const tr = make('tr'), name = make('th', problems[p].name); name.title = problems[p].path; tr.append(name);
+    for (const s of columns) tr.append(cell(p, s));
+    body.append(tr);
+  }
+  if (!problemRows.length) { const tr = make('tr'), td = make('td', 'No matching solver-problem pairs.'); td.colSpan = columns.length + 1; tr.append(td); body.append(tr); }
+  table.replaceChildren(head, body);
+  const first = problemRows.length ? state.page * perPage + 1 : 0, last = Math.min(problemRows.length, (state.page + 1) * perPage);
+  document.getElementById('page-label').textContent = `Problems ${first.toLocaleString()}–${last.toLocaleString()} of ${problemRows.length.toLocaleString()}` + (problemRows.length !== problems.length ? ` (${problems.length.toLocaleString()} in all)` : '') + ` · page ${state.page + 1} of ${pages}`;
+  document.getElementById('previous').disabled = state.page === 0;
+  document.getElementById('next').disabled = state.page >= pages - 1;
+}
+function chip(container, text, data, set) {
+  const button = make('button', text, 'chip'); button.type = 'button'; Object.assign(button.dataset, data);
+  button.addEventListener('click', () => { const key = data.status || data.solver; set.has(key) ? set.delete(key) : set.add(key); state.page = 0; render(); });
+  container.append(button);
+}
+for (const outcome of outcomes) chip(document.getElementById('status-filter'), outcome.name, {status: outcomeKey([outcome.label, outcome.source])}, state.statuses);
+for (const solver of [...solvers].sort((a, b) => a.localeCompare(b))) chip(document.getElementById('solver-filter'), solver, {solver}, state.solvers);
+document.getElementById('clear').addEventListener('click', () => { state.statuses.clear(); state.solvers.clear(); state.page = 0; render(); });
+document.getElementById('problem-order').addEventListener('click', () => { state.problemOrder = state.problemOrder === 'workflow' ? 'name' : 'workflow'; state.page = 0; render(); });
+document.getElementById('solver-order').addEventListener('click', () => { state.solverOrder = state.solverOrder === 'name' ? 'successes' : 'name'; remember('slurmy-export-columns', state.solverOrder); render(); });
+tie.addEventListener('change', () => { remember('slurmy-export-tiebreak', tie.value); render(); });
+pageSize.addEventListener('change', () => { state.page = 0; render(); });
+document.getElementById('previous').addEventListener('click', () => { state.page--; render(); });
+document.getElementById('next').addEventListener('click', () => { state.page++; render(); });
+// The CSV holds every shown problem (not just this page), in the current order.
+document.getElementById('download').addEventListener('click', () => {
+  const {columns, problemRows} = shown(), quote = value => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const number = value => value == null ? '' : String(Number(value.toFixed(3)));
+  const lines = [['Problem', 'Path', ...columns.flatMap(s => [`${solvers[s]} status`, `${solvers[s]} CPU (s)`, `${solvers[s]} WC (s)`])]];
+  const summaries = columns.map(summaryFor);
+  lines.push(['Summary', 'Successes/NoSuccesses/problems', ...summaries.flatMap(value => [`${value.success}/${value.noSuccess}/${value.problems}`, '', ''])]);
+  lines.push(['Success CPU/WC', 'Average CPU and WC seconds of successful pairs', ...summaries.flatMap(value => ['', number(value.cpu), number(value.wall)])]);
+  for (const p of problemRows) lines.push([problems[p].name, problems[p].path, ...columns.flatMap(s => { const entry = rows[p][s]; return entry ? [kinds[entry[0]].code, number(entry[1]), number(entry[2])] : ['', '', '']; })]);
+  const blob = new Blob([lines.map(line => line.map(value => quote(String(value))).join(',')).join('\n') + '\n'], {type: 'text/csv'});
+  const link = make('a'); link.href = URL.createObjectURL(blob); link.download = {{ (job_name ~ '-solver-problem-pairs.csv')|tojson }}; document.body.append(link); link.click(); link.remove();
+});
+render();
+{% endblock %}

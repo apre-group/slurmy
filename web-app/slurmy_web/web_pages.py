@@ -1,0 +1,108 @@
+"""Standalone web pages of a job's results, for keeping and sharing without Slurmy.
+
+Each page is one self-contained HTML file: the job's data is embedded as JSON and
+small inline scripts provide the sorting, filtering and paging of the live pages.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+import math
+from pathlib import Path
+
+from flask import render_template
+
+import szs
+
+SUMMARY_PAGE = 'solver-results-summary.html'
+PAIRS_PAGE = 'solver-problem-pairs-table.html'
+
+
+def short_source(source):
+    return 'limiter' if source == 'resource limiter' else source
+
+
+def table_label(label, source):
+    """Short status name for column headings, e.g. "THM (solver)" or "TMO (limiter)"."""
+    code = ({'Time limit': 'TMO', 'Memory limit': 'MMO'}.get(label) if source == 'resource limiter' else
+            {'Solver error': 'ERR'}.get(label) if source == 'execution' else None)
+    name = code or szs.mnemonic(label) or label
+    return name + (f' ({short_source(source)})' if source else '')
+
+
+def full_label(label, source):
+    """Long status name, e.g. "Theorem (THM) (solver)"."""
+    if label == 'Not finished':
+        return 'Not Finished'
+    name = {'Time limit': 'Timeout', 'Memory limit': 'MemoryOut'}.get(label, label) if source == 'resource limiter' else label
+    code = szs.mnemonic(name)
+    text = f'{szs.canonical(name)} ({code})' if code and szs.canonical(name) == name else name
+    return text + (f' ({short_source(source)})' if source else '')
+
+
+def is_success(label, source):
+    return (not source or source == 'solver') and szs.ontology(label) == 'Success'
+
+
+def seconds(value):
+    return None if value is None or not math.isfinite(value) else round(value, 3)
+
+
+def summary_data(outcomes):
+    """Statuses, solvers, counts and time totals behind the Solver Results Summary."""
+    statuses = [dict(label=item['label'], source=item['source'], short=table_label(item['label'], item['source']),
+                     name=full_label(item['label'], item['source']), success=is_success(item['label'], item['source']),
+                     unfinished=item['label'] == 'Not finished')
+                for item in outcomes]
+    solvers = sorted({entry['name'] for item in outcomes for entry in item['solvers']}, key=str.casefold)
+    entries = [{entry['name']: entry for entry in item['solvers']} for item in outcomes]
+    counts = [[(entries[z].get(name) or {}).get('count', 0) for z in range(len(outcomes))] for name in solvers]
+    times = [[[round((entries[z].get(name) or {}).get('cpu_sum', 0.0), 3), (entries[z].get(name) or {}).get('cpu_count', 0),
+               round((entries[z].get(name) or {}).get('wall_sum', 0.0), 3), (entries[z].get(name) or {}).get('wall_count', 0)]
+              for z in range(len(outcomes))] for name in solvers]
+    return dict(statuses=statuses, solvers=solvers, counts=counts, times=times)
+
+
+def matrix_data(matrix, problem_name):
+    """The Solver-Problem Pairs Table: every problem and solver, with cells as [kind index, CPU, WC]."""
+    kinds, index = [], {}
+    rows = []
+    for path in matrix['problems']:
+        row = []
+        for solver in matrix['solvers']:
+            cell = matrix['cells'].get((path, solver))
+            if not cell:
+                row.append(None)
+                continue
+            outcome = tuple(cell['outcome'])
+            key = (cell['code'], cell['label'], cell['success'], cell['finished'], outcome)
+            if key not in index:
+                index[key] = len(kinds)
+                kinds.append(dict(code=cell['code'], label=cell['label'], success=cell['success'],
+                                  finished=cell['finished'], outcome=list(outcome)))
+            row.append([index[key], seconds(cell['cpu']), seconds(cell['wall'])])
+        rows.append(row)
+    outcomes = []
+    for kind in kinds:
+        if kind['outcome'] not in outcomes:
+            outcomes.append(kind['outcome'])
+    return dict(problems=[dict(path=path, name=problem_name(path)) for path in matrix['problems']],
+                solvers=list(matrix['solvers']), kinds=kinds, rows=rows,
+                outcomes=[dict(label=label, source=source, name=full_label(label, source)) for label, source in outcomes])
+
+
+def write_pages(directory: Path, job_name, job_id, outcomes, matrix, problem_name, counts):
+    """Write both pages into DIRECTORY and return their paths."""
+    directory.mkdir(parents=True, exist_ok=True)
+    common = dict(job_name=job_name, job_id=job_id, created=datetime.now().strftime('%Y-%m-%d %H:%M'),
+                  solver_count=counts.get('solver_count'), problem_count=counts.get('problem_count'),
+                  summary_page=SUMMARY_PAGE, pairs_page=PAIRS_PAGE)
+    pages = {SUMMARY_PAGE: render_template('export/summary.html', data=summary_data(outcomes), **common),
+             PAIRS_PAGE: render_template('export/pairs.html', data=matrix_data(matrix, problem_name), **common)}
+    written = []
+    for name, html in pages.items():
+        target = directory / name
+        temporary = target.with_name('.' + name + '.tmp')
+        temporary.write_text(html, encoding='utf-8')
+        temporary.replace(target)
+        written.append(target)
+    return written

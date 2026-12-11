@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 
 from slurmy import COLUMNS, PAIR_ORDERS, generate, order_jobpairs, path_at, positive, read_builds, read_pairs
@@ -119,27 +120,83 @@ def mark_cluster_executable(command):
     return command if rest.startswith(CLUSTER_PREFIX) else lead + CLUSTER_PREFIX + rest
 
 
+# Checking an executable on the cluster is an SSH round trip, and opening a workflow
+# checks every solver's executable at once. So checks are collected for a moment and
+# sent together as one SSH command, and executables that were found are remembered
+# for a while. A missing executable or an unreachable cluster is remembered only for
+# a few seconds, so installing the executable and checking again works almost at once.
+CLUSTER_EXECUTABLE_TTL, CLUSTER_EXECUTABLE_MISS_TTL, CLUSTER_EXECUTABLE_GATHER = 600, 5, 0.05
+_cluster_executables = {}          # (host, executable) -> (expiry, path, None or OSError)
+_cluster_batches = {}              # host -> batch being gathered
+_cluster_executables_lock = threading.Lock()
+
+
 def check_cluster_executable(executable, host):
     """Look for an executable on the cluster's login node without running it.
     Returns the resolved path, None when it is not there, or raises OSError when
     the cluster cannot be reached."""
+    key = (host, executable)
+    with _cluster_executables_lock:
+        cached = _cluster_executables.get(key)
+        if cached and time.monotonic() < cached[0]:
+            if isinstance(cached[1], OSError):
+                raise cached[1]
+            return cached[1]
+        batch = _cluster_batches.get(host)
+        leader = batch is None
+        if leader:
+            batch = _cluster_batches[host] = {'executables': [], 'done': threading.Event(), 'results': {}}
+        if executable not in batch['executables']:
+            batch['executables'].append(executable)
+    if leader:
+        time.sleep(CLUSTER_EXECUTABLE_GATHER)  # let the other solvers' checks join this batch
+        with _cluster_executables_lock:
+            _cluster_batches.pop(host, None)
+        try:
+            results = lookup_cluster_executables(batch['executables'], host)
+        except OSError as error:
+            results = {name: error for name in batch['executables']}
+        now = time.monotonic()
+        with _cluster_executables_lock:
+            for name in batch['executables']:
+                found = results.get(name)
+                batch['results'][name] = found
+                _cluster_executables[(host, name)] = (now + (CLUSTER_EXECUTABLE_TTL if isinstance(found, str) else CLUSTER_EXECUTABLE_MISS_TTL), found)
+        batch['done'].set()
+    elif not batch['done'].wait(60):
+        raise OSError('timed out checking executables on ' + host)
+    found = batch['results'].get(executable)
+    if isinstance(found, OSError):
+        raise found
+    return found
+
+
+def lookup_cluster_executables(executables, host):
+    """One SSH command checking several executables; returns {executable: path or None}."""
     from ssh_transport import connection_options, run_ssh
-    if executable.startswith('~/'):
-        target = '"$HOME"/' + shlex.quote(executable[2:])
-    elif executable.startswith('/'):
-        target = shlex.quote(executable)
-    else:
-        target = None
-    if target:
-        remote = f'p={target}; test -f "$p" && test -x "$p" && printf "%s\\n" "$p"'
-    else:
-        remote = 'command -v -- ' + shlex.quote(executable)
+    lines = []
+    for index, executable in enumerate(executables):
+        if executable.startswith('~/'):
+            target = '"$HOME"/' + shlex.quote(executable[2:])
+        elif executable.startswith('/'):
+            target = shlex.quote(executable)
+        else:
+            target = None
+        if target:
+            lines.append(f"p={target}; test -f \"$p\" && test -x \"$p\" && printf '%s\\t%s\\n' {index} \"$p\"")
+        else:
+            lines.append(f"p=$(command -v -- {shlex.quote(executable)}) && printf '%s\\t%s\\n' {index} \"$p\"")
+    remote = '\n'.join(lines) + '\ntrue\n'
     result = run_ssh(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, remote],
                      capture_output=True, text=True, timeout=25, check=False)
     if result.returncode == 255:
         raise OSError('cannot reach ' + host)
-    found = result.stdout.strip().splitlines()
-    return found[-1] if result.returncode == 0 and found else None
+    found = {}
+    for line in result.stdout.splitlines():
+        index, _, path = line.partition('\t')
+        if index.isdigit() and int(index) < len(executables) and path:
+            found.setdefault(executables[int(index)], path)
+    return {executable: found.get(executable) for executable in executables}
 
 
 def validate_solver_command(command, directory, build_on_cluster=False, host='local'):

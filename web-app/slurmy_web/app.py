@@ -1275,6 +1275,23 @@ def create_app():
                        all_solvers=len(matrix['solvers']),
                        total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
 
+    @app.post('/api/jobs/<job_id>/web-pages')
+    def job_web_pages(job_id):
+        # Standalone copies of the Solver Results Summary and the Solver-Problem Pairs Table.
+        from .web_pages import write_pages
+        job = job_snapshot(job_id)
+        if not hasattr(job, '_view_outcomes'):
+            job._view_outcomes = outcome_breakdown(job)
+        if not hasattr(job, '_pair_matrix'):
+            job._pair_matrix = pair_matrix(job)
+        from remote_export import safe_name
+        # One folder per job name, without a date, so each download replaces the previous one.
+        name = job_name_parts(job)[2]
+        directory = REPO / 'job-results' / 'web-pages' / safe_name(name)
+        written = write_pages(directory, name, job_id, job._view_outcomes, job._pair_matrix,
+                              problem_name, job_dimensions(job))
+        return jsonify(directory=str(directory), relative=str(directory.relative_to(REPO)), files=[path.name for path in written])
+
     @app.get('/api/jobs/<job_id>/matrix.csv')
     def job_matrix_csv(job_id):
         # The whole Solver-Problem Pairs Table (every problem, in the chosen order) as CSV.

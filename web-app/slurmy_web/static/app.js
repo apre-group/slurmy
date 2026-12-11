@@ -218,7 +218,7 @@ function jobActionControls(){
  $('#stop-job').disabled=(stopped&&jobAction!=='resume')||complete||jobAction==='stop';
  $('#stop-job').textContent=jobAction==='stop'?'Stopping…':'Stop';
  $('#resume-job').disabled=Boolean(jobAction)||!(jobData?.can_resume??stopped)||complete;
- for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction);
+ for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-web-pages','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction);
 }
 function lockWorkflowActions(locked){if(page!=='workflow')return;for(const id of ['prepare','submit','submit-only','submit-menu-toggle']){const control=$('#'+id);if(control)control.disabled=locked;}}
 function operationVisibility(){const pane=$('#operation');pane.hidden=operationHidden;const reopen=$('#show-operation');if(reopen)reopen.hidden=!currentOperationId||!operationHidden;}
@@ -581,6 +581,11 @@ const syncMenu=$('#sync-menu'),syncMenuToggle=$('#sync-menu-toggle');
 function closeSyncMenu(){if(!syncMenu)return;syncMenu.hidden=true;syncMenuToggle.setAttribute('aria-expanded','false');}
 syncMenuToggle?.addEventListener('click',()=>{syncMenu.hidden=!syncMenu.hidden;syncMenuToggle.setAttribute('aria-expanded',String(!syncMenu.hidden));});
 $('#sync-debug')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_debug'});});
+$('#sync-web-pages')?.addEventListener('click',async event=>{closeSyncMenu();const button=event.currentTarget;button.disabled=true;
+ try{const result=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages?`+params({}),{});
+  await SlurmyDialog.inform({title:'Web Pages Saved',message:`Saved ${result.files.join(' and ')} in ${result.directory}. Open them in any web browser; they work without Slurmy.`});}
+ catch(error){await SlurmyDialog.inform({title:'Web Pages Not Saved',message:error.message});}
+ finally{button.disabled=false;}});
 $('#sync-starexec')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec'});});
 $('#stop-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'stop'}));
 $('#resume-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'resume'}));
