@@ -807,7 +807,10 @@ $('#connection-test')?.addEventListener('click',async()=>{
  table.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const target=event.target.closest('td[data-task-id]');if(target){event.preventDefault();openPair(target);}}});
  pane.addEventListener('toggle',()=>{if(pane.open)load();});
  matrixTieBreak?.addEventListener('change',()=>{try{localStorage.setItem('slurmy-matrix-tiebreak',matrixTieBreak.value);}catch{}page=0;load();});
- orderButton.addEventListener('click',()=>{order=order==='workflow'?'name':'workflow';orderButton.textContent=order==='workflow'?'Sort problems by name':'Sort problems in workflow order';page=0;load();});
+ orderButton.addEventListener('click',()=>{order=order==='workflow'?'name':'workflow';try{localStorage.setItem('slurmy-matrix-problem-order',order);}catch{}showProblemOrder();page=0;load();});
+ // The problem order is remembered across visits, like the solver order.
+ function showProblemOrder(){orderButton.textContent=order==='workflow'?'Sort problems by name':'Sort problems in workflow order';}
+ try{if(localStorage.getItem('slurmy-matrix-problem-order')==='name')order='name';}catch{}showProblemOrder();
  previous.addEventListener('click',()=>{if(page>0){page--;load();}});
  next.addEventListener('click',()=>{if(page<lastPage){page++;load();}});
  size.addEventListener('change',()=>{page=0;load();});

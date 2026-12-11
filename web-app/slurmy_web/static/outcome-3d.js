@@ -39,6 +39,22 @@ let themeDirty = false, themeFrame = null;
 let latestItems = [], preferredStatusOrder = [];
 try { const saved = JSON.parse(localStorage.getItem('slurmy-cube-status-order') || '[]'); if (Array.isArray(saved)) preferredStatusOrder = saved.filter(key => typeof key === 'string'); } catch {}
 const countSort = {key: 'solver', direction: 'asc'};
+// The chosen sort is remembered across visits and jobs. A status column is remembered by
+// its status (not its position), since jobs list different statuses.
+let storedSort = null;
+try { const saved = JSON.parse(localStorage.getItem('slurmy-results-sort') || 'null'); if (saved && ['asc', 'desc'].includes(saved.direction)) storedSort = saved; } catch {}
+function applyStoredSort() {
+  if (!storedSort) return;
+  if (storedSort.status) {
+    const index = statuses.findIndex(status => cubeStatusKey(status) === storedSort.status);
+    if (index >= 0) Object.assign(countSort, {key: `status-${index}`, direction: storedSort.direction});
+  } else if (typeof storedSort.key === 'string') Object.assign(countSort, {key: storedSort.key, direction: storedSort.direction});
+}
+function rememberSort() {
+  const index = countSort.key.startsWith('status-') ? Number(countSort.key.slice(7)) : -1;
+  storedSort = index >= 0 && statuses[index] ? {status: cubeStatusKey(statuses[index]), direction: countSort.direction} : {key: countSort.key, direction: countSort.direction};
+  try { localStorage.setItem('slurmy-results-sort', JSON.stringify(storedSort)); } catch {}
+}
 // Solver indexes in the tables' sort order; the 3D plot lays out its solver axis the same way.
 let solverOrder = [];
 
@@ -92,7 +108,7 @@ function fillCountTable(target, columns, rows, caption, selectable = false) {
     control.title = `Sort by ${column.sortTitle}`; control.setAttribute('aria-label', `Sort by ${column.title}`);
     control.addEventListener('click', () => {
       countSort.direction = countSort.key === column.key && countSort.direction === 'asc' ? 'desc' : 'asc';
-      countSort.key = column.key; renderTable();
+      countSort.key = column.key; rememberSort(); renderTable();
     });
     cell.append(control); header.append(cell);
   }
@@ -173,6 +189,7 @@ function renderTable() {
   // Success status columns also show the average CPU/WC time of their pairs.
   const first = firstStatuses.map(z => ({...statusColumn(z), ...(isSuccess(statuses[z]) ? {detail: x => averageTimes(x, [z]), detailTitle: `Average CPU/WC time of the ${labelFor(statuses[z])} solver-problem pairs`, tie: x => averageSeconds(x, [z], tieBreak?.value || 'cpu')} : {})})), second = restStatuses.map(statusColumn);
   const firstEmpty = !firstStatuses.length, secondEmpty = !restStatuses.length;
+  applyStoredSort();
   const sortColumn = [...summary, ...first, ...second].find(column => column.key === countSort.key);
   if (countSort.key !== 'solver' && !sortColumn) { countSort.key = 'solver'; countSort.direction = 'asc'; }
   const rows = solvers.map((_, x) => x);
