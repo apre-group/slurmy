@@ -30,6 +30,8 @@ window.SlurmyDialog = (() => {
       field.hidden = !options.input;
       input.value = options.input?.value || '';
       input.maxLength = options.input?.maxLength || 100;
+      input.placeholder = options.input?.placeholder || '';
+      input.spellcheck = !options.input?.code;
       label.textContent = options.input?.label || 'Name';
       error.textContent = ''; error.hidden = true; input.removeAttribute('aria-invalid');
       cancel.textContent = options.cancelLabel || 'Cancel';
@@ -46,7 +48,7 @@ window.SlurmyDialog = (() => {
         const choice = event.submitter?.value || options.choices[0].value;
         if (options.input) {
           const value = input.value.trim();
-          const problem = !value ? 'Enter a name.' : value.length > input.maxLength
+          const problem = !value ? (options.input.empty || 'Enter a name.') : value.length > input.maxLength
             ? `Use at most ${input.maxLength} characters.` : options.input.validate?.(value);
           if (problem) {
             error.textContent = problem; error.hidden = false;

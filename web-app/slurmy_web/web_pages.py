@@ -13,6 +13,7 @@ from flask import render_template
 
 import szs
 
+INDEX_PAGE = 'index.html'
 SUMMARY_PAGE = 'solver-results-summary.html'
 PAIRS_PAGE = 'solver-problem-pairs-table.html'
 
@@ -90,19 +91,24 @@ def matrix_data(matrix, problem_name):
                 outcomes=[dict(label=label, source=source, name=full_label(label, source)) for label, source in outcomes])
 
 
-def write_pages(directory: Path, job_name, job_id, outcomes, matrix, problem_name, counts):
+def write_pages(directory: Path, job_name, job_id, outcomes, matrix, problem_name, counts, running=False):
     """Write both pages into DIRECTORY and return their paths."""
     directory.mkdir(parents=True, exist_ok=True)
-    common = dict(job_name=job_name, job_id=job_id, created=datetime.now().strftime('%Y-%m-%d %H:%M'),
+    directory.chmod(0o755)
+    now = datetime.now()
+    common = dict(job_name=job_name, job_id=job_id, created=now.strftime('%Y-%m-%d %H:%M'), saved_epoch=round(now.timestamp(), 3), job_running=bool(running),
                   solver_count=counts.get('solver_count'), problem_count=counts.get('problem_count'),
                   summary_page=SUMMARY_PAGE, pairs_page=PAIRS_PAGE)
-    pages = {SUMMARY_PAGE: render_template('export/summary.html', data=summary_data(outcomes), **common),
+    pages = {INDEX_PAGE: render_template('export/index.html', data={}, **common),
+             SUMMARY_PAGE: render_template('export/summary.html', data=summary_data(outcomes), **common),
              PAIRS_PAGE: render_template('export/pairs.html', data=matrix_data(matrix, problem_name), **common)}
     written = []
     for name, html in pages.items():
         target = directory / name
         temporary = target.with_name('.' + name + '.tmp')
         temporary.write_text(html, encoding='utf-8')
+        # World-readable (whatever the umask), so a copy on a web server can be served.
+        temporary.chmod(0o644)
         temporary.replace(target)
         written.append(target)
     return written

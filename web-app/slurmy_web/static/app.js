@@ -583,7 +583,16 @@ syncMenuToggle?.addEventListener('click',()=>{syncMenu.hidden=!syncMenu.hidden;s
 $('#sync-debug')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_debug'});});
 $('#sync-web-pages')?.addEventListener('click',async event=>{closeSyncMenu();const button=event.currentTarget;button.disabled=true;
  try{const result=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages?`+params({}),{});
-  await SlurmyDialog.inform({title:'Web Pages Saved',message:`Saved ${result.files.join(' and ')} in ${result.directory}. Open them in any web browser; they work without Slurmy.`});}
+  // Optionally publish them with the user's own copy command, remembered per workflow.
+  const key='slurmy-web-pages-copy:'+(jobData?.directory||jobData?.name||document.body.dataset.job);let saved='';try{saved=localStorage.getItem(key)||'';}catch{}
+  const command=await SlurmyDialog.text({title:'Web Pages Saved',message:`Saved ${result.files.slice(0,-1).join(', ')} and ${result.files.at(-1)} in ${result.directory}. Open them in any web browser; they work without Slurmy. To publish them, enter a command that copies them from that folder to your web server, e.g. scp * user@server:public_html/results.`,
+   acceptLabel:'Publish',cancelLabel:'Close',input:{label:'Publish command',value:saved,placeholder:'scp * user@server:public_html/results',maxLength:1000,code:true,empty:'Enter a publish command, or choose Close.'}});
+  if(command){
+   try{localStorage.setItem(key,command);}catch{}
+   const status=$('#connection'),before=status?.textContent;if(status)status.textContent='Publishing web pages…';
+   let copied;try{copied=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages/copy?`+params({}),{command});}finally{if(status&&status.textContent==='Publishing web pages…')status.textContent=before;}
+   await SlurmyDialog.inform({title:copied.ok?'Web Pages Published':'Web Pages Not Published',message:copied.message+(copied.output.trim()?'\n\n'+copied.output.trim():'')});
+  }}
  catch(error){await SlurmyDialog.inform({title:'Web Pages Not Saved',message:error.message});}
  finally{button.disabled=false;}});
 $('#sync-starexec')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec'});});

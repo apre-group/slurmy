@@ -34,7 +34,7 @@
 <div class="table-scroll"><table id="matrix"></table></div>
 <div class="pagination"><button id="previous" type="button">← Previous</button><span id="page-label"></span><button id="next" type="button">Next →</button></div>
 </section>
-<footer>A static copy of the Solver-Problem Pairs Table; it does not update. Pair outputs are not included: open the job in Slurmy, or use its downloaded archives.</footer>
+<footer>A copy of the Solver-Problem Pairs Table saved from Slurmy. Pair outputs are not included: open the job in Slurmy, or use its downloaded archives.</footer>
 {% endblock %}
 {% block script %}
 const {problems, solvers, kinds, rows, outcomes} = DATA;
@@ -141,5 +141,17 @@ document.getElementById('download').addEventListener('click', () => {
   const blob = new Blob([lines.map(line => line.map(value => quote(String(value))).join(',')).join('\n') + '\n'], {type: 'text/csv'});
   const link = make('a'); link.href = URL.createObjectURL(blob); link.download = {{ (job_name ~ '-solver-problem-pairs.csv')|tojson }}; document.body.append(link); link.click(); link.remove();
 });
+// Kept across automatic reloads (see the page's base).
+window.pageState = () => ({problemOrder: state.problemOrder, page: state.page, perPage: pageSize.value, statuses: [...state.statuses], solvers: [...state.solvers]});
+window.restorePageState = saved => {
+  if (!saved) return;
+  if (['workflow', 'name'].includes(saved.problemOrder)) state.problemOrder = saved.problemOrder;
+  if (Number(saved.perPage) > 0) pageSize.value = saved.perPage;
+  state.page = Number(saved.page) || 0;
+  const statusKeys = new Set(outcomes.map(outcome => outcomeKey([outcome.label, outcome.source])));
+  for (const key of saved.statuses || []) if (statusKeys.has(key)) state.statuses.add(key);
+  for (const solver of saved.solvers || []) if (solvers.includes(solver)) state.solvers.add(solver);
+  render();
+};
 render();
 {% endblock %}

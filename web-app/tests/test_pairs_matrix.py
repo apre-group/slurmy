@@ -82,10 +82,13 @@ class PairsMatrixTests(unittest.TestCase):
             response = client.post('/api/jobs/example/web-pages?host=datalab', json={}, headers={'X-CSRF-Token': 'test'})
             self.assertEqual(response.status_code, 200)
             directory = Path(folder) / 'job-results' / 'web-pages' / 'Slurmy'  # the job's display name
-            self.assertEqual(sorted(path.name for path in directory.iterdir()), ['solver-problem-pairs-table.html', 'solver-results-summary.html'])
+            self.assertEqual(sorted(path.name for path in directory.iterdir()), ['index.html', 'solver-problem-pairs-table.html', 'solver-results-summary.html'])
             def embedded(name):
                 html = (directory / name).read_text()
                 return json.loads(re.search(r'<script id="page-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+            import stat
+            self.assertEqual({stat.S_IMODE((directory / name).stat().st_mode) for name in ('index.html', 'solver-results-summary.html', 'solver-problem-pairs-table.html')}, {0o644})
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
             summary = embedded('solver-results-summary.html')
             self.assertEqual(summary['solvers'], ['E', 'V'])
             self.assertIn('THM (solver)', [status['short'] for status in summary['statuses']])
@@ -93,6 +96,24 @@ class PairsMatrixTests(unittest.TestCase):
             self.assertEqual([problem['name'] for problem in pairs['problems']], ['B+Eq.p', 'A.p'])
             first = pairs['rows'][0][pairs['solvers'].index('E')]
             self.assertEqual((pairs['kinds'][first[0]]['code'], first[1], first[2]), ('THM', 0.176, 0.124))
+
+    def test_copy_command_runs_in_the_web_pages_folder(self):
+        import tempfile
+        from slurmy_web import app as app_module
+        client = self.client()
+        with client.session_transaction() as session:
+            session['csrf'] = 'test'
+        post = lambda path, body: client.post(f'/api/jobs/example/{path}?host=datalab', json=body, headers={'X-CSRF-Token': 'test'})
+        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)), patch.dict('os.environ', {'SHELL': '/bin/sh'}):
+            self.assertEqual(post('web-pages/copy', {'command': 'true'}).status_code, 400)  # nothing downloaded yet
+            post('web-pages', {})
+            target = Path(folder) / 'published'
+            result = post('web-pages/copy', {'command': f'mkdir -p {target} && cp * {target} && echo copied'}).get_json()
+            self.assertEqual((result['ok'], result['code'], result['output'].strip()), (True, 0, 'copied'))
+            self.assertEqual(sorted(path.name for path in target.iterdir()), ['index.html', 'solver-problem-pairs-table.html', 'solver-results-summary.html'])
+            failed = post('web-pages/copy', {'command': 'echo no route to host >&2; exit 3'}).get_json()
+            self.assertEqual((failed['ok'], failed['code'], failed['output'].strip()), (False, 3, 'no route to host'))
+            self.assertEqual(post('web-pages/copy', {'command': ' '}).status_code, 400)
 
     def test_job_data_reports_solver_and_problem_counts(self):
         data = self.client().get('/api/jobs/example?host=datalab').json

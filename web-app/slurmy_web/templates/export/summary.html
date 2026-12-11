@@ -21,7 +21,7 @@
 <div class="tools"><label class="inline">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label></div>
 <div class="tables"><div class="table-scroll"><table id="summary" class="count-table"></table></div><div class="table-scroll"><table id="success" class="count-table"></table></div><div class="table-scroll"><table id="nosuccess" class="count-table"></table></div></div>
 </section>
-<footer>A static copy of the Solver Results Summary; it does not update. Status names follow the SZS ontology (https://szs.tptp.org/).</footer>
+<footer>A copy of the Solver Results Summary saved from Slurmy. Status names follow the SZS ontology (https://szs.tptp.org/).</footer>
 {% endblock %}
 {% block script %}
 const {statuses, solvers, counts, times} = DATA;
@@ -114,5 +114,12 @@ function render() {
   fill(document.getElementById('success'), 'Success statuses', firstColumns, firstColumns.length ? rows : []);
   fill(document.getElementById('nosuccess'), 'NoSuccess statuses', restColumns, restColumns.length ? rows : []);
 }
+// Kept across automatic reloads; a status column is identified by its name, since positions can change.
+window.pageState = () => ({key: sort.key, direction: sort.direction, label: columns.find(column => column.key === sort.key)?.title});
+window.restorePageState = saved => {
+  if (!saved || !['asc', 'desc'].includes(saved.direction)) return;
+  const column = columns.find(item => item.key === saved.key && (!saved.key.startsWith('status-') || item.title === saved.label)) || columns.find(item => item.key.startsWith('status-') && item.title === saved.label);
+  if (column || saved.key === 'solver') { sort.key = column ? column.key : 'solver'; sort.direction = saved.direction; render(); }
+};
 render();
 {% endblock %}

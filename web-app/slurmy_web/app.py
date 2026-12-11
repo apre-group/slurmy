@@ -1275,6 +1275,32 @@ def create_app():
                        all_solvers=len(matrix['solvers']),
                        total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
 
+    def web_pages_directory(job):
+        from remote_export import safe_name
+        # One folder per job name, without a date, so each download replaces the previous one.
+        return REPO / 'job-results' / 'web-pages' / safe_name(job_name_parts(job)[2])
+
+    @app.post('/api/jobs/<job_id>/web-pages/copy')
+    def copy_job_web_pages(job_id):
+        """Run the user's own copy command (e.g. scp * user@server:public_html/results) in the
+        job's web-pages folder, through their shell so that aliases, globs and PATH work as typed."""
+        command = (request.get_json() or {}).get('command')
+        if not isinstance(command, str) or not command.strip() or len(command) > 1000 or '\x00' in command:
+            raise ValueError('Enter a publish command of at most 1,000 characters.')
+        directory = web_pages_directory(job_snapshot(job_id))
+        if not directory.is_dir():
+            raise ValueError('Download the web pages first.')
+        shell = os.environ.get('SHELL') if os.path.isabs(os.environ.get('SHELL') or '') and os.access(os.environ['SHELL'], os.X_OK) else '/bin/sh'
+        try:
+            # No keyboard input, so a password prompt fails at once instead of hanging.
+            result = subprocess.run([shell, '-c', command], cwd=directory, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=120)
+        except subprocess.TimeoutExpired as exc:
+            output = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b'').decode(errors='replace')
+            return jsonify(ok=False, code=None, output=(output or '')[-4000:], message='The publish command did not finish within 2 minutes and was stopped.')
+        return jsonify(ok=result.returncode == 0, code=result.returncode, output=result.stdout[-4000:],
+                       message='Published.' if result.returncode == 0 else f'The publish command failed (exit status {result.returncode}).')
+
     @app.post('/api/jobs/<job_id>/web-pages')
     def job_web_pages(job_id):
         # Standalone copies of the Solver Results Summary and the Solver-Problem Pairs Table.
@@ -1284,12 +1310,11 @@ def create_app():
             job._view_outcomes = outcome_breakdown(job)
         if not hasattr(job, '_pair_matrix'):
             job._pair_matrix = pair_matrix(job)
-        from remote_export import safe_name
-        # One folder per job name, without a date, so each download replaces the previous one.
         name = job_name_parts(job)[2]
-        directory = REPO / 'job-results' / 'web-pages' / safe_name(name)
+        directory = web_pages_directory(job)
+        running = job.state.upper() in {'RUNNING', 'PENDING', 'SUBMITTED', 'SUBMITTING', 'DISPATCHING'}
         written = write_pages(directory, name, job_id, job._view_outcomes, job._pair_matrix,
-                              problem_name, job_dimensions(job))
+                              problem_name, job_dimensions(job), running=running)
         return jsonify(directory=str(directory), relative=str(directory.relative_to(REPO)), files=[path.name for path in written])
 
     @app.get('/api/jobs/<job_id>/matrix.csv')

@@ -458,12 +458,21 @@ just like the debug button in the interface.
 
 On a job's page, **Download ▾ → Download web pages** saves
 `job-results/web-pages/<job name>/solver-results-summary.html` and
-`solver-problem-pairs-table.html`: standalone copies of the Solver Results
+`solver-problem-pairs-table.html`, with an `index.html` linking them: standalone copies of the Solver Results
 Summary and the Solver-Problem Pairs Table, with the job's data embedded. They
 open in any browser without Slurmy and keep sorting (including the CPU/WC
 tie-break), problem and solver ordering, paging, status and solver filters, and
 CSV export. Downloading again replaces them with the current results. The 3D plot
 and pair outputs are not included.
+The confirmation box also takes an optional **Publish command** that copies them, run in that folder
+through your login shell, e.g. `scp * user@server:public_html/results`, to publish
+the pages. It is remembered per workflow, gets no keyboard input (so password
+prompts fail at once), is stopped after two minutes, and its output is shown.
+Pages saved from a running job, when viewed from a web server, check about once a
+minute for a newer upload and reload when there is one, keeping the viewer's sort,
+filters, page and scroll position. A small line at the top left says whether the
+job is running, when the page last checked for an update, and counts down to the
+next check.
 
 
 ### Running on This Computer
