@@ -112,8 +112,7 @@ class PairsMatrixTests(unittest.TestCase):
             session['csrf'] = 'test'
         post = lambda path, body: client.post(f'/api/jobs/example/{path}?host=datalab', json=body, headers={'X-CSRF-Token': 'test'})
         with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)), patch.object(app_module, 'STATE', Path(folder) / 'state'), patch.dict('os.environ', {'SHELL': '/bin/sh'}):
-            self.assertEqual(post('web-pages/publish', {'command': 'true'}).status_code, 400)  # nothing downloaded yet
-            post('web-pages', {})
+            # Publishing exports the pages from the latest results first, even without a download.
             target = Path(folder) / 'published'
             result = post('web-pages/publish', {'command': f'mkdir -p {target} && cp * {target} && echo copied', 'repeat': 0}).get_json()
             self.assertEqual((result['ok'], result['code'], result['output'].strip(), result['repeating']), (True, 0, 'copied', None))

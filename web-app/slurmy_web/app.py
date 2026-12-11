@@ -1402,10 +1402,10 @@ def create_app():
             raise ValueError('Enter a publish command of at most 1,000 characters.')
         if isinstance(repeat, bool) or not isinstance(repeat, int) or repeat < 0 or 0 < repeat < MINIMUM_PUBLISH_INTERVAL:
             raise ValueError(f'Repeat every 0 seconds (no repeat) or at least {MINIMUM_PUBLISH_INTERVAL} seconds.')
-        job = job_snapshot(job_id)
-        directory = web_pages_directory(job)
-        if not directory.is_dir():
-            raise ValueError('Download the web pages first.')
+        # Export again from the latest results right before publishing: the pages saved when the
+        # dialog opened may be minutes old by the time Publish is pressed.
+        job = job_snapshot(job_id, force=True)
+        directory, _ = export_web_pages(job, job_id)
         save_publish_command(job, command)
         result = run_publish_command(directory, command)
         running = job.state.upper() in ACTIVE_JOB_STATES
