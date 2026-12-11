@@ -79,9 +79,10 @@ function cell(p, s) {
   const kind = kinds[entry[0]];
   td.className = !kind.finished ? 'unfinished' : kind.success ? 'success' : 'nosuccess';
   if (state.statuses.size && !state.statuses.has(outcomeKey(kind.outcome))) td.classList.add('dimmed');
-  const box = make('span', undefined, 'entry'); box.append(make('span', kind.code, 'code'), make('span', pairTimes(entry[1], entry[2])));
+  // Unfinished (INP) pairs show their own state (queued, pending, running) where others show times.
+  const box = make('span', undefined, 'entry'); box.append(make('span', kind.code, 'code'), make('span', !kind.finished && kind.state ? kind.state : pairTimes(entry[1], entry[2])));
   td.append(box);
-  td.title = `${solvers[s]} · ${problems[p].name} · ${kind.label}` + (entry[1] != null ? ` · CPU ${entry[1]} s` : '') + (entry[2] != null ? ` · WC ${entry[2]} s` : '');
+  td.title = `${solvers[s]} · ${problems[p].name} · ${kind.label}` + (!kind.finished && kind.state ? ` · ${kind.state}` : '') + (entry[1] != null ? ` · CPU ${entry[1]} s` : '') + (entry[2] != null ? ` · WC ${entry[2]} s` : '');
   return td;
 }
 function render() {

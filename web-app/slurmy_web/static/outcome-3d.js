@@ -60,7 +60,7 @@ let solverOrder = [];
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
 function labelFor(item) { const name = item.source === 'resource limiter' ? ({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label] || item.label) : item.label;
-  return (item.label === 'Not finished' ? 'Not Finished' : (window.szsLabel?window.szsLabel(name):name)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
+  return (item.label === 'Not finished' ? 'InProgress (INP)' : (window.szsLabel?window.szsLabel(name):name)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
 function tableLabel(item) {
   const code = item.source === 'resource limiter' ? ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]) : item.source === 'execution' ? ({'Solver error':'ERR'}[item.label]) : undefined;
   const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
@@ -181,7 +181,7 @@ function renderTable() {
     tie: x => averageSeconds(x, successes, tieBreak?.value || 'cpu')};
   const noSuccessTotal = {key: 'nosuccess', title: 'NoSuccess', sortTitle: `Total of NoSuccess statuses (${codes(noSuccesses)})`, value: x => sumOf(x, noSuccesses), summary: true};
   const summary = [successTotal, noSuccessTotal,
-    {key: 'unfinished', title: 'Unfinished', sortTitle: 'Unfinished solver-problem pairs', value: x => sumOf(x, unfinished)},
+    {key: 'unfinished', title: 'InProgress', sortTitle: 'InProgress (unfinished) solver-problem pairs', value: x => sumOf(x, unfinished)},
     {key: 'total', title: 'Total', sortTitle: 'All solver-problem pairs', value: x => sumOf(x, all), summary: true}];
   // Split the finished statuses after the last Success column. Their totals are in the Summary table.
   const firstStatuses = finished.filter(z => z <= lastSuccess), restStatuses = finished.filter(z => z > lastSuccess);

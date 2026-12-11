@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="slurmy-saved" content="{{ saved_epoch }}">
+<meta name="slurmy-changed" content="{{ changed_epoch }}">
+<meta name="slurmy-data" content="{{ data_digest }}">
+<meta name="slurmy-running" content="{{ 'yes' if job_running else 'no' }}">
 <title>{% block title %}{% endblock %} · {{ job_name }}</title>
 <style>
 :root { --ink: #1d302c; --muted: #69766f; --line: #dfe5df; --paper: #f5f7f3; --white: #fff; --accent: #257758; }
@@ -57,11 +60,12 @@ function timeParts(cpu, wall) {
 }
 function pairTimes(cpu, wall) { const parts = timeParts(cpu, wall); return parts ? `${parts.cpu}/${parts.wall}` : ''; }
 {% block script %}{% endblock %}
-// While the job runs, pages served from a web server check about once a minute for a newer
-// upload and reload when there is one, keeping the viewer's sort, filters, page and scroll.
-// The line at the top left counts down to the next check; "last updated" is the last check.
+// While the job runs, pages served from a web server check about once a minute for an upload
+// with changed data and reload when there is one, keeping the viewer's sort, filters, page and
+// scroll. The line at the top left shows the last check ("last updated"), when the data last
+// changed, and a countdown to the next check.
 (() => {
-  const running = {{ job_running|tojson }}, saved = {{ saved_epoch|tojson }}, interval = 60;
+  const running = {{ job_running|tojson }}, saved = {{ saved_epoch|tojson }}, changed = {{ changed_epoch|tojson }}, interval = 60;
   const live = document.getElementById('live'), served = /^https?:$/.test(location.protocol);
   const clock = epoch => new Date(epoch).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
   const key = 'slurmy-page-state:' + location.pathname;
@@ -72,18 +76,21 @@ function pairTimes(cpu, wall) { const parts = timeParts(cpu, wall); return parts
     if (state) { if (state.checked) checked = state.checked; window.restorePageState?.(state.page); requestAnimationFrame(() => window.scrollTo(state.x || 0, state.y || 0)); }
   } catch {}
   function show() {
-    if (!running) { live.textContent = `Job finished · last updated ${clock(saved * 1000)}`; return; }
-    if (!served) { live.textContent = `Job running · last updated ${clock(saved * 1000)}`; return; }
+    if (!running) { live.textContent = `Job finished · last updated ${clock(saved * 1000)} · last changed ${clock(changed * 1000)}`; return; }
+    if (!served) { live.textContent = `Job running · last updated ${clock(saved * 1000)} · last changed ${clock(changed * 1000)}`; return; }
     const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
-    live.textContent = `Job running · updates automatically · last updated ${clock(checked)} · next update in ${busy ? 0 : seconds} s`;
+    live.textContent = `Job running · updates automatically · last updated ${clock(checked)} · last changed ${clock(changed * 1000)} · next update in ${busy ? 0 : seconds} s`;
   }
   async function check() {
     busy = true; show();
     try {
       const response = await fetch(location.href, {cache: 'no-store'});
       if (response.ok) {
-        const match = (await response.text()).match(/<meta name="slurmy-saved" content="([0-9.]+)">/);
-        if (match && Number(match[1]) > saved) {
+        const page = await response.text(), match = page.match(/<meta name="slurmy-changed" content="([0-9.]+)">/);
+        // A finished job's final upload reloads too, so viewers see that it finished.
+        // The first match is the page's own meta tag in its head (the script comes later).
+        const finished = page.match(/<meta name="slurmy-running" content="(\w+)">/)?.[1] === 'no';
+        if (match && (Number(match[1]) > changed || finished)) {
           try { sessionStorage.setItem(key, JSON.stringify({page: window.pageState?.(), x: scrollX, y: scrollY, checked: Date.now()})); } catch {}
           location.reload(); return;
         }

@@ -32,7 +32,7 @@ const source=fs.readFileSync(process.argv[1],'utf8');
 function el(){return {style:{},hidden:true,attributes:{},events:{},offsetWidth:200,offsetHeight:80,classList:{add(){}},
  setAttribute(key,value){this.attributes[key]=value;},removeAttribute(key){delete this.attributes[key];},addEventListener(key,fn){this.events[key]=fn;},getBoundingClientRect(){return {left:100,bottom:100};}};}
 const context={el,badge:state=>{const node=el();node.textContent=state;return node;},document:{body:{append(){}}},innerWidth:1000,innerHeight:800};
-context.szsCatalog={Theorem:{name:'Theorem',code:'THM'}};vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function szsCode('),source.indexOf('const otherOutcomeColors=')),context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf('function jobCompletionLabel')),context);
+context.szsCatalog={Theorem:{name:'Theorem',code:'THM'},InProgress:{name:'InProgress',code:'INP'}};vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function szsCode('),source.indexOf('const otherOutcomeColors=')),context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf('function jobCompletionLabel')),context);
 const queued=context.taskStatus({state:'queued',finished:false,will_run:'Yes',reason:'Waiting for SLURM capacity.'});
 assert.equal(queued.textContent,'queued');assert.equal(queued.tabIndex,0);
 queued.events.focus();assert.match(vm.runInContext('jobStatusTooltip.textContent',context),/Will run: Yes/);assert.match(vm.runInContext('jobStatusTooltip.textContent',context),/Not finished/);

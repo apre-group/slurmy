@@ -18,8 +18,10 @@ function memory(value){if(value==null)return '—';let i=0;const units=['B','KiB
 const outcomeColors={'not finished':'#87938f','theorem':'#278866','unsatisfiable':'#4479b5','satisfiable':'#9367ac','countersatisfiable':'#219a98','counter satisfiable':'#219a98','timeout':'#e7b251','time limit':'#ca842c','memory limit':'#bb684a','resourceout':'#9f5241','resource out':'#9f5241','error':'#bb555b','solver error':'#bb555b'};
 const szsCatalog=Object.assign(Object.create(null),JSON.parse(document.querySelector('#szs-catalog')?.textContent||'{}'));
 for(const [alias,info] of Object.entries(szsCatalog))outcomeColors[alias.toLowerCase()]=outcomeColors[info.name.toLowerCase()]||({'solver-error':'#bb555b','time-limit':'#e7b251','memory-limit':'#bb684a','resource-limit':'#9f5241'}[info.category]||(info.ontology==='Success'?'#278866':'#b58d48'));
-function szsLabel(value){const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);const info=szsCatalog[parts?'Assumed':value];if(!info||(!parts&&info.name!==value))return value;const code=parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:info.code;return `${parts?value:info.name} (${code})`;}
-function szsCode(value){const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);return parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:(szsCatalog[value]?.code||value);}
+// Unfinished pairs (the outcome "Not finished") are shown as the SZS status InProgress (INP);
+// a single pair's own state (queued, pending, running) is shown as it is.
+function szsLabel(value){if(value==='Not finished')value='InProgress';const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);const info=szsCatalog[parts?'Assumed':value];if(!info||(!parts&&info.name!==value))return value;const code=parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:info.code;return `${parts?value:info.name} (${code})`;}
+function szsCode(value){if(value==='Not finished')value='InProgress';const parts=value.match(/^Assumed\(([^,]+),([^()]+)\)$/);return parts?`ASS(${parts.slice(1).map(name=>szsCatalog[name]?.code||name).join(',')})`:(szsCatalog[value]?.code||value);}
 
 const otherOutcomeColors=['#6d70b7','#a66b8b','#628b51','#ac7650','#568d9c','#a5a047'];
 let selectedOutcomes=[];
@@ -45,11 +47,11 @@ $('#clear-outcome-filter')?.addEventListener('click',clearOutcomeSelection);
 function outcomeSource(source){return source==='resource limiter'?'limiter':source;}
 // Limits found by the limiter are shown under their SZS names, as in the Solver Results tables.
 function outcomeName(item){return szsLabel(item.source==='resource limiter'?({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label]||item.label):item.label);}
-// One-row summary: Success, NoSuccess and Unfinished pairs, and all solver-problem pairs.
+// One-row summary: Success, NoSuccess and InProgress (unfinished) pairs, and all solver-problem pairs.
 // Each number selects those pairs in the Solver-Problem Pairs table (Total clears the selection).
 function summaryTable(items,total){
  const unfinished=item=>item.label==='Not finished';
- const groups=[['Success',items.filter(successOutcome)],['NoSuccess',items.filter(item=>!successOutcome(item)&&!unfinished(item))],['Unfinished',items.filter(unfinished)],['Total',null]];
+ const groups=[['Success',items.filter(successOutcome)],['NoSuccess',items.filter(item=>!successOutcome(item)&&!unfinished(item))],['InProgress',items.filter(unfinished)],['Total',null]];
  const wrap=el('div',undefined,'outcome-summary');wrap.append(el('div','Summary','outcome-group-heading'));
  const table=el('table',undefined,'outcome-summary-table'),head=el('tr'),values=el('tr');
  for(const [title,members] of groups){
@@ -513,7 +515,7 @@ async function fetchJob(fresh=false){
  const lastPage=Math.max(0,Math.ceil(data.matched/perPage)-1);if(taskPage>lastPage){taskPage=lastPage;syncTableUrl();scheduleRefresh();return;}
  syncTableUrl();
  const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory)origin.append(document.createTextNode('(from '),link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory})),document.createTextNode(')'));}
- {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}document.title=`${data.name} · Slurmy`;
+ {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}showPublishing(data.publishing);document.title=`${data.name} · Slurmy`;
   jobActionControls();
  text('#connection',refreshLabel(data));
  renderJobCompletion(data);
@@ -583,18 +585,29 @@ syncMenuToggle?.addEventListener('click',()=>{syncMenu.hidden=!syncMenu.hidden;s
 $('#sync-debug')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_debug'});});
 $('#sync-web-pages')?.addEventListener('click',async event=>{closeSyncMenu();const button=event.currentTarget;button.disabled=true;
  try{const result=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages?`+params({}),{});
-  // Optionally publish them with the user's own copy command, remembered per workflow.
-  const key='slurmy-web-pages-copy:'+(jobData?.directory||jobData?.name||document.body.dataset.job);let saved='';try{saved=localStorage.getItem(key)||'';}catch{}
-  const command=await SlurmyDialog.text({title:'Web Pages Saved',message:`Saved ${result.files.slice(0,-1).join(', ')} and ${result.files.at(-1)} in ${result.directory}. Open them in any web browser; they work without Slurmy. To publish them, enter a command that copies them from that folder to your web server, e.g. scp * user@server:public_html/results.`,
-   acceptLabel:'Publish',cancelLabel:'Close',input:{label:'Publish command',value:saved,placeholder:'scp * user@server:public_html/results',maxLength:1000,code:true,empty:'Enter a publish command, or choose Close.'}});
-  if(command){
-   try{localStorage.setItem(key,command);}catch{}
+  // Optionally publish them with the user's own command (remembered per workflow), now and,
+  // with a repeat time, again every so often until the job finishes.
+  const key='slurmy-web-pages-copy:'+(jobData?.directory||jobData?.name||document.body.dataset.job);let saved=result.publish_command||'';if(!saved)try{saved=localStorage.getItem(key)||'';}catch{}
+  const answer=await SlurmyDialog.text({title:'Web Pages Saved',message:`Saved ${result.files.slice(0,-1).join(', ')} and ${result.files.at(-1)} in ${result.directory}. Open them in any web browser; they work without Slurmy. To publish them, enter a command that copies them from that folder to your web server, e.g. scp * user@server:public_html/results.`,
+   acceptLabel:'Publish',cancelLabel:'Close',input:{label:'Publish command',value:saved,placeholder:'scp * user@server:public_html/results',maxLength:1000,code:true,empty:'Enter a publish command, or choose Close.'},
+   number:{label:'Repeat export and publish every (seconds)',value:result.repeating?.interval||0,help:'0 means no repeat. Otherwise at least 60; repeating stops when the job finishes, or when you publish again with 0.',validate:value=>value&&value<60?'Repeat every 0 seconds (no repeat) or at least 60.':''}});
+  if(answer){
+   const command=answer.value;try{localStorage.setItem(key,command);}catch{}
    const status=$('#connection'),before=status?.textContent;if(status)status.textContent='Publishing web pages…';
-   let copied;try{copied=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages/copy?`+params({}),{command});}finally{if(status&&status.textContent==='Publishing web pages…')status.textContent=before;}
-   await SlurmyDialog.inform({title:copied.ok?'Web Pages Published':'Web Pages Not Published',message:copied.message+(copied.output.trim()?'\n\n'+copied.output.trim():'')});
+   let published;try{published=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages/publish?`+params({}),{command,repeat:answer.number});}finally{if(status&&status.textContent==='Publishing web pages…')status.textContent=before;}
+   const repeat=published.repeating?`\n\nRepeating every ${published.repeating.interval} s until the job finishes.`:answer.number&&!published.running?'\n\nThe job has finished, so there is nothing to repeat.':'';
+   await SlurmyDialog.inform({title:published.ok?'Web Pages Published':'Web Pages Not Published',message:published.message+(published.output.trim()?'\n\n'+published.output.trim():'')+repeat});
+   showPublishing(published.repeating);
   }}
  catch(error){await SlurmyDialog.inform({title:'Web Pages Not Saved',message:error.message});}
  finally{button.disabled=false;}});
+// The job page shows a running publish schedule, with a Stop button.
+function showPublishing(state){
+ const line=$('#publish-status');if(!line)return;line.hidden=!state;if(!state)return;
+ const clock=epoch=>new Date(epoch*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+ text('#publish-status-text',`Publishing web pages every ${state.interval} s · last ${clock(state.last)} ${state.ok?'✓':'✗'} ${state.message} · next ${clock(state.next)}`);
+}
+$('#publish-stop')?.addEventListener('click',async()=>{try{await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages/stop?`+params({}),{});}catch{}showPublishing(null);});
 $('#sync-starexec')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec'});});
 $('#stop-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'stop'}));
 $('#resume-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'resume'}));
@@ -766,13 +779,14 @@ $('#connection-test')?.addEventListener('click',async()=>{
  function cell(entry){
   const td=el('td',undefined,'matrix-cell');
   if(!entry){td.textContent='—';td.classList.add('matrix-missing');return td;}
-  const times=pairTimes(entry.cpu,entry.wall);
+  // Unfinished (INP) pairs show their own state (queued, pending, running) where others show times.
+  const times=entry.finished===false&&entry.state?entry.state:pairTimes(entry.cpu,entry.wall);
   // Status on the left, the two times on the right of the cell.
   const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
-  const unfinished=entry.finished===false||/^(pending|running)$/.test(entry.code);
+  const unfinished=entry.finished===false||/^(pending|running|INP)$/.test(entry.code);
   td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
   if(selectedOutcomes.length&&!selectedCell(entry))td.classList.add('matrix-dimmed');
-  td.title=`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
+  td.title=entry.finished===false?`${entry.label} · ${entry.state||'not finished'}\nClick to show this pair's details`:`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
   td.tabIndex=0;td.dataset.taskId=entry.id;td.classList.add('matrix-clickable');return td;
  }
  function render(data){

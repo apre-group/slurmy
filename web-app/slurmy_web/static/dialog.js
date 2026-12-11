@@ -15,6 +15,11 @@ window.SlurmyDialog = (() => {
   const close = dialog.querySelector('#app-dialog-close');
   const rememberField = dialog.querySelector('#app-dialog-remember-field');
   const remember = dialog.querySelector('#app-dialog-remember');
+  // An optional whole-number field below the text field (e.g. a repeat interval).
+  const numberField = dialog.querySelector('#app-dialog-number-field');
+  const numberLabel = dialog.querySelector('#app-dialog-number-label');
+  const numberInput = dialog.querySelector('#app-dialog-number');
+  const numberHelp = dialog.querySelector('#app-dialog-number-help');
   let queue = Promise.resolve();
 
   function open(options) {
@@ -33,6 +38,12 @@ window.SlurmyDialog = (() => {
       input.placeholder = options.input?.placeholder || '';
       input.spellcheck = !options.input?.code;
       label.textContent = options.input?.label || 'Name';
+      if (numberField) {
+        numberField.hidden = !options.number;
+        numberLabel.textContent = options.number?.label || '';
+        numberHelp.textContent = options.number?.help || '';
+        numberInput.value = String(options.number?.value ?? 0);
+      }
       error.textContent = ''; error.hidden = true; input.removeAttribute('aria-invalid');
       cancel.textContent = options.cancelLabel || 'Cancel';
       cancel.hidden = options.cancel === false;
@@ -54,7 +65,12 @@ window.SlurmyDialog = (() => {
             error.textContent = problem; error.hidden = false;
             input.setAttribute('aria-invalid', 'true'); input.focus(); return;
           }
-          finish(value);
+          if (options.number) {
+            const number = Number(numberInput.value || 0);
+            const issue = !Number.isInteger(number) || number < 0 ? 'Enter a whole number of seconds (0 or more).' : options.number.validate?.(number);
+            if (issue) { error.textContent = issue; error.hidden = false; numberInput.focus(); return; }
+            finish({value, number});
+          } else finish(value);
         } else finish(options.remember ? {value: choice, remember: remember.checked} : choice);
       };
       const cancelRequest = event => { event?.preventDefault(); finish(null); };

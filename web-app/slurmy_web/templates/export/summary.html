@@ -45,7 +45,7 @@ const statusColumn = z => ({key: 'status-' + z, title: statuses[z].short, tip: s
 const summaryColumns = [
   withTimes({key: 'success', title: 'Success', tip: `Total of Success statuses (${codes(successes)})`, value: x => sum(x, successes), total: true}, successes),
   {key: 'nosuccess', title: 'NoSuccess', tip: `Total of NoSuccess statuses (${codes(noSuccesses)})`, value: x => sum(x, noSuccesses), total: true},
-  {key: 'unfinished', title: 'Unfinished', tip: 'Unfinished solver-problem pairs', value: x => sum(x, unfinished)},
+  {key: 'unfinished', title: 'InProgress', tip: 'InProgress (unfinished) solver-problem pairs', value: x => sum(x, unfinished)},
   {key: 'total', title: 'Total', tip: 'All solver-problem pairs', value: x => sum(x, all), total: true}];
 const firstColumns = finished.filter(z => z <= lastSuccess).map(z => statuses[z].success ? withTimes(statusColumn(z), [z]) : statusColumn(z));
 const restColumns = finished.filter(z => z > lastSuccess).map(statusColumn);

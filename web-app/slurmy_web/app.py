@@ -198,6 +198,7 @@ def pair_matrix(job):
     no_success, solver_problems = Counter(), Counter()
     outcomes, shown = job_outcomes(job), {}
     success_times = defaultdict(lambda: [0.0, 0, 0.0, 0])  # per solver: CPU sum, count, WC sum, count
+    batch_records = None
     for task_id in sorted(set(job.tasks) | set(job.results)):
         definition = job.tasks.get(task_id)
         if not definition:
@@ -211,8 +212,16 @@ def pair_matrix(job):
         result = job.results.get(task_id)
         if result is None:
             progress = job.call_progress.get(task_id)
-            state = 'running' if progress and progress.state == 'running' else 'pending'
-            cells[key] = dict(id=task_id, code=state, label='Not finished (' + state + ')', cpu=None, wall=None, success=False, finished=False,
+            # Not finished yet: the SZS status InProgress (INP), with the pair's own state
+            # (queued, pending, running, …) shown where finished pairs show their times.
+            progress = job.call_progress.get(task_id)
+            try:
+                if batch_records is None:
+                    batch_records = batch_allocations(job)
+                state = unfinished_call(job, task_id, progress, batch_records)[0]
+            except (AttributeError, KeyError, TypeError, ValueError):
+                state = 'running' if progress and progress.state == 'running' else 'pending'
+            cells[key] = dict(id=task_id, code='INP', label='InProgress (INP)', state=state, cpu=None, wall=None, success=False, finished=False,
                               outcome=['Not finished', ''])
             continue
         label, source = outcomes.get(task_id) or call_outcome(result)
@@ -1221,7 +1230,7 @@ def create_app():
         page_number,per_page,sort,direction=call_page_args()
         rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
-        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh,
+        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
                        **job_dimensions(job))
 
     @app.post('/api/name-file')
@@ -1280,16 +1289,24 @@ def create_app():
         # One folder per job name, without a date, so each download replaces the previous one.
         return REPO / 'job-results' / 'web-pages' / safe_name(job_name_parts(job)[2])
 
-    @app.post('/api/jobs/<job_id>/web-pages/copy')
-    def copy_job_web_pages(job_id):
-        """Run the user's own copy command (e.g. scp * user@server:public_html/results) in the
+    ACTIVE_JOB_STATES = {'RUNNING', 'PENDING', 'SUBMITTED', 'SUBMITTING', 'DISPATCHING'}
+    MINIMUM_PUBLISH_INTERVAL = 60
+
+    def export_web_pages(job, job_id):
+        """Write the job's standalone web pages; returns (folder, written paths)."""
+        from .web_pages import write_pages
+        if not hasattr(job, '_view_outcomes'):
+            job._view_outcomes = outcome_breakdown(job)
+        if not hasattr(job, '_pair_matrix'):
+            job._pair_matrix = pair_matrix(job)
+        directory = web_pages_directory(job)
+        written = write_pages(directory, job_name_parts(job)[2], job_id, job._view_outcomes, job._pair_matrix,
+                              problem_name, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES)
+        return directory, written
+
+    def run_publish_command(directory, command):
+        """Run the user's own publish command (e.g. scp * user@server:public_html/results) in the
         job's web-pages folder, through their shell so that aliases, globs and PATH work as typed."""
-        command = (request.get_json() or {}).get('command')
-        if not isinstance(command, str) or not command.strip() or len(command) > 1000 or '\x00' in command:
-            raise ValueError('Enter a publish command of at most 1,000 characters.')
-        directory = web_pages_directory(job_snapshot(job_id))
-        if not directory.is_dir():
-            raise ValueError('Download the web pages first.')
         shell = os.environ.get('SHELL') if os.path.isabs(os.environ.get('SHELL') or '') and os.access(os.environ['SHELL'], os.X_OK) else '/bin/sh'
         try:
             # No keyboard input, so a password prompt fails at once instead of hanging.
@@ -1297,25 +1314,116 @@ def create_app():
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=120)
         except subprocess.TimeoutExpired as exc:
             output = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b'').decode(errors='replace')
-            return jsonify(ok=False, code=None, output=(output or '')[-4000:], message='The publish command did not finish within 2 minutes and was stopped.')
-        return jsonify(ok=result.returncode == 0, code=result.returncode, output=result.stdout[-4000:],
-                       message='Published.' if result.returncode == 0 else f'The publish command failed (exit status {result.returncode}).')
+            return dict(ok=False, code=None, output=(output or '')[-4000:], message='The publish command did not finish within 2 minutes and was stopped.')
+        return dict(ok=result.returncode == 0, code=result.returncode, output=result.stdout[-4000:],
+                    message='Published.' if result.returncode == 0 else f'The publish command failed (exit status {result.returncode}).')
+
+    # Repeated export and publish, one schedule per job, run by the server so that closing the
+    # browser does not stop it. It ends after publishing the finished job's final pages, when
+    # the user sets the repeat time to 0, or when the app stops.
+    publishers, publishers_lock = {}, threading.Lock()
+    app.config['PUBLISHERS'] = publishers
+
+    def publisher_status(selected_host, job_id):
+        with publishers_lock:
+            entry = publishers.get((selected_host, job_id))
+            return None if entry is None else {key: entry[key] for key in ('interval', 'last', 'ok', 'message', 'next')}
+
+    def publish_loop(selected_host, job_id, entry):
+        while not entry['stop'].is_set():
+            if time.time() < entry['next']:
+                entry['stop'].wait(min(1.0, entry['next'] - time.time()))
+                continue
+            finished = False
+            with app.test_request_context('/api/jobs', query_string={'host': selected_host}):
+                try:
+                    job = job_snapshot(job_id, force=True)
+                    finished = job.state.upper() not in ACTIVE_JOB_STATES
+                    directory, _ = export_web_pages(job, job_id)
+                    result = run_publish_command(directory, entry['command'])
+                    entry.update(ok=result['ok'], message=result['message'] + (' ' + result['output'].strip().splitlines()[-1] if not result['ok'] and result['output'].strip() else ''))
+                except Exception as exc:  # keep trying at the next interval
+                    entry.update(ok=False, message=f'Could not export and publish: {exc}')
+            entry.update(last=time.time(), next=time.time() + entry['interval'])
+            if finished:
+                entry['message'] = 'Job finished; final pages published.' if entry['ok'] else entry['message']
+                break
+        with publishers_lock:
+            if publishers.get((selected_host, job_id)) is entry:
+                del publishers[(selected_host, job_id)]
+
+    def schedule_publishing(selected_host, job_id, command, interval):
+        with publishers_lock:
+            old = publishers.pop((selected_host, job_id), None)
+            if old:
+                old['stop'].set()
+            if not interval:
+                return None
+            entry = dict(command=command, interval=interval, last=time.time(), ok=True, message='Published.',
+                         next=time.time() + interval, stop=threading.Event())
+            publishers[(selected_host, job_id)] = entry
+        threading.Thread(target=publish_loop, args=(selected_host, job_id, entry), name=f'slurmy-publish-{job_id}', daemon=True).start()
+        return entry
+
+    # Publish commands are kept on disk per workflow (or per job name for jobs without one),
+    # so they survive restarts of the app and are offered again for the workflow's next jobs.
+
+    def publish_key(job):
+        workflow_directory, _, name = job_name_parts(job)
+        return workflow_directory or 'job:' + name
+
+    def saved_publish_command(job):
+        try:
+            value = json.loads((STATE / 'publish-commands.json').read_text(encoding='utf-8')).get(publish_key(job), '')
+        except (OSError, ValueError, AttributeError):
+            value = ''
+        return value if isinstance(value, str) else ''
+
+    def save_publish_command(job, command):
+        with publishers_lock:
+            try:
+                values = json.loads((STATE / 'publish-commands.json').read_text(encoding='utf-8'))
+                values = values if isinstance(values, dict) else {}
+            except (OSError, ValueError):
+                values = {}
+            values[publish_key(job)] = command
+            STATE.mkdir(parents=True, exist_ok=True)
+            temporary = STATE / 'publish-commands.tmp'
+            temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
+            temporary.replace(STATE / 'publish-commands.json')
+
+    @app.post('/api/jobs/<job_id>/web-pages/publish')
+    def publish_job_web_pages(job_id):
+        """Publish the downloaded pages now with the user's command, and set or stop repeating
+        the export and publish every REPEAT seconds while the job runs (0: no repeat)."""
+        data = request.get_json() or {}
+        command, repeat = data.get('command'), data.get('repeat', 0)
+        if not isinstance(command, str) or not command.strip() or len(command) > 1000 or '\x00' in command:
+            raise ValueError('Enter a publish command of at most 1,000 characters.')
+        if isinstance(repeat, bool) or not isinstance(repeat, int) or repeat < 0 or 0 < repeat < MINIMUM_PUBLISH_INTERVAL:
+            raise ValueError(f'Repeat every 0 seconds (no repeat) or at least {MINIMUM_PUBLISH_INTERVAL} seconds.')
+        job = job_snapshot(job_id)
+        directory = web_pages_directory(job)
+        if not directory.is_dir():
+            raise ValueError('Download the web pages first.')
+        save_publish_command(job, command)
+        result = run_publish_command(directory, command)
+        running = job.state.upper() in ACTIVE_JOB_STATES
+        schedule_publishing(host(), job_id, command, repeat if running else 0)
+        return jsonify(**result, repeating=publisher_status(host(), job_id), running=running)
+
+    @app.post('/api/jobs/<job_id>/web-pages/stop')
+    def stop_publishing_job_web_pages(job_id):
+        schedule_publishing(host(), job_id, '', 0)
+        return jsonify(stopped=True)
 
     @app.post('/api/jobs/<job_id>/web-pages')
     def job_web_pages(job_id):
         # Standalone copies of the Solver Results Summary and the Solver-Problem Pairs Table.
-        from .web_pages import write_pages
         job = job_snapshot(job_id)
-        if not hasattr(job, '_view_outcomes'):
-            job._view_outcomes = outcome_breakdown(job)
-        if not hasattr(job, '_pair_matrix'):
-            job._pair_matrix = pair_matrix(job)
-        name = job_name_parts(job)[2]
-        directory = web_pages_directory(job)
-        running = job.state.upper() in {'RUNNING', 'PENDING', 'SUBMITTED', 'SUBMITTING', 'DISPATCHING'}
-        written = write_pages(directory, name, job_id, job._view_outcomes, job._pair_matrix,
-                              problem_name, job_dimensions(job), running=running)
-        return jsonify(directory=str(directory), relative=str(directory.relative_to(REPO)), files=[path.name for path in written])
+        directory, written = export_web_pages(job, job_id)
+        return jsonify(directory=str(directory), relative=str(directory.relative_to(REPO)), files=[path.name for path in written],
+                       repeating=publisher_status(host(), job_id), publish_command=saved_publish_command(job))
 
     @app.get('/api/jobs/<job_id>/matrix.csv')
     def job_matrix_csv(job_id):

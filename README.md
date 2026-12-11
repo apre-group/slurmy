@@ -466,12 +466,19 @@ CSV export. Downloading again replaces them with the current results. The 3D plo
 and pair outputs are not included.
 The confirmation box also takes an optional **Publish command** that copies them, run in that folder
 through your login shell, e.g. `scp * user@server:public_html/results`, to publish
-the pages. It is remembered per workflow, gets no keyboard input (so password
+the pages. It is remembered per workflow (in `web-app/.state`, so across restarts), gets no keyboard input (so password
 prompts fail at once), is stopped after two minutes, and its output is shown.
+Set **Repeat export and publish every (seconds)** (0: no repeat, otherwise at least
+60) to keep the published pages current: the app fetches the latest results,
+saves the pages and runs the publish command at that interval, even with the
+browser closed, until the job finishes (it then publishes the final pages once
+more), you publish again with 0, you press **Stop publishing** on the job page, or
+the app stops. The job page shows the schedule and the last result.
 Pages saved from a running job, when viewed from a web server, check about once a
-minute for a newer upload and reload when there is one, keeping the viewer's sort,
+minute for an upload with changed data and reload when there is one, keeping the viewer's sort,
 filters, page and scroll position. A small line at the top left says whether the
-job is running, when the page last checked for an update, and counts down to the
+job is running, when the page last checked for an update, when the data last
+changed (saves with unchanged data keep the earlier time), and counts down to the
 next check.
 
 

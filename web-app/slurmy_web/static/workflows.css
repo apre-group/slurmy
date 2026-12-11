@@ -508,6 +508,10 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 #app-dialog-input { width: 100%; }
 #app-dialog-input-label { margin-bottom: 8px; }
 #app-dialog-error { margin: 8px 0 0; }
+#app-dialog-number-field { margin-top: 18px; }
+#app-dialog-number-label { margin-bottom: 8px; }
+#app-dialog-number { display: block; width: 10em; }
+#app-dialog-number-help { display: block; margin-top: 6px; }
 .app-dialog-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 #app-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-left: auto; }
 @media(max-width:520px) { .app-dialog { padding: 22px; } .app-dialog-footer,#app-dialog-actions { flex-direction: column-reverse; align-items: stretch; width: 100%; } .app-dialog-footer > button { width: 100%; } }
@@ -803,3 +807,6 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .outcome-tiebreak { flex-direction: row; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-weight: 500; }
 .outcome-tiebreak select { width: auto; }
 .outcome-tiebreak[hidden] { display: none; }
+.publish-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 0; }
+.publish-status button { padding: 2px 8px; font-size: 12px; }
+.publish-status[hidden] { display: none; }
