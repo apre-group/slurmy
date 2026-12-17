@@ -34,6 +34,7 @@ __pycache__/
 !/workflows/example-solvers/E---3.5/eprover-ho
 !/workflows/example-solvers/E---3.5/run_E
 !/workflows/example-solvers/E---3.5/GetProblemInfo
+!/workflows/example-solvers/E---3.5/COPYING
 # E---3.5-build is built in place by example-build-e: keep only its scripts.
 /workflows/example-solvers/E---3.5-build/*
 !/workflows/example-solvers/E---3.5-build/build_E

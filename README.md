@@ -520,5 +520,9 @@ background image and effects. Themes are saved in your browser.
   works internally. Of interest if you want to see how the execution on SLURM
   works, or to work below the web interface.
 
+Slurmy is released under the [MIT License](LICENSE). The bundled third-party
+software (runsolver, the example solvers, Font Awesome, three.js) keeps its own
+licence.
+
 </blockquote>
 </details>
