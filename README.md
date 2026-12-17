@@ -85,7 +85,7 @@ your cluster's administrators, not by Slurmy.
    also be changed in the app (see **Cluster status and connection** below).
    Restart the app after editing the site file.
 
-**TU Wien users:** see [Slurmy on the dataLAB cluster](TU_WIEN_PAGE_URL) for how
+**TU Wien users:** see [Slurmy on the dataLAB cluster](https://github.com/apre-group/slurmy-tuwien) for how
 to get access to the cluster, and for the site file to use.
 
 </blockquote>
