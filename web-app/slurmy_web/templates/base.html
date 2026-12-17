@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{% block title %}Slurmy{% endblock %} · Local Workspace</title>
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='workflows.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='action-icons.css') }}">
+  <script src="{{ url_for('static', filename='action-icons.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='shell.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='pie-tooltip.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='dialog.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='background-image.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='custom-theme.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='sections.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body data-host="{{ host }}" {% block data %}{% endblock %}>
+<script id="szs-catalog" type="application/json">{{ (szs_catalog or {})|tojson }}</script>
+<aside class="sidebar">
+  <a class="brand" href="{{ url_for('index', host=host) }}"><img src="/logo.svg" alt="">Slurmy<span>LOCAL WORKSPACE</span></a>
+  <nav aria-label="Main navigation">
+    <a href="{{ url_for('workflow_list', host=host) }}" {% if request.path.startswith('/workflow') or request.path == '/new' %}aria-current="page"{% endif %}>▤ <span>Workflows</span></a>
+    <a href="{{ url_for('index', host=host) }}" {% if request.path == '/' or request.path.startswith('/jobs/') %}aria-current="page"{% endif %}>◫ <span>Jobs</span></a>
+    <a href="{{ url_for('cluster_page', host=host) }}" {% if request.path == '/cluster' %}aria-current="page"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="5" rx="1.2"/><rect x="3" y="10" width="18" height="5" rx="1.2"/><rect x="3" y="17" width="18" height="5" rx="1.2"/><circle cx="6.5" cy="5.5" r="0.7" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="0.7" fill="currentColor" stroke="none"/><circle cx="6.5" cy="19.5" r="0.7" fill="currentColor" stroke="none"/><path d="M10 5.5h8m-8 7h8m-8 7h8"/></svg><span>{{ 'Local Status' if host == 'local' else 'Cluster Status' }}</span></a>
+  </nav>
+  <div class="sidebar-footer">
+  <a class="sidebar-footer-link" href="https://github.com/apre-group/slurmy/blob/main/README.md" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.4-1.22.72-1.5-2.5-.29-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.63 0c2.15-1.46 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.64 5.27-5.15 5.55.4.35.76 1.04.76 2.1v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><span>Help</span></a>
+  <a class="sidebar-footer-link" href="https://github.com/apre-group/slurmy/issues" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.4-1.22.72-1.5-2.5-.29-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.63 0c2.15-1.46 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.64 5.27-5.15 5.55.4.35.76 1.04.76 2.1v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/></svg><span>Issues</span></a>
+  <button id="theme-toggle" class="theme-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-picker" title="Choose a Color Theme"><span class="theme-trigger-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 2-4l-.3-.4a1.5 1.5 0 0 1 1.2-2.4h1.1a4.5 4.5 0 0 0 4.5-4.5C22 5.8 17.5 3 12 3Z"/><circle cx="7.5" cy="10" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="15.5" cy="8" r=".8"/></svg></span><span id="theme-current-name">Themes</span><span class="theme-trigger-chevron" aria-hidden="true">▴</span></button>
+  <a class="sidebar-footer-link" href="{{ url_for('about', host=host) }}"{% if request.path == '/about' %} aria-current="page"{% endif %}><img src="/logo.svg" alt="" width="18" height="18"><span>About</span></a>
+
+  </div>
+</aside>
+<div id="theme-picker" class="theme-picker" popover role="dialog" aria-labelledby="theme-picker-title">
+  <div class="theme-picker-header"><div><h2 id="theme-picker-title">Color Themes</h2><p id="theme-preview-status" role="status">Hover to preview · click to keep</p></div><button id="close-theme-picker" class="secondary" type="button" aria-label="Close Theme Picker">✕</button></div>
+  <div id="theme-options" role="listbox" aria-label="Color Themes"></div>
+  <button id="custom-theme-button" class="secondary custom-theme-launch" type="button">✧ Custom theme <small>Colors, fonts, textures, motion &amp; shadows</small></button>
+</div>
+<div id="custom-theme-editor" class="custom-theme-editor" popover="manual" role="dialog" aria-labelledby="custom-theme-title">
+  <div class="custom-theme-header"><div><h2 id="custom-theme-title" tabindex="-1">Custom Theme</h2><p>Every change previews live across the site.</p></div><button id="close-custom-theme" class="secondary" type="button" aria-label="Discard custom theme changes">✕</button></div>
+  <div class="custom-theme-body">
+    <label>Theme name<input id="custom-theme-name" type="text" maxlength="80" placeholder="My Theme"></label>
+    <label>Saved themes<select id="custom-theme-saved"><option value="">Choose a saved theme</option></select></label>
+    <div class="theme-transfer"><button id="download-custom-theme" class="secondary" type="button">↓ Download theme</button><label class="button secondary">↑ Upload theme<input id="upload-custom-theme" type="file" accept=".json,application/json"></label></div>
+    <p class="muted">Saving with an existing name updates that theme. Downloads include background images.</p>
+    <label>Start from a preset<select id="custom-theme-base"><option value="">Current settings</option></select></label>
+    <div id="custom-theme-fields"></div>
+    <details open class="custom-theme-section"><summary>Background Image</summary><p class="muted">Images up to 20 MB are optimized locally to fit browser storage. Save custom theme to keep the image.</p><label class="theme-image-upload">Choose an image<input id="custom-theme-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"></label><p id="custom-image-error" class="error" role="alert" hidden></p><p id="custom-image-name" class="muted" role="status">No background image</p><button id="clear-custom-image" class="secondary" type="button">Remove image</button></details>
+    <p id="custom-theme-contrast" class="muted" role="status"></p><p id="custom-theme-error" class="error" role="alert" hidden></p>
+  </div>
+  <div class="custom-theme-footer"><button id="discard-custom-theme" class="secondary" type="button">Discard changes</button><button id="save-custom-theme" type="button">Save custom theme</button></div>
+</div>
+<main>
+  <header class="topbar"><div class="topbar-title">{% block page_heading %}<h1>Slurmy</h1>{% endblock %}</div></header>
+  <div id="connection-settings" popover role="dialog" aria-labelledby="connection-title" class="connection-settings">
+    <div class="section-heading"><h2 id="connection-title">{{ 'Local Execution' if host == 'local' else 'Cluster Connection' }}</h2><button type="button" class="secondary" popovertarget="connection-settings" popovertargetaction="hide">Close</button></div>
+    <form id="host-form" class="connection-host"><label for="host">SSH host</label><input id="host" name="host" value="{{ '' if host == 'local' else host }}" placeholder="(local backend)" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"><button class="secondary">Connect</button></form>
+    <p class="muted connection-host-help">Leave the SSH host empty for the local backend.</p>
+    <div id="connection-cluster-fields"{% if host == 'local' %} hidden{% endif %}>
+    <p class="muted">Settings for <strong id="connection-host"></strong>. Some operations will always use SSH.</p>
+    <label>Live scheduler operations<select id="connection-mode"><option value="ssh">SSH commands</option><option value="rest">SLURM REST API</option></select></label>
+    <div id="connection-api-fields"><label>API server URL (including port)<input id="connection-url" type="url" placeholder="{{ site_rest_url or 'http://slurmapi.example.org:6820' }}"></label><label>API version<input id="connection-version" value="{{ site_rest_version }}"></label></div>
+    <p class="muted">REST uses HTTP requests for live scheduler status, topology checks, batch submission and cancellation. Slurmy obtains a short-lived token through SSH and renews it when needed. Tokens stay in local server memory and are never sent to your browser. Datalab’s HTTP address requires your trusted cluster network/VPN.</p>
+    <p class="muted">Submission waits on this computer between short waves. Keep the local server running and the computer awake until all batches are accepted. Already submitted SLURM tasks continue if you disconnect.</p>
+    </div>
+    <div id="connection-local-fields"{% if host != 'local' %} hidden{% endif %}>
+      <p>Runs on this computer without SSH or SLURM. Keep this computer awake while jobs run. Native execution supports Linux and macOS.</p>
+      <label>Physical cores available to Slurmy<input id="local-max-cores" type="number" min="1" step="1"></label>
+      <label>Maximum concurrent batches<input id="local-max-batches" type="number" min="1" step="1"></label>
+      <label>Memory budget (MiB)<input id="local-memory" type="number" min="1" step="1"></label>
+      <label>Local TPTP directory<input id="local-tptp-root" placeholder="/home/you/TPTP"><small>Contains version folders such as TPTP-v10.0.0. You can also use ordinary local problem and axiom sources.</small></label>
+      <p class="muted">{% if local_platform == 'Darwin' %}macOS uses core slots to limit Slurmy concurrency and sets solver parallelism variables; it does not pin processes to particular CPUs. CPU and memory accounting is sampled across the process tree. {% endif %}CPU and memory budgets are shared across local Slurmy jobs. Dedicated cluster CPU/node settings reserve the full local Slurmy CPU budget. Other applications can still use this computer; local execution cannot reserve hardware against them.</p>
+    </div>
+    <p id="connection-status" role="status"></p><div class="tools"><button id="connection-save" type="button">Save connection</button><button id="connection-test" class="secondary" type="button">Test saved connection</button></div>
+  </div>
+  <div class="page">{% block content %}{% endblock %}</div>
+  <section id="operation" class="operation" hidden aria-live="polite"><div class="section-heading"><h3 id="operation-title">Operation</h3><button id="dismiss-operation" class="secondary">Hide</button></div><pre id="operation-log"></pre></section>
+  <div id="notice" role="status" hidden></div>
+  <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
+    <form novalidate>
+      <div class="app-dialog-heading"><span class="app-dialog-mark" aria-hidden="true">◇</span><button id="app-dialog-close" type="button" class="secondary" aria-label="Close dialog">✕</button></div>
+      <h2 id="app-dialog-title"></h2><p id="app-dialog-message" class="muted"></p>
+      <div id="app-dialog-field" hidden><label for="app-dialog-input" id="app-dialog-input-label">Name</label><input id="app-dialog-input" type="text" autocomplete="off" aria-describedby="app-dialog-error"><p id="app-dialog-error" class="error" role="alert" hidden></p></div><div id="app-dialog-number-field" hidden><label for="app-dialog-number" id="app-dialog-number-label"></label><input id="app-dialog-number" type="number" min="0" step="1"><small id="app-dialog-number-help" class="muted"></small></div>
+      <div class="app-dialog-footer"><button id="app-dialog-cancel" type="button" class="secondary">Cancel</button><div id="app-dialog-actions"></div></div>
+    </form>
+  </dialog>
+  <dialog id="path-browser"><form method="dialog" class="path-browser"><div class="section-heading"><h2>Choose a Local Path</h2><button value="cancel" class="secondary">Close</button></div><div class="path-location"><button id="path-parent" type="button" class="secondary">↑ Parent</button><div class="path-combobox"><input id="path-location" aria-label="Current directory" aria-controls="path-ancestors" aria-expanded="false"><button id="path-ancestors-toggle" type="button" aria-label="Show parent directories" aria-expanded="false" aria-controls="path-ancestors">▾</button><div id="path-ancestors" class="path-ancestors" hidden></div></div></div><div id="path-items" class="path-items"></div><p id="path-help" class="muted"></p><div class="wizard-actions"><button id="path-select-directory" type="button" class="secondary">Choose this directory</button><span></span><button value="cancel" class="secondary">Cancel</button></div></form></dialog>
+</main>
+</body></html>

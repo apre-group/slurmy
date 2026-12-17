@@ -1,0 +1,2 @@
+../../example-problems/basic/*.p
+../../example-problems/ATPSystemsProblems.tgz

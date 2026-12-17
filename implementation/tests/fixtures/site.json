@@ -1,0 +1,11 @@
+{
+  "ssh_host": "testcluster",
+  "partition": "cpu",
+  "account": "",
+  "reservation": "",
+  "rest_url": "http://slurmapi.example.org:6820",
+  "rest_api_version": "v0.0.40",
+  "tptp_root": "/shared/TPTP",
+  "tptp_legacy_roots": ["/shared/old-TPTP", "/shared/old-collection-v9.2.1"],
+  "default_account_submit_limit": 50
+}

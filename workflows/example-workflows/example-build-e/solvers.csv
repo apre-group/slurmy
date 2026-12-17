@@ -1,0 +1,2 @@
+solver_name,command,solver_directory,wc_limit,cpu_limit,mem_limit,cores,cpus,exclusive_cpu,exclusive_node
+E---3.5-build,./run_E {{problem}} {{cpu_limit}} THM,../../example-solvers/E---3.5-build,60,480,24GiB,8,auto,false,false

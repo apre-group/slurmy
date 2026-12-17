@@ -1,0 +1,14 @@
+"""Make code and shared test fixtures importable in direct discovery."""
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+for path in (ROOT / "implementation", ROOT / "web-app", ROOT / "implementation/tests", ROOT / "web-app/tests", Path(__file__).resolve().parent):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+# Tests use a fictional cluster (implementation/tests/fixtures/site.json), never the
+# user's own site file.
+os.environ['SLURMY_SITE'] = str(ROOT / 'implementation/tests/fixtures/site.json')
+for name in ('SLURMY_HOST', 'SLURMY_PARTITION', 'SLURMY_ACCOUNT', 'SLURMY_RESERVATION', 'SLURMY_TPTP_ROOT'):
+    os.environ.pop(name, None)

@@ -1,0 +1,59 @@
+#!/bin/bash
+
+HERE=$(dirname "$0")
+export TPTP="${TPTP:-$(dirname "$1")}"
+TEMPDIR=$(mktemp -d)
+SOLUTIONFILE=$TEMPDIR/E---$$.s
+
+cleanup() {
+    rm -rf "$TEMPDIR"
+    echo "% E exiting"
+}
+#----Clean up once, at exit. A signal (e.g., StarExec's TERM at the time limit) just exits,
+#----which runs cleanup.
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+{ IFS= read -r Problem; IFS= read -r ProblemSPC; } < <("$HERE/GetProblemInfo" "$1")
+echo "% Problem  : $Problem"
+
+if [[ -n "$ProblemSPC" &&
+      ! "$ProblemSPC" =~ ^TH0_.*NAR_NDT &&
+      ! "$ProblemSPC" =~ ^TX0_.*NAR_NDT &&
+      ! "$ProblemSPC" =~ ^TF0_.*NAR_NDT &&
+      ! "$ProblemSPC" =~ ^FOF_ &&
+      ! "$ProblemSPC" =~ ^CNF_ ]]; then
+    echo "% SZS status Inappropriate : Cannot do $ProblemSPC"
+    exit 0
+fi
+
+Mode=$3
+if [[ $Mode == "SLH" ]]; then
+    Information="Running higher-order SLH theorem proving"
+    Command=("$HERE/eprover-ho" --delete-bad-limit=2000000000 --definitional-cnf=24 -s --print-statistics -R --print-version --proof-object --auto-schedule=1 "--cpu-limit=$2" "$1")
+elif [[ $Mode == "THM" ]]; then
+    if [[ $ProblemSPC == TH0_* ]]; then
+        Information="Running higher-order theorem proving"
+        Command=("$HERE/eprover-ho" --delete-bad-limit=2000000000 --definitional-cnf=24 -s --print-statistics -R --print-version --proof-object --auto-schedule=8 "--cpu-limit=$2" "$1")
+    else
+        Information="Running first-order theorem proving"
+        Command=("$HERE/eprover" --delete-bad-limit=2000000000 --definitional-cnf=24 -s --print-statistics -R --print-version --proof-object --auto-schedule=8 "--cpu-limit=$2" "$1")
+    fi
+else
+    Information="Running first-order model finding"
+    Command=("$HERE/eprover" --delete-bad-limit=2000000000 --definitional-cnf=24 -s --print-statistics -R --print-version --proof-object --satauto-schedule=8 "--cpu-limit=$2" "$1")
+#----Stephan suggested ... Just grep for "['final']". Or don't use --proof-object, use
+#----"--print-saturated". ... but the latter still prints other stuff.
+fi
+
+echo "% Command  : ${Command[*]}"
+echo "% $Information"
+"${Command[@]}" > "$SOLUTIONFILE"
+if grep -q -m1 'SZS output start Saturation' "$SOLUTIONFILE"; then
+    grep -E '^#|^%|^ *$|final' "$SOLUTIONFILE"
+else
+    cat "$SOLUTIONFILE"
+fi
+
+echo "% E exiting"

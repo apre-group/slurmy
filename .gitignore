@@ -1,0 +1,42 @@
+__pycache__/
+/web-app/.state/
+*.py[cod]
+/.venv/
+/submit.sh
+/job-results/
+/implementation/build/runsolver/.built-on-*
+/workflows/example-workflows/example-*/source/
+/workflows/example-workflows/example-*/bin/*
+!/workflows/example-workflows/example-*/bin/.gitkeep
+/workflows/example-workflows/example-*/submit.sh
+/workflows/example-workflows/example-*/submit.sh.files/
+/workflows/example-workflows/example-vampire/jobpairs.csv
+/workflows/example-workflows/example-e/jobpairs.csv
+/workflows/example-workflows/example-combined/jobpairs.csv
+.slurmy-built
+/workflows/my-workflows/*/
+/workflows/my-workflows/.deleted-workflows/
+/workflows/my-workflows/.problem-archives/
+
+
+# Local build-reuse receipts and process locks
+.slurmy-build-cache.json
+.slurmy-build-cache.lock
+.slurmy-build-cache.tmp
+
+# Canonically named generated example pair tables
+/workflows/example-workflows/example-vampire/solver-problem-pairs.csv
+/workflows/example-workflows/example-e/solver-problem-pairs.csv
+/workflows/example-workflows/example-combined/solver-problem-pairs.csv
+# E---3.5 holds the prebuilt E binaries next to its scripts.
+/workflows/example-solvers/E---3.5/*
+!/workflows/example-solvers/E---3.5/eprover
+!/workflows/example-solvers/E---3.5/eprover-ho
+!/workflows/example-solvers/E---3.5/run_E
+!/workflows/example-solvers/E---3.5/GetProblemInfo
+# E---3.5-build is built in place by example-build-e: keep only its scripts.
+/workflows/example-solvers/E---3.5-build/*
+!/workflows/example-solvers/E---3.5-build/build_E
+!/workflows/example-solvers/E---3.5-build/run_E
+!/workflows/example-solvers/E---3.5-build/GetProblemInfo
+/site.json

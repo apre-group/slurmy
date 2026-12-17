@@ -1,0 +1,4 @@
+[
+  {"root": "../../example-solvers/E---3.5-build", "source": "../../example-solvers/E---3.5-build", "recipe": "../../example-solvers/E---3.5-build/build_E", "artifact": "eprover"},
+  {"root": "../../../implementation/build/runsolver", "artifact": "runsolver"}
+]

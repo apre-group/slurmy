@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="slurmy-saved" content="{{ saved_epoch }}">
+<meta name="slurmy-changed" content="{{ changed_epoch }}">
+<meta name="slurmy-data" content="{{ data_digest }}">
+<meta name="slurmy-running" content="{{ 'yes' if job_running else 'no' }}">
+<title>{% block title %}{% endblock %} · {{ job_name }}</title>
+<style>
+:root { --ink: #1d302c; --muted: #69766f; --line: #dfe5df; --paper: #f5f7f3; --white: #fff; --accent: #257758; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 28px 40px; background: var(--paper); color: var(--ink);
+  font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+header { margin-bottom: 18px; }
+h1 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.meta { color: var(--muted); font-size: 13px; }
+.meta a { color: var(--accent); }
+.panel { background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+h2 { margin: 0 0 8px; font-size: 17px; }
+.muted { color: var(--muted); font-size: 13px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 12px; }
+button, select, input { font: inherit; font-size: 13px; }
+button { padding: 6px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--white); color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+select, input[type=number] { padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--white); color: var(--ink); }
+label.inline { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+.table-scroll { overflow: auto; max-width: 100%; }
+table { border-collapse: collapse; background: var(--white); }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+caption { caption-side: top; text-align: left; font-size: 12px; font-weight: 650; color: var(--muted); padding: 4px 0 6px; }
+.sort { padding: 2px 4px; border: 0; background: transparent; font-size: 12px; font-weight: 650; color: var(--ink); }
+footer { margin-top: 16px; color: var(--muted); font-size: 12px; }
+.live { margin: -10px 0 8px; color: var(--muted); font-size: 11px; }
+{% block style %}{% endblock %}
+</style>
+</head>
+<body>
+<div id="live" class="live">{{ 'Job running' if job_running else 'Job finished' }} · last updated {{ created }}</div>
+<header>
+<h1>{{ job_name }}{% if solver_count %} · {{ "{:,}".format(solver_count) }} solver{{ "" if solver_count == 1 else "s" }}{% endif %}{% if problem_count %} · {{ "{:,}".format(problem_count) }} problem{{ "" if problem_count == 1 else "s" }}{% endif %}</h1>
+<div class="meta">{% block heading %}{% endblock %} · Saved from Slurmy {{ created }} · Job ID <code>{{ job_id }}</code> · {% block other_link %}{% endblock %}</div>
+</header>
+{% block content %}{% endblock %}
+<script id="page-data" type="application/json">{{ data|tojson }}</script>
+<script>
+'use strict';
+const DATA = JSON.parse(document.getElementById('page-data').textContent);
+const make = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
+// "CPU/WC" times as in Slurmy: whole ms below 1 s, two decimals below 100 s, whole seconds above.
+function timeParts(cpu, wall) {
+  const values = [cpu, wall]; if (values.every(value => value == null)) return null;
+  const largest = Math.max(...values.filter(value => value != null));
+  const format = largest < 1 ? value => String(Math.round(value * 1000)) : largest < 100 ? value => value.toFixed(2) : value => String(Math.round(value));
+  return {cpu: cpu == null ? '—' : format(cpu), wall: (wall == null ? '—' : format(wall)) + (largest < 1 ? 'ms' : 's')};
+}
+function pairTimes(cpu, wall) { const parts = timeParts(cpu, wall); return parts ? `${parts.cpu}/${parts.wall}` : ''; }
+{% block script %}{% endblock %}
+// While the job runs, pages served from a web server check about once a minute for an upload
+// with changed data and reload when there is one, keeping the viewer's sort, filters, page and
+// scroll. The line at the top left shows the last check ("last updated"), when the data last
+// changed, and a countdown to the next check.
+(() => {
+  const running = {{ job_running|tojson }}, saved = {{ saved_epoch|tojson }}, changed = {{ changed_epoch|tojson }}, interval = 60;
+  const live = document.getElementById('live'), served = /^https?:$/.test(location.protocol);
+  const clock = epoch => new Date(epoch).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  const key = 'slurmy-page-state:' + location.pathname;
+  let checked = saved * 1000, next = Date.now() + interval * 1000, busy = false;
+  try {
+    const state = JSON.parse(sessionStorage.getItem(key) || 'null');
+    sessionStorage.removeItem(key);
+    if (state) { if (state.checked) checked = state.checked; window.restorePageState?.(state.page); requestAnimationFrame(() => window.scrollTo(state.x || 0, state.y || 0)); }
+  } catch {}
+  function show() {
+    if (!running) { live.textContent = `Job finished · last updated ${clock(saved * 1000)} · last changed ${clock(changed * 1000)}`; return; }
+    if (!served) { live.textContent = `Job running · last updated ${clock(saved * 1000)} · last changed ${clock(changed * 1000)}`; return; }
+    const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
+    live.textContent = `Job running · updates automatically · last updated ${clock(checked)} · last changed ${clock(changed * 1000)} · next update in ${busy ? 0 : seconds} s`;
+  }
+  async function check() {
+    busy = true; show();
+    try {
+      const response = await fetch(location.href, {cache: 'no-store'});
+      if (response.ok) {
+        const page = await response.text(), match = page.match(/<meta name="slurmy-changed" content="([0-9.]+)">/);
+        // A finished job's final upload reloads too, so viewers see that it finished.
+        // The first match is the page's own meta tag in its head (the script comes later).
+        const finished = page.match(/<meta name="slurmy-running" content="(\w+)">/)?.[1] === 'no';
+        if (match && (Number(match[1]) > changed || finished)) {
+          try { sessionStorage.setItem(key, JSON.stringify({page: window.pageState?.(), x: scrollX, y: scrollY, checked: Date.now()})); } catch {}
+          location.reload(); return;
+        }
+        checked = Date.now();
+      }
+    } catch {}
+    busy = false; next = Date.now() + interval * 1000; show();
+  }
+  show();
+  if (!running || !served) return;
+  setInterval(() => { if (!busy && Date.now() >= next) check(); else show(); }, 1000);
+})();
+</script>
+</body>
+</html>

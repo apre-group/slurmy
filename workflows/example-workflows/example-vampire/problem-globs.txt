@@ -1,0 +1,2 @@
+../../example-problems/easy/*.p
+../../example-problems/hard/*.p

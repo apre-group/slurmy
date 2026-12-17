@@ -1,0 +1,3 @@
+solver_name,command,solver_directory,wc_limit,cpu_limit,mem_limit,cores,threads_per_core,cpus,exclusive_cpu,exclusive_node,omit_cpu_limit,omit_wc_limit,omit_mem_limit,environment,postprocessor_mode,postprocessor_directory,postprocessor_command,postprocessor_timeout
+E---3.5,./run_E {{problem}} {{cpu_limit}} THM,../../example-solvers/E---3.5,60,480,24GiB,8,1,auto,false,false,false,false,false,,default,,,30
+Vampire---5.1.1,./vampire --input_syntax tptp --mode casc -m 16384 --cores {{cores}} --time_limit {{wc_limit}} {{problem}},../../example-solvers/Vampire---5.1.1,60,480,24GiB,8,1,auto,false,false,false,false,false,,default,,,30

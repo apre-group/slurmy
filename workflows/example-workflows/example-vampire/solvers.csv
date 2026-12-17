@@ -1,0 +1,2 @@
+solver_name,command,solver_directory,wc_limit,cpu_limit,mem_limit,cores,cpus,exclusive_cpu,exclusive_node
+Vampire---5.1.1,./vampire --input_syntax tptp --mode casc -m 16384 --cores {{cores}} --time_limit {{wc_limit}} {{problem}},../../example-solvers/Vampire---5.1.1,60,480,24GiB,8,auto,false,false

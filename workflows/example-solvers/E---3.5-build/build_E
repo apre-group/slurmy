@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+
+HERE=$(pwd)
+JOBS=${SLURM_CPUS_PER_TASK:-1}
+
+#----Remove any old source
+rm -rf E
+#----Get the new source
+wget -q https://wwwlehre.dhbw-stuttgart.de/~sschulz/WORK/E_DOWNLOAD/V_3.5/E.tgz
+tar xzf E.tgz
+rm E.tgz
+#----Build eprover
+cd E
+./configure
+make -j"$JOBS"
+cp PROVER/eprover "$HERE"
+#----Build eprover-ho
+./configure --enable-ho
+make -j"$JOBS" rebuild
+cp PROVER/eprover-ho "$HERE"
+#----Remove the source
+cd "$HERE"
+rm -rf E

@@ -1,0 +1,43 @@
+#!/bin/bash
+#----Extract the problem name and SPC from a TPTP problem file.
+#----Usage: get_problem_info <problem file>
+#----Prints exactly two lines on stdout:
+#----  line 1: the problem name (the text after "% File :", or a placeholder
+#----          built from the file name when there is no "% File" line)
+#----  line 2: the SPC (may be an empty line when the "% SPC" line has no value)
+#----Exits 1 (printing nothing on stdout) if the file is missing or unreadable.
+#----Callers read the two lines with:
+#----  { IFS= read -r Problem; IFS= read -r ProblemSPC; } < <(get_problem_info "$1")
+
+if [[ $# -ne 1 || ! -r "$1" ]]; then
+    echo "Usage: $(basename "$0") <readable problem file>" >&2
+    exit 1
+fi
+ProblemFile=$1
+
+FileLine=$(grep -m 1 '^% File ' "$ProblemFile")
+if [[ -n "$FileLine" ]]; then
+    re_file='^% File *: *(.*)'
+    [[ "$FileLine" =~ $re_file ]] && Problem="${BASH_REMATCH[1]}" || Problem=""
+else
+    Problem="$(basename "$ProblemFile") : TPTP v0.0.0. Released v0.0.0."
+fi
+
+SPCLine=$(grep -m1 "^% SPC " "$ProblemFile")
+if [[ -n "$SPCLine" ]]; then
+    re_spc='^% SPC +: *([^ ]*)'
+    if [[ "$SPCLine" =~ $re_spc ]]; then
+        ProblemSPC="${BASH_REMATCH[1]}"
+    else
+        ProblemSPC=""
+    fi
+elif grep -q -m1 '^thf' "$ProblemFile"; then
+    ProblemSPC="TH0__NAR_NDT"
+elif grep -q -m1 '^tff' "$ProblemFile"; then
+    ProblemSPC="TF0__NAR_NDT"
+else
+    ProblemSPC="FOF__UNK"
+fi
+
+#----Always two lines, so an empty SPC is still an (empty) second line
+printf '%s\n%s\n' "$Problem" "$ProblemSPC"
