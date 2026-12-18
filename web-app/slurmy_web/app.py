@@ -41,7 +41,8 @@ from .recovery_watch import RecoveryWatch
 from .snapshot_cache import SnapshotCache
 
 REPO = workflows.REPO
-STATE = REPO / 'web-app/.state'
+# The app's own records (operations, caches, settings); tests point it elsewhere.
+STATE = Path(os.environ.get('SLURMY_STATE_DIR') or REPO / 'web-app/.state')
 
 
 class SlurmyRequest(Request):
@@ -2243,7 +2244,7 @@ def create_app():
                     return jsonify(stopping), 202
                 active = [op for op in active if op['label'] not in {'sync', 'sync_debug', 'sync_starexec', 'resume'}]
             if active:
-                active_label = {'sync': 'download', 'sync_debug': 'debug download', 'sync_starexec': 'StarExec download'}.get(active[0]['label'], active[0]['label'])
+                active_label = {'sync': 'download', 'sync_debug': 'download for debugging', 'sync_starexec': 'StarExec-format download'}.get(active[0]['label'], active[0]['label'])
                 abort(409, f"Wait for the active {active_label} operation to finish.")
             key = secrets.token_hex(12)
             STATE.mkdir(exist_ok=True)
@@ -2369,7 +2370,12 @@ def create_app():
             argv = [sys.executable, str(REPO/'implementation/slurmy-cancel.py'), slurm_id, '--host', host()]
         else:
             raise ValueError('Unknown job action.')
-        return operation(argv, REPO, {**os.environ, 'SLURMY_HOST': host()}, data['action'], host() + ':' + job_id)
+        response = operation(argv, REPO, {**os.environ, 'SLURMY_HOST': host()}, data['action'], host() + ':' + job_id)
+        if '--incremental' in argv:
+            # Shown as "Download only new results…" while it runs.
+            body = response[0] if isinstance(response, tuple) else response
+            operations[body.get_json()['id']]['incremental'] = True
+        return response
 
     # The jobs recovery archive: an archived job is hidden from the job lists, and its cluster
     # files and downloads are kept, until it is restored or permanently deleted. The archive
@@ -2510,8 +2516,10 @@ def create_app():
                 announce_operation_job(operation, match.group(1), Path(operation['operation_cwd']),
                                        {'SLURMY_HOST': operation['operation_host']})
         op = operations[key]
-        phase = ({'sync': 'Download results', 'sync_debug': 'Download debug results',
-                  'sync_starexec': 'Download StarExec-compatible results',
+        incremental = op.get('incremental')
+        phase = ({'sync': 'Download only new results' if incremental else 'Download all results',
+                  'sync_debug': 'Download details for debugging',
+                  'sync_starexec': 'Download only new results, in StarExec format' if incremental else 'Download all results, in StarExec format',
                   'stop': 'Stop job', 'resume': 'Resume unfinished solver-problem pairs',
                   'delete': 'Stop and delete job', 'cancel': 'Cancel SLURM task'}.get(op['label'])
                  or submission_phase(content))

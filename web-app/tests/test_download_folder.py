@@ -32,13 +32,15 @@ class DownloadFolderTests(unittest.TestCase):
             argv = run.call_args.args[0]
             self.assertEqual(argv[argv.index('--output') + 1], str(chosen / 'standard' / info['folder']))
             self.assertNotIn('--incremental', argv)
-            # "Download new results only" is the same download, incremental.
-            post('/api/jobs/finished/action', {'action': 'sync', 'incremental': True})
+            # "Download only new results" is the same download, incremental.
+            started = post('/api/jobs/finished/action', {'action': 'sync', 'incremental': True}).get_json()
             worker = app_module.threading.Thread.call_args.kwargs['target']
             with patch.object(app_module.subprocess, 'run', return_value=type('Result', (), {'returncode': 0})()) as run:
                 worker()
             argv = run.call_args.args[0]
             self.assertIn('--incremental', argv)
+            phase = client.get('/api/operations/' + started['id'] + '?host=datalab').get_json()['phase']
+            self.assertEqual(phase, 'Download only new results')
             self.assertEqual(argv[argv.index('--output') + 1], str(chosen / 'standard' / info['folder']))
             # A StarExec download uses TOP/starexec/JOB, with TOP holding the job's cache.
             response = post('/api/jobs/finished/action', {'action': 'sync_starexec'})

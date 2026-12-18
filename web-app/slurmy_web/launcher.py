@@ -130,6 +130,14 @@ def main(argv=None):
         from . import create_app
         app = create_app()
         app.config['PREFETCH_HARDWARE']()
+        # Logs of earlier operations (prepare, dispatch, download, …) accumulate, one per operation.
+        try:
+            from .app import STATE
+            removed = remove_old_operation_logs(STATE)
+            if removed:
+                print(f'Removed {removed} operation log(s) older than {OPERATION_LOG_DAYS} days.', flush=True)
+        except Exception as exc:
+            print(f'Could not tidy old operation logs: {exc}', flush=True)
         # Lock files of finished submissions accumulate, one per dispatched job.
         try:
             import local_dispatch
@@ -194,6 +202,26 @@ def main(argv=None):
     print(target)
     open_browser(target, 4.0 if restarted else 0.0)
     return 0
+
+
+OPERATION_LOG_DAYS = 7
+
+
+def remove_old_operation_logs(state, days=OPERATION_LOG_DAYS, now=None):
+    """Delete operation logs (STATE/<24 hex digits>.log) older than DAYS. Only the running
+    app shows an operation's log, so earlier runs' logs are kept just for a while, for
+    troubleshooting; server.log and the app's settings are never touched."""
+    cutoff = (time.time() if now is None else now) - days * 86400
+    removed = 0
+    for path in Path(state).glob('*.log'):
+        if not re.fullmatch(r'[0-9a-f]{24}\.log', path.name) or path.is_symlink():
+            continue
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink(); removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def entrypoint(argv=None):

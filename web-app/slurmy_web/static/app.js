@@ -682,6 +682,7 @@ $('#sync-folder')?.addEventListener('click',async event=>{closeSyncMenu();const 
 if(document.body.dataset.page==='job')showDownloadFolder();
 $('#sync-starexec')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec'});});
 // Incremental downloads: only what completed or changed since the previous download in that format.
+$('#sync-all')?.addEventListener('click',()=>{closeSyncMenu();$('#sync')?.click();});
 $('#sync-incremental')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync',incremental:true});});
 $('#sync-starexec-incremental')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec',incremental:true});});
 $('#stop-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'stop'}));

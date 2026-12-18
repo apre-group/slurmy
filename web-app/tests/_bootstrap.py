@@ -12,3 +12,8 @@ for path in (ROOT / "implementation", ROOT / "web-app", ROOT / "implementation/t
 os.environ['SLURMY_SITE'] = str(ROOT / 'implementation/tests/fixtures/site.json')
 for name in ('SLURMY_HOST', 'SLURMY_PARTITION', 'SLURMY_ACCOUNT', 'SLURMY_RESERVATION', 'SLURMY_TPTP_ROOT'):
     os.environ.pop(name, None)
+# Never write into the real web-app/.state (operations, hardware cache, settings).
+import atexit, shutil, tempfile
+_STATE = tempfile.mkdtemp(prefix='slurmy-test-state-')
+atexit.register(shutil.rmtree, _STATE, True)
+os.environ.setdefault('SLURMY_STATE_DIR', _STATE)

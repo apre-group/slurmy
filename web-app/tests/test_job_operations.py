@@ -70,7 +70,7 @@ class JobOperationTests(unittest.TestCase):
             worker()
         self.assertIn('--debug',run.call_args.args[0])
         operation=self.client.get('/api/operations/'+response.json['id']).json
-        self.assertEqual(operation['phase'],'Download debug results')
+        self.assertEqual(operation['phase'],'Download details for debugging')
 
     def test_starexec_download_uses_new_format_and_does_not_block_stop(self):
         response=self.action('sync_starexec')
@@ -80,7 +80,7 @@ class JobOperationTests(unittest.TestCase):
             worker()
         self.assertIn('--starexec',run.call_args.args[0]);self.assertNotIn('--verbose',run.call_args.args[0])
         operation=self.client.get('/api/operations/'+response.json['id']).json
-        self.assertEqual(operation['phase'],'Download StarExec-compatible results')
+        self.assertEqual(operation['phase'],'Download all results, in StarExec format')
         self.assertEqual(self.action('stop').status_code,202)
 
     def test_starexec_download_can_be_stopped_while_running(self):

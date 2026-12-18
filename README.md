@@ -356,20 +356,21 @@ folder is kept by renaming its folder to `JOB_DATE`, where `DATE` is when that
 folder was created. Downloading again only transfers what changed.
 
 The arrow menu offers:
-- **Download new results only**: like **Download**, but with only the results
+- **Download all results**: the same as the **Download** button.
+- **Download only new results**: like **Download**, but with only the results
   completed (or changed) since the previous download in this format.
-- **Debug download**: everything, including diagnostics, SLURM logs and plans.
-  `CONTENTS.txt` explains the layout. Needs rsync.
-- **Download StarExec-compatible results**: `JobNNNN_info.zip`, which unzips to
+- **Download all results, in StarExec format**: `JobNNNN_info.zip`, which unzips to
   `JobNNNN/JobNNNN_info.csv`, and `JobNNNN_output.zip`, which unzips to
   `JobNNNN_output/` with the solvers' outputs, as StarExec does. `NNNN` is a
   number derived from the job's ID.
-- **Download new StarExec-compatible results only**: the same, with only the
-  results completed (or changed) since the previous StarExec-compatible download.
+- **Download only new results, in StarExec format**: the same, with only the
+  results completed (or changed) since the previous StarExec-format download.
 - **Download web pages**: standalone copies of the Solver Results Summary and the
   Solver-Problem Pairs Table, with the job's data embedded (`index.html` links
   them). They open in any browser without Slurmy and keep sorting, filtering,
   paging and CSV export. The 3D plot and pair outputs are not included.
+- **Download details for debugging**: everything, including diagnostics, SLURM
+  logs and plans. `CONTENTS.txt` explains the layout. Needs rsync.
 - **Choose download folder…**: the job's `TOP` folder. It is remembered for the
   job, and offered for the next jobs of the same workflow. `TOP` also holds the
   job's download cache (in `TOP/.download-cache/`), which is how downloading

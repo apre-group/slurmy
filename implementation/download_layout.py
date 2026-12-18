@@ -8,6 +8,7 @@ the job's download cache (TOP/.download-cache), so another TOP means a full down
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import time
 
@@ -16,7 +17,7 @@ from remote_export import safe_name
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT = REPO / 'job-results'
 # The web app's record of chosen top-level folders, per job and per workflow.
-ROOTS_FILE = REPO / 'web-app' / '.state' / 'download-roots.json'
+ROOTS_FILE = Path(os.environ.get('SLURMY_STATE_DIR') or REPO / 'web-app' / '.state') / 'download-roots.json'
 TYPES = {'default': 'standard', 'debug': 'debug', 'starexec': 'starexec', 'web-pages': 'web-pages'}
 
 
