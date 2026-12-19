@@ -147,9 +147,14 @@ Examples cannot be edited; use **Copy** to make your own editable copy.
 
 **Your Workflows** lists the workflows you created, copied or uploaded; they are
 saved in `workflows/my-workflows/`. **Example Workflows** lists the supplied
-examples. Open a workflow by its name.
+examples. Open a workflow by its name. Hovering over a name for a moment shows an
+overview of the workflow: its solvers and their limits, problem and axiom
+sources (and any selection of problem names), limiter, SLURM and batch settings, and its latest job (once the Jobs page
+has loaded the job list). **Enter** opens the workflow; **Dismiss**, Escape or a
+click elsewhere closes the overview.
 
-- **New workflow** opens the workflow editor.
+- **New workflow** asks for the new workflow's name, then opens the workflow
+  editor.
 - **Upload workflow** imports a workflow downloaded as a `.slurmy.tgz` bundle,
   under a new name.
 - Each of your workflows has **Rename**, **Copy**, **Download** and **Delete**;
@@ -164,9 +169,10 @@ examples. Open a workflow by its name.
   Jobs created from a workflow are not affected by deleting it.
 
 A workflow's page shows its name, the number of solvers, its folder and when it
-was created, with these actions:
-- **Edit** (your workflows only) reopens the workflow editor.
-- **Copy**, **Download** and **Delete**, as on the Workflows page.
+was created. For your own workflows it is the first of six tabs: **1 · Jobs**
+(this page), then the editor's steps **2 · Solvers** to **6 · Save**, each of
+which opens the workflow editor at that step. Rename, copy, download and delete a
+workflow on the Workflows page. The page has:
 - **Job name** and **Prepare & dispatch job**; see **Running a job** below.
 - **Jobs Created from This Workflow** lists its jobs.
 - **Generated Workflow Files (for advanced users)** shows the files that define
@@ -183,14 +189,12 @@ was created, with these actions:
 <summary><strong>🌐 Creating and editing a workflow</strong></summary>
 <blockquote>
 
-**New workflow** (or **Edit** on one of your workflows) opens the workflow
-editor. Its six steps are shown as buttons at the top; **Continue →** and
+**New workflow** asks for the workflow's name (lowercase letters, numbers and
+hyphens), then opens the workflow editor; so does one of the steps on a
+workflow's page. Its steps are tabs at the top, after **1 · Jobs** (the
+workflow's page, which asks before leaving unsaved changes); **Continue →** and
 **← Back** move between them, and each section shows whether it is ready or
 still needs setup.
-
-**1 · Basics.** The workflow name (lowercase letters, numbers and hyphens), the
-SLURM partition, the SLURM account (Slurmy lists the accounts you belong to),
-and an optional SLURM reservation.
 
 **2 · Solvers.** **Workflow Defaults** holds the starting values for every
 solver: the solver-problem pair resources and the result postprocessor. Then add
@@ -232,7 +236,8 @@ your computer or on the cluster (when typing, prefix the path with `local:` or
 `cluster:`). Problems on the cluster, such as a TPTP library there (the site
 file's `tptp_root`), are never uploaded. **Select and Order Specific
 Filenames (optional)** restricts a source to listed problem names, typed in or
-read from files. **Axiom Sources for include Directives** says where TPTP
+read from files; with files, **Show the N problem names** lists the names read,
+in order. **Axiom Sources for include Directives** says where TPTP
 `include` directives find axioms; by default, the TPTP axioms on the cluster. It
 is optional: remove all axiom sources if no problem uses `include`.
 
@@ -243,6 +248,9 @@ output** adds the compute node's hardware and limits at the start of each pair's
 output.
 
 **5 · SLURM Settings.**
+- The SLURM partition, the maximum submitted SLURM tasks (see below), the SLURM
+  account (Slurmy lists the accounts you belong to), and an optional SLURM
+  reservation.
 - **Solver-problem pair order**: problem major (each problem across all solvers
   first), solver major (each solver across all problems first), or random.
 - **Solver-problem pairs per batch**: pairs in a batch run one after another;
@@ -276,6 +284,11 @@ progress** shows the progress of a running submission.
 
 Without a job name, Slurmy uses the workflow name, adding `(1)`, `(2)` and so on
 when that name is already taken.
+
+If the workflow uses a SLURM reservation, **Prepare & dispatch job** and
+**Dispatch prepared job** first check it on the cluster. A reservation that does
+not exist, has ended, or does not admit your user or account stops the dispatch;
+one that has not started yet, or is for another partition, asks before dispatching.
 
 Batches are submitted from your computer in short waves, as the cluster accepts
 them. **Keep your computer awake, the app running, and the cluster reachable

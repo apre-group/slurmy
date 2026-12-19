@@ -141,9 +141,9 @@ text.value='saved.p';initializeProblemNames(row,{problem_selection_mode:'files'}
         self.assertIn('class="problem-name-files" multiple data-optional="true" hidden',html)
         source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
         start=source.index(' async function validSection(){')
-        prefix=source[start:source.index("  if(step===1",start)]+'}'
+        prefix=source[start:source.index("  if(step===0",start)]+'}'
         script=r"""
-const assert=require('assert');let step=2;
+const assert=require('assert');let step=1;  // Problems
 const mode={value:'files'},picker={validationMessage:'',_reading:false},text={value:''};
 const row={querySelector:key=>({'.problem-names-mode':mode,'.problem-name-files':picker,'[name="problem_selection"]':text}[key])};
 const document={querySelectorAll:()=>[row]};

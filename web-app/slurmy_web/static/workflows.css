@@ -814,3 +814,32 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .status-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
 #remote-data #connection::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border: 2px solid transparent; border-radius: 50%; vertical-align: -1px; }
 .job-archived {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+/* A workflow page's links into the editor look like the editor's own steps. */
+.workflow-edit-steps .steps { flex: 1; margin: 0; }
+.workflow-edit-steps .steps li > a { display: block; padding: 12px 16px; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
+.workflow-edit-steps .steps li > a:hover { color: var(--green); border-bottom-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.workflow-edit-steps .steps li > span { display: block; padding: 12px 16px; border-bottom: 2px solid var(--green); color: var(--green); font-size: 12px; font-weight: 700; }
+.steps li.jobs-tab > a, .steps li.jobs-tab > span { display: block; padding: 12px 16px; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
+.steps li.jobs-tab > a:hover { color: var(--green); border-bottom-color: var(--green); }
+.steps li.jobs-tab > span { opacity: .55; cursor: default; }
+.dispatch-controls .slurm-summary { flex-basis: 100%; margin: 0; text-align: right; font-size: 12px; }
+/* Workflows page: a workflow's overview, shown when hovering over its name. */
+.workflow-summary { position: absolute; z-index: 50; max-height: 70vh; overflow: auto; padding: 16px 18px; font-size: 13px; box-shadow: 0 12px 32px #0003; }
+.workflow-summary h3 { margin: 0; font-size: 15px; }
+.workflow-summary h4 { margin: 14px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.workflow-summary p { margin: 2px 0; }
+.workflow-summary table { width: 100%; border-collapse: collapse; }
+.workflow-summary th, .workflow-summary td { padding: 2px 8px 2px 0; text-align: left; font-weight: 400; vertical-align: top; }
+.workflow-summary-solvers { margin-top: 12px; }
+.workflow-summary-solvers tr:first-child th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.workflow-summary-solvers td:not(:first-child) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.workflow-summary-settings th { width: 70px; padding-left: 8px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.workflow-summary-settings th, .workflow-summary-settings td { border-bottom: 1px solid var(--line); }
+.workflow-summary-sources { margin-top: 12px; }
+.workflow-summary-sources td { word-break: break-all; }
+.workflow-summary-selection { display: block; color: var(--muted); word-break: normal; }
+.workflow-summary-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.problem-name-preview { margin: 4px 0 8px; font-size: 13px; }
+.problem-name-preview summary { cursor: pointer; color: var(--muted); }
+.problem-name-preview ol { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 6px 10px 6px 42px; border: 1px solid var(--line); border-radius: var(--control-radius, 6px); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.workflow-summary-group { margin-top: 12px; }

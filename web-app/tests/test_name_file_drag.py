@@ -17,7 +17,7 @@ class Element {
  constructor(){this.children=[];this.events={};this.style={cssText:''};this.classList={add(){},remove(){}};}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
  remove(){if(this.parent){this.parent.children.splice(this.parent.children.indexOf(this),1);this.parent=null;}}
- replaceChildren(){for(const n of [...this.children])n.remove();}
+ replaceChildren(...nodes){for(const n of [...this.children])n.remove();this.append(...nodes);}
  before(n){n.remove();n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this),0,n);}
  after(n){n.remove();n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n);}
  setAttribute(){} removeAttribute(){} addEventListener(k,f){this.events[k]=f;}
@@ -28,10 +28,12 @@ class Element {
 }
 const list=new Element(),text={value:'',dispatchEvent(){}},picker={setCustomValidity(){}},status={};
 const document={createElement:()=>new Element(),elementFromPoint:()=>null};
-const row={_nameFiles:[{name:'A',content:'A.p'},{name:'B',content:'B.p'},{name:'C',content:'C.p'}],querySelector(s){return s==='.problem-name-file-list'?list:s==='[name="problem_selection"]'?text:s==='.problem-name-files'?picker:s==='.problem-names-status'?status:{};}};
+const row={_nameFiles:[{name:'A',content:'A.p'},{name:'B',content:'B.p'},{name:'C',content:'C.p'}],querySelector(s){return s==='.problem-name-file-list'?list:s==='[name="problem_selection"]'?text:s==='.problem-name-files'?picker:s==='.problem-names-status'?status:s==='.problem-name-preview'?preview:{};}};
+const preview={hidden:true,summary:{},items:new Element(),querySelector(s){return s==='summary'?this.summary:this.items;}};
 async function validatePath(){}
 '''+helpers+r'''
 renderNameFiles(row);
+assert.equal(preview.hidden,false);assert.equal(preview.summary.textContent,'Show the 3 problem names, in order');assert.equal(preview.items.children.length,3);
 const event=(x)=>({button:0,isPrimary:true,pointerId:1,clientX:x,clientY:10,target:{closest:()=>null}});
 let item=list.children[0];item.events.pointerdown(event(10));item.events.pointermove(event(390));
 assert(item.visible);assert.equal(item.style.left,'380px');

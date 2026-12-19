@@ -698,8 +698,29 @@ function fitJobName(){const input=$('#new-job-name');if(input)input.style.width=
 {const input=$('#new-job-name');if(input){fitJobName();input.addEventListener('input',()=>{input.dataset.edited=input.value.trim()?'true':'';fitJobName();});}}
 function workflowAction(action){closeSubmitMenu();startOperation('/api/workflow/action?'+params({directory:document.body.dataset.directory}),{action,name:(input=>input&&(input.dataset.edited||input.dataset.defaultLoaded)?input.value:'')($('#new-job-name'))});}
 $('#prepare')?.addEventListener('click',()=>workflowAction('prepare'));
-$('#submit')?.addEventListener('click',()=>workflowAction('prepare-submit'));
-$('#submit-only')?.addEventListener('click',()=>workflowAction('submit'));
+// Dispatching with a SLURM reservation: check first that it exists, is current, and admits you.
+async function reservationReady(button){
+ const directory=document.body.dataset.directory;if(!directory)return true;
+ const label=button?.textContent;if(button){button.disabled=true;button.textContent='Checking reservation…';}
+ try{
+  const result=await api('/api/workflow/reservation-check?'+params({directory}));
+  if(!result.reservation)return true;
+  if(result.unavailable){
+   return await SlurmyDialog.choose({title:'Reservation Not Checked',message:`${result.unavailable} Dispatch anyway? SLURM rejects the job if reservation ${result.reservation} cannot be used.`,choices:[{value:'go',label:'Dispatch anyway'}]})==='go';
+  }
+  if(result.errors.length){
+   await SlurmyDialog.inform({title:'Reservation Cannot Be Used',message:result.errors.join(' ')+' Change or remove the reservation in 5 · SLURM Settings, then dispatch again.'});
+   return false;
+  }
+  if(result.warnings.length){
+   return await SlurmyDialog.choose({title:'Check the Reservation',message:result.warnings.join(' ')+' Dispatch anyway?',choices:[{value:'go',label:'Dispatch'}]})==='go';
+  }
+  return true;
+ }catch(error){notice(error.message);return false;}
+ finally{if(button){button.disabled=false;button.textContent=label;}}
+}
+$('#submit')?.addEventListener('click',async event=>{if(await reservationReady(event.currentTarget))workflowAction('prepare-submit');});
+$('#submit-only')?.addEventListener('click',async()=>{closeSubmitMenu();if(await reservationReady($('#submit')))workflowAction('submit');});
 async function renameWorkflow(directory,name,control){
  if(control.disabled)return;
  control.disabled=true;
@@ -711,6 +732,18 @@ async function renameWorkflow(directory,name,control){
  }catch(error){notice(error.message);}finally{control.disabled=false;}
 }
 document.querySelectorAll('.rename-workflow').forEach(control=>control.addEventListener('click',()=>renameWorkflow(control.dataset.directory,control.dataset.name,control)));
+// A new workflow starts by naming it; the editor then opens at its first step.
+window.askNewWorkflowName=async existing=>{
+ const taken=new Set(existing||[]);
+ return SlurmyDialog.text({title:'New Workflow',message:'Name the new workflow. It is saved in workflows/my-workflows under this name; you can rename it later on the Workflows page.',acceptLabel:'Create workflow',
+  input:{label:'Workflow name',value:'',placeholder:'my-workflow',maxLength:100,
+   validate:value=>!/^[a-z0-9][a-z0-9-]*$/.test(value)?'Use lowercase letters, numbers, and hyphens, starting with a letter or number.':taken.has(value)?'A workflow with this name already exists.':''}});
+};
+$('#new-workflow')?.addEventListener('click',async event=>{
+ let existing=[];try{existing=JSON.parse(event.currentTarget.dataset.existingNames||'[]');}catch{}
+ const name=await window.askNewWorkflowName(existing);
+ if(name)location.href='/new?'+params({name});
+});
 async function duplicateWorkflow(directory,workflowName,control){
  if(control.disabled)return;
  control.disabled=true;

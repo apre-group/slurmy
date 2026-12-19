@@ -1,6 +1,8 @@
 'use strict';
 if(document.body.dataset.page==='new'){
- const form=$('#builder');let step=0;
+ const form=$('#builder');
+ // ?step=N opens the editor at that step (from the workflow page's step links).
+ let step=Math.max(0,Math.min(4,Number(new URLSearchParams(location.search).get('step'))||0));
  const SZS_FOLDER=`${document.body.dataset.repoRoot}/implementation/postprocessors`,SZS_INVOCATION='python3 SZS.py {{stdout}} {{stderr}}';
  // Hardware does not change: remembered values come with the page; one lookup per host/partition serves every card.
  const threadSupport=new Map(),knownHardware=JSON.parse(document.getElementById('builder-hardware')?.textContent||'{}');
@@ -63,6 +65,8 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);if(node?.closest?.('#workflow-defaults'))openWorkflowDefaults();}
  function configurationTitle(card){const name=card.querySelector('[name="solver_name"]').value.trim(),caption=$('h3',card);const toggle=$('.collapse-toggle',caption);caption.textContent=name||'New solver';if(toggle){toggle.setAttribute('aria-label',`${card.classList.contains('collapsed')?'Expand':'Collapse'} ${caption.textContent}`);caption.prepend(toggle);}}
  function nameFileContents(files){return files.map(file=>file.content).join('\n');}
+ // Line endings as a text box keeps them, so names read from a Windows-style file still match their files when the workflow is opened again.
+ function nameText(text){return String(text||'').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');}
 function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?'Read again from disk when saving and dispatching.':'';}
  function renderNameFiles(row){
   const list=row.querySelector('.problem-name-file-list');if(!list)return;
@@ -155,6 +159,13 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
     item.addEventListener('lostpointercapture', clearDrag);
    item.append(name,remove);list.append(item);
   }
+  const preview=row.querySelector('.problem-name-preview');
+  if(preview){
+   const names=[...new Set(nameFileContents(row._nameFiles||[]).split('\n').map(line=>line.trim()).filter(Boolean))];
+   preview.hidden=!names.length;
+   preview.querySelector('summary').textContent=`Show the ${names.length.toLocaleString()} problem name${names.length===1?'':'s'}, in order`;
+   const items=preview.querySelector('ol');items.replaceChildren(...names.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));
+  }
  }
  function initializeProblemNames(row,values){
   const mode=row.querySelector('.problem-names-mode');if(!mode)return;
@@ -163,8 +174,9 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   row._namesMode=mode.value;row._namesDraft=mode.value==='names'?text.value:'';row._filesDraft=mode.value==='files'?text.value:'';
   row.querySelector('.problem-names-files').hidden=mode.value!=='files';row.querySelector('.problem-names-text').hidden=mode.value!=='names';
   if(mode.value==='disabled')text.value='';
-  row._nameFiles=Array.isArray(values?.problem_selection_files)?values.problem_selection_files.filter(file=>typeof file?.name==='string'&&typeof file?.content==='string').map(file=>({name:file.name,content:file.content,...(typeof file.path==='string'&&file.path?{path:file.path}:{})})):[];
-  if(mode.value==='files'&&nameFileContents(row._nameFiles)!==text.value)row._nameFiles=text.value?[{name:'Saved names',content:text.value}]:[];
+  const selection=row.querySelector('.problem-filename-selection');if(selection)selection.open=mode.value!=='disabled';  // Open when the source has a selection of names.
+  row._nameFiles=Array.isArray(values?.problem_selection_files)?values.problem_selection_files.filter(file=>typeof file?.name==='string'&&typeof file?.content==='string').map(file=>({name:file.name,content:nameText(file.content),...(typeof file.path==='string'&&file.path?{path:file.path}:{})})):[];
+  if(mode.value==='files'&&nameFileContents(row._nameFiles)!==nameText(text.value)){const names=row._nameFiles.map(file=>file.name).join(', ');row._nameFiles=text.value?[{name:names?`Saved names (from ${names})`:'Saved names',content:nameText(text.value)}]:[];}
   renderNameFiles(row);
   if(mode.value==='files')row.querySelector('.problem-names-status').textContent=nameFilesStatus(row);
   mode.refreshShell?.();
@@ -353,7 +365,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const finish=beginWork('Reading file of problem names…');
   try{
    const file=await api('/api/name-file',{path:result.path});
-   row._nameFiles=(row._nameFiles||[]).concat([{name:file.name,path:file.path,content:file.content}]);
+   row._nameFiles=(row._nameFiles||[]).concat([{name:file.name,path:file.path,content:nameText(file.content)}]);
    text.value=nameFileContents(row._nameFiles);row._filesDraft=text.value;renderNameFiles(row);
    picker.setCustomValidity('');status.textContent=nameFilesStatus(row);
    text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));
@@ -445,7 +457,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const problems=['problem-selection','axiom-selection'].every(id=>$('#'+id)?.dataset.state==='valid');
   const limiter=['limiter-invocation-section','limiter-build-section'].every(id=>$('#'+id)?.dataset.state==='valid');
   const review=Number(rootValue('batch_size'))>0&&Number(rootValue('max_outstanding'))>0&&['problem-major','solver-major','random'].includes(rootValue('pair_order'));
-  [basics,solvers,problems,limiter,review,review].forEach((valid,index)=>{const tab=$('#steps li:nth-child('+(index+1)+')');if(tab)tab.dataset.state=valid?'valid':'invalid';});
+  [solvers,problems,limiter,review&&basics,review&&basics].forEach((valid,index)=>{const tab=$('#steps li:nth-child('+(index+2)+')');if(tab)tab.dataset.state=valid?'valid':'invalid';});
  }
  function visibility(){
   const mode=rootValue('mode');document.querySelectorAll('[data-mode]').forEach(n=>n.hidden=n.dataset.mode!==mode);const problemGlobs=$('#problem-glob-selection');if(problemGlobs)problemGlobs.hidden=mode==='jobpairs';else $('#problem-selection').hidden=mode==='jobpairs';
@@ -817,7 +829,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const finish=beginWork('Reading files of problem names…');
   try{
    const contents=await Promise.all(files.map(file=>file.text()));if(picker._request!==request)return;
-   row._nameFiles=(row._nameFiles||[]).concat(files.map((file,index)=>({name:file.name,content:contents[index].replace(/^\uFEFF/,'')})));
+   row._nameFiles=(row._nameFiles||[]).concat(files.map((file,index)=>({name:file.name,content:nameText(contents[index])})));
    text.value=nameFileContents(row._nameFiles);row._filesDraft=text.value;renderNameFiles(row);picker.value='';
    picker.setCustomValidity('');status.textContent=nameFilesStatus(row);
    text.dispatchEvent(new Event('input',{bubbles:true}));await validatePath(row.querySelector('[name="glob"]'));
@@ -933,10 +945,10 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  form.addEventListener('input',event=>{
   if(event.target===batchInput)return;
   ++batchRequest;lastBatchSuggestion=null;lastBatchPlan=null;updateBatchTimeWarning();clearTimeout(batchTimer);
-  if(step===4)batchTimer=setTimeout(suggestBatchSize,400);
+  if(step===3)batchTimer=setTimeout(suggestBatchSize,400);
  });
- form.addEventListener('change',event=>{if(event.target!==batchInput&&step===4){++batchRequest;clearTimeout(batchTimer);batchTimer=setTimeout(suggestBatchSize,400);}});
- function renderStep(){form.classList.toggle('save-step',step===5);$('#step-count').hidden=step===5;sections.forEach((s,i)=>s.hidden=i!==step);document.querySelectorAll('#steps li').forEach((n,i)=>{n.classList.toggle('current',i===step);const tab=$('button',n);if(i===step)tab.setAttribute('aria-current','step');else tab.removeAttribute('aria-current');});$('#builder-back').hidden=step===0;$('#builder-next').hidden=step===5;$('#builder-save').hidden=step!==5;$('#builder-save-note').hidden=step!==5;text('#step-count',`Step ${step+1} of 6`);$('#builder-error').hidden=true;if(step===4)suggestBatchSize();}
+ form.addEventListener('change',event=>{if(event.target!==batchInput&&step===3){++batchRequest;clearTimeout(batchTimer);batchTimer=setTimeout(suggestBatchSize,400);}});
+ function renderStep(){form.classList.toggle('save-step',step===4);$('#step-count').hidden=step===4;sections.forEach((s,i)=>s.hidden=i!==step);document.querySelectorAll('#steps li:not(.jobs-tab)').forEach((n,i)=>{n.classList.toggle('current',i===step);const tab=$('button',n);if(i===step)tab.setAttribute('aria-current','step');else tab.removeAttribute('aria-current');});$('#builder-back').hidden=step===0;$('#builder-next').hidden=step===4;$('#builder-save').hidden=step!==4;$('#builder-save-note').hidden=step!==4;text('#step-count',`Step ${step+2} of 6`);$('#builder-error').hidden=true;const pathsHelp=$('#paths-help');if(pathsHelp)pathsHelp.hidden=step>2;if(step===3)suggestBatchSize();}
  function showError(error){text('#builder-error',error.message);$('#builder-error').hidden=false;}
  async function waitForPlacement(card){
   const input=card.querySelector('[name="threads_per_core"]');
@@ -967,7 +979,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   acceptedBatchWarning=JSON.stringify(payload());
  }
  async function validSection(){
-  if(step===2)for(const row of document.querySelectorAll('#globs .glob-row')){
+  if(step===1)for(const row of document.querySelectorAll('#globs .glob-row')){
    if(row.querySelector('.problem-names-mode').value!=='files')continue;
    const picker=row.querySelector('.problem-name-files');
    if(picker._reading)throw new Error('Wait for the selected name files to finish loading.');
@@ -975,24 +987,24 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
    if(!row.querySelector('[name="problem_selection"]').value.trim())throw new Error('Add a non-empty file of problem names, or choose All matched problems.');
   }
 
-  if(step===1&&rootValue('mode')==='interactive'&&!$('#configurations .configuration'))throw new Error('Add a solver or copy one from an existing workflow before continuing.');
-  if(step===1&&rootValue('mode')==='interactive')await Promise.all([...document.querySelectorAll('.configuration,#workflow-resources')].map(waitForPlacement));
-  if(step===1&&rootValue('mode')==='interactive'){updateWorkflowResources(workflowResources);if(workflowResources.dataset.state!=='valid'){openWorkflowDefaults();workflowResources.querySelector('input,select')?.focus();throw new Error('Complete the workflow solver-problem pair resources before continuing.');}}
-  if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration'))await validateEnvironment(card);
-  if(step===1&&rootValue('mode')==='interactive'&&!await validatePostprocessor($('#workflow-postprocessing'))){openWorkflowDefaults();throw new Error('Correct the workflow postprocessor folder and command.');}
+  if(step===0&&rootValue('mode')==='interactive'&&!$('#configurations .configuration'))throw new Error('Add a solver or copy one from an existing workflow before continuing.');
+  if(step===0&&rootValue('mode')==='interactive')await Promise.all([...document.querySelectorAll('.configuration,#workflow-resources')].map(waitForPlacement));
+  if(step===0&&rootValue('mode')==='interactive'){updateWorkflowResources(workflowResources);if(workflowResources.dataset.state!=='valid'){openWorkflowDefaults();workflowResources.querySelector('input,select')?.focus();throw new Error('Complete the workflow solver-problem pair resources before continuing.');}}
+  if(step===0&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration'))await validateEnvironment(card);
+  if(step===0&&rootValue('mode')==='interactive'&&!await validatePostprocessor($('#workflow-postprocessing'))){openWorkflowDefaults();throw new Error('Correct the workflow postprocessor folder and command.');}
   const inputs=[...sections[step].querySelectorAll('input,textarea,select')].filter(n=>n.type!=='hidden'&&!n.closest('[hidden]'));
   for(const input of inputs){if(!input.value.trim()&&!input.dataset.optional){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.focus();throw new Error('Fill in each visible setting before continuing.');}if(!input.checkValidity()){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;input.reportValidity();throw new Error('Please correct the highlighted field.');}}
   for(const input of inputs.filter(n=>n.dataset.path&&n.value.trim())){if(input.dataset.validated!==input.value&&!await validatePath(input)){const details=input.closest('.solver-card-section,.problem-card-section,.limiter-card-section');revealCard(input);if(details)details.open=true;throw new Error('Correct the path highlighted above.');}}
-  if(step===1&&rootValue('mode')==='interactive'){syncGlobalPostprocessor();if($('#workflow-postprocessing').dataset.state!=='valid'){openWorkflowDefaults();throw new Error('Complete workflow postprocessing before continuing.');}}
-  if(step===1&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration')){
+  if(step===0&&rootValue('mode')==='interactive'){syncGlobalPostprocessor();if($('#workflow-postprocessing').dataset.state!=='valid'){openWorkflowDefaults();throw new Error('Complete workflow postprocessing before continuing.');}}
+  if(step===0&&rootValue('mode')==='interactive')for(const card of document.querySelectorAll('.configuration')){
    if(!await validatePostprocessor(card)){revealCard(card);const section=card.querySelector('[data-solver-section="postprocessing"]');section.open=true;throw new Error('Correct the custom postprocessor folder and command.');}
    if(!await validateSolverCommand(card)){revealCard(card);throw new Error('Correct the solver executable highlighted under Invocation.');}
    updateSolverStatus(card);const section=card.querySelector('.solver-card-section[data-state="invalid"]');if(section&&!section.hidden){revealCard(card);section.open=true;section.querySelector('input,textarea,select')?.focus();throw new Error('Complete the highlighted solver section before continuing.');}
   }
-  if(step===1&&rootValue('mode')==='interactive'&&[...document.querySelectorAll('#configurations .configuration')].some(card=>card.dataset.state==='invalid')){document.querySelectorAll('#configurations .configuration[data-state="invalid"]').forEach(revealCard);throw new Error('Give each solver a distinct name.');}
-  if(step===2){updateProblemStatus();const section=sections[step].querySelector('.problem-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted problem or axiom section before continuing.');}}
-  if(step===4||step===5)await checkSubmissionFit();
-  if(step===3){updateLimiterStatus();const section=sections[step].querySelector('.limiter-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted limiter section before continuing.');}}
+  if(step===0&&rootValue('mode')==='interactive'&&[...document.querySelectorAll('#configurations .configuration')].some(card=>card.dataset.state==='invalid')){document.querySelectorAll('#configurations .configuration[data-state="invalid"]').forEach(revealCard);throw new Error('Give each solver a distinct name.');}
+  if(step===1){updateProblemStatus();const section=sections[step].querySelector('.problem-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted problem or axiom section before continuing.');}}
+  if(step===3||step===4)await checkSubmissionFit();
+  if(step===2){updateLimiterStatus();const section=sections[step].querySelector('.limiter-card-section[data-state="invalid"]');if(section){section.open=true;throw new Error('Complete the highlighted limiter section before continuing.');}}
  }
  let navigating=false;
  async function navigate(target){if(navigating||target===step)return;navigating=true;const finish=beginWork('Checking this step before continuing…');const tabs=[...document.querySelectorAll('#steps button')];tabs.forEach(tab=>tab.disabled=true);$('#builder-next').disabled=true;
@@ -1000,10 +1012,24 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   catch(error){if(error.cancelled)notice(error.message);else showError(error);}finally{finish();navigating=false;tabs.forEach(tab=>tab.disabled=false);$('#builder-next').disabled=false;}
  }
  document.querySelectorAll('#steps button').forEach((tab,index)=>tab.addEventListener('click',()=>navigate(index)));
- batchInput.addEventListener('change',async()=>{if(step!==4||navigating||!batchInput.checkValidity())return;try{await checkSubmissionFit();}catch(error){showError(error);}});
+ batchInput.addEventListener('change',async()=>{if(step!==3||navigating||!batchInput.checkValidity())return;try{await checkSubmissionFit();}catch(error){showError(error);}});
  $('#builder-back').addEventListener('click',()=>{step--;renderStep();});
  $('#builder-next').addEventListener('click',()=>navigate(step+1));
- $('#builder-save').addEventListener('click',async()=>{const save=$('#builder-save');save.disabled=true;const finish=beginWork('Saving the complete workflow and solver-problem pair list…');try{await validSection();const current=payload();const endpoint=editing?'/api/workflows/update?stream=1&'+params({directory:context.dataset.directory}):'/api/workflows?stream=1';const data=await streamBuilder(endpoint,current,finish.update);location.href='/workflow?'+new URLSearchParams({host:current.host,directory:data.directory});}catch(error){if(error.cancelled)notice(error.message);else showError(error);save.disabled=false;}finally{finish();}});
+ $('#builder-save').addEventListener('click',async()=>{if(!rootValue('name').trim()){showError(new Error('This workflow has no name. Start again from New workflow on the Workflows page.'));return;}const save=$('#builder-save');save.disabled=true;const finish=beginWork('Saving the complete workflow and solver-problem pair list…');try{await validSection();const current=payload();const endpoint=editing?'/api/workflows/update?stream=1&'+params({directory:context.dataset.directory}):'/api/workflows?stream=1';const data=await streamBuilder(endpoint,current,finish.update);location.href='/workflow?'+new URLSearchParams({host:current.host,directory:data.directory});}catch(error){if(error.cancelled)notice(error.message);else showError(error);save.disabled=false;}finally{finish();}});
  form.addEventListener('input',updateStepStates);form.addEventListener('change',updateStepStates);
  form.addEventListener('submit',e=>e.preventDefault());renderStep();updateStepStates();
+ // A new workflow's name comes from New workflow (?name=…), or is asked for here.
+ if(!editing){
+  const field=form.querySelector('[name="name"]'),requested=new URLSearchParams(location.search).get('name');
+  if(requested&&/^[a-z0-9][a-z0-9-]*$/.test(requested)){field.value=requested;updateStepStates();}
+  else (async()=>{let existing=[];try{existing=JSON.parse(document.body.dataset.existingNames||'[]');}catch{}
+   const name=await window.askNewWorkflowName?.(existing);
+   if(!name){location.href='/workflows?'+params({});return;}
+   field.value=name;updateStepStates();})();
+ }
+ // 1 · Jobs leaves the editor for the workflow's page: ask first if there are unsaved changes.
+ let changed=false;form.addEventListener('input',()=>changed=true);form.addEventListener('change',()=>changed=true);
+ $('#jobs-tab')?.addEventListener('click',async event=>{if(!changed)return;event.preventDefault();const href=event.currentTarget.href;
+  const choice=await SlurmyDialog.choose({title:'Leave Without Saving?',message:'Your changes to this workflow have not been saved. Use 6 · Save to keep them.',choices:[{value:'leave',label:'Leave without saving',danger:true}]});
+  if(choice==='leave')location.href=href;});
 }

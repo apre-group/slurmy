@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import tarfile
 from datetime import datetime
 
@@ -1062,6 +1063,68 @@ def create_app():
         return dict(solvers=solver_count,
                     problems=len(problems) if pairs is not None else None)
 
+    @app.get('/api/workflows/summary')
+    def workflow_summary():
+        """A quick overview of a workflow for the Workflows page, from its saved files and the
+        jobs list as last fetched (never a new cluster query)."""
+        path = directory()
+        data = workflows.decisions(path, check_paths=False)
+        counts = workflow_counts(path)
+        def limits(row):
+            return dict(name=row.get('solver_name') or Path(str(row.get('command', '')).split(' ')[0]).name,
+                        wc=row.get('wc_limit'), cpu=row.get('cpu_limit'), memory=row.get('mem_limit'), cores=row.get('cores'))
+        limiter = str(data.get('limiter') or '')
+        limiter_name = Path(limiter.split(' ')[0].strip("'\"")).name if limiter else ''
+        jobs = []
+        value = cache.peek((host(), None))
+        if value is not None:
+            linked = {str(path), *json.loads((workflows.definition_path(path)).read_text(encoding='utf-8')).get('_previous_directories', [])} \
+                if workflows.definition_path(path).is_file() else {str(path)}
+            for job in value.jobs:
+                if current_workflow_directory(job.metadata.get('workflow_directory', '')) in linked:
+                    jobs.append(dict(name=job_name_parts(job)[2], state=job.state, percent=round(job.percent or 0, 1),
+                                     created=time.strftime('%Y-%m-%d %H:%M', time.localtime(job.created_epoch)) if job.created_epoch else ''))
+        jobs.sort(key=lambda job: job['created'], reverse=True)
+        from problem_selection import names as selected_names
+        globs, selections = list(data.get('globs') or []), list(data.get('problem_selections') or [])
+        name_files, modes = list(data.get('problem_selection_files') or []), list(data.get('problem_selection_modes') or [])
+        def problem_source(index, source):
+            try:
+                chosen = selected_names(selections[index]) if index < len(selections) else []
+            except ValueError:
+                chosen = []
+            files = [str(part.get('name') or Path(part.get('path', '')).name) for part in (name_files[index] if index < len(name_files) and isinstance(name_files[index], list) else [])
+                     if isinstance(part, dict)] if index < len(modes) and modes[index] == 'files' else []
+            return dict(source=source, selected=len(chosen), name_files=[name for name in files if name and name != 'Saved names'])
+        return jsonify(name=path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name,
+                       example=path.parent != workflows.USER_RUNS, created=created_label(path),
+                       solver_count=counts.get('solvers'), problem_count=counts.get('problems'),
+                       solvers=[limits(row) for row in data.get('configurations') or []][:12],
+                       more_solvers=max(0, len(data.get('configurations') or []) - 12),
+                       problems=[problem_source(index, source) for index, source in enumerate(globs[:6])], more_problems=max(0, len(globs) - 6),
+                       explicit_pairs=data.get('mode') == 'jobpairs',
+                       axioms=list(data.get('axiom_globs') or [])[:4],
+                       limiter=limiter_name, partition=data.get('partition') or '', max_tasks=data.get('max_outstanding') or '',
+                       account=data.get('account') or '', reservation=data.get('reservation') or '',
+                       batch_size=data.get('batch_size') or '', pair_order=data.get('pair_order') or '',
+                       jobs_known=value is not None, job_count=len(jobs), latest_job=jobs[0] if jobs else None,
+                       url='/workflow?' + urllib.parse.urlencode(dict(directory=str(path), host=host())))
+
+    @app.get('/api/workflow/reservation-check')
+    def workflow_reservation_check():
+        """Before dispatching: does the workflow's SLURM reservation exist, and may this user use it now?"""
+        path = directory()
+        data = workflows.decisions(path, check_paths=False)
+        reservation = data.get('reservation') or ''
+        if not reservation or host() == 'local':
+            return jsonify(reservation='', errors=[], warnings=[])
+        import reservations
+        try:
+            result = reservations.check(host(), reservation, data.get('account') or '', data.get('partition') or '')
+        except RuntimeError as exc:
+            return jsonify(reservation=reservation, errors=[], warnings=[], unavailable=str(exc))
+        return jsonify(reservation=reservation, **result)
+
     @app.get('/workflow')
     def workflow():
         path = directory()
@@ -1071,8 +1134,15 @@ def create_app():
                  FILES if workflow_file(path, name).is_file()}
         name = path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name
         created = created_label(path)
+        # The SLURM settings, summarised under Prepare & dispatch job.
+        try:
+            data = workflows.decisions(path, check_paths=False)
+            slurm = dict(partition=data.get('partition') or '', max_tasks=data.get('max_outstanding') or '',
+                         account=data.get('account') or '', reservation=data.get('reservation') or '')
+        except Exception:
+            slurm = None
         return page('experiment.html', directory=str(path), name=name, created=created, files=files,
-                    counts=workflow_counts(path),
+                    counts=workflow_counts(path), slurm=slurm,
                     base=str(workflows.USER_RUNS.resolve()) + os.sep,
                     prepared=(path / 'submit.sh').is_file())
 
@@ -1082,8 +1152,9 @@ def create_app():
 
     @app.get('/new')
     def new():
+        existing = sorted(path.name for path in workflows.USER_RUNS.iterdir() if (path / 'Makefile').is_file()) if workflows.USER_RUNS.is_dir() else []
         return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=None, editing=False,
-                    known_hardware=known_hardware())
+                    known_hardware=known_hardware(), existing_names=existing)
 
     @app.get('/api/solver-configurations')
     def solver_configurations():

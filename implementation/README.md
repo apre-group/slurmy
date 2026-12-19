@@ -542,7 +542,7 @@ placement setting. Source builds translate SLURM duration syntax to API minutes.
 
 ## SLURM Accounts
 
-On Basics, **SLURM account** selects the account used for worker and
+In SLURM Settings, **SLURM account** selects the account used for worker and
 build jobs. Leave it blank for the cluster default, or enter an account your user
 has an association with, e.g. `research`. The Makefile equivalent is
 `SLURMY_ACCOUNT := research`, and the site file's `account` sets a default.
