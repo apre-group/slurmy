@@ -35,6 +35,22 @@ class SequentialBatchTests(unittest.TestCase):
         generate(pairs,root/'building.txt',root/'limiter.txt',batch_size=size,pair_order=pair_order)
         return root/'submit.sh.files'
 
+    def test_copied_scripts_import_from_the_job_files_alone(self):
+        """Each Python file copied into submit.sh.files finds its modules there (e.g. site_config for slurm_api)."""
+        with tempfile.TemporaryDirectory() as folder:
+            assets = self.prepare(Path(folder), [(False, False)], 100)
+            copied = sorted(assets.glob('*.py')) + sorted(assets.glob('builds/*.py'))
+            self.assertIn(assets/'site_config.py', copied)
+            for script in copied:
+                with self.subTest(script=script.relative_to(assets)):
+                    result = subprocess.run(['python3', '-I', '-c', f'import sys; sys.path.insert(0, {str(script.parent)!r}); '
+                                             f'import importlib.util as u; s=u.spec_from_file_location("m", {str(script)!r}); '
+                                             'm=u.module_from_spec(s); sys.argv=["m", "--help"]; '
+                                             'exec(compile(open(s.origin).read().split("\\nif __name__")[0], s.origin, "exec"), m.__dict__)'],
+                                            capture_output=True, text=True, cwd=folder,
+                                            env={**os.environ, 'SLURMY_SITE': str(Path(folder)/'missing-site.json')})
+                    self.assertNotIn('ModuleNotFoundError', result.stderr, result.stderr)
+
     def test_dedicated_requests_still_pack_100_pairs_per_batch(self):
         for flags in [(False,False), (True,False), (False,True), (True,True)]:
             with self.subTest(flags=flags), tempfile.TemporaryDirectory() as folder:

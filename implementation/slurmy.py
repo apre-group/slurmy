@@ -590,6 +590,9 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         shutil.copyfile(REPO / "implementation/slurm_api.py", assets / "slurm_api.py")
         shutil.copyfile(REPO / "implementation/local_dispatch.py", assets / "local_dispatch.py")
         shutil.copyfile(REPO / "implementation/ssh_transport.py", assets / "builds/ssh_transport.py")
+        # slurm_api.py and the build driver read the site file (~/.config/slurmy/site.json) through this.
+        for target in (assets / "site_config.py", assets / "builds/site_config.py"):
+            shutil.copyfile(REPO / "implementation/site_config.py", target)
         shutil.copyfile(REPO / "implementation/package_inputs.py", assets / "package_inputs.py")
         if axioms:
             shutil.copy2(REPO / 'implementation/prepare_axioms.py', assets / 'prepare_axioms.py')
