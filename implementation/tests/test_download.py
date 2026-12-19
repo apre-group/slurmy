@@ -67,11 +67,11 @@ class DownloadTests(unittest.TestCase):
                     self.assertTrue(api._perform(None, mode, host='fixture', selected_job=self.jobs[0]))
                     argv = run.call_args.args[0]
                     self.assertEqual(argv[argv.index('--root') + 1], str(Path(folder) / 'job-results'))
-                    self.assertEqual(argv[argv.index('--output') + 1], str(Path(folder) / 'job-results' / kind / ('Workflow-1_' + dispatched)))
+                    self.assertEqual(argv[argv.index('--output') + 1], str(Path(folder) / 'job-results' / kind / 'Workflow-1'))
             # The same folder is used again, so the cache and the files are reused.
             with patch.object(api.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
                 api._perform(None, 'default', host='fixture', selected_job=self.jobs[0])
-                self.assertTrue(run.call_args.args[0][run.call_args.args[0].index('--output') + 1].endswith('Workflow-1_' + dispatched))
+                self.assertTrue(run.call_args.args[0][run.call_args.args[0].index('--output') + 1].endswith(os.sep + 'Workflow-1'))
 
     def test_top_level_folder_follows_the_app_unless_given(self):
         with tempfile.TemporaryDirectory() as folder, self.layout(folder):

@@ -355,8 +355,8 @@ so do their saved web pages.
 
 Downloads of a job go to `TOP/TYPE/JOB`. `TOP` is `job-results/` unless you
 choose another folder; `TYPE` is `standard`, `debug`, `starexec` or
-`web-pages`; and `JOB` is the job's name and the date and time it
-was dispatched, e.g. `whole-tptp-gkc_2026-12-16_14-05-33`.
+`web-pages`; and `JOB` is the job's name, e.g. `whole-tptp-gkc`. The latest
+download never has a date in its name.
 
 **Download** on a job's page saves `<job-name>_results-summary.csv`, plus
 `<job-name>_solver-stdout.tgz`, `<job-name>_solver-stderr.tgz` and
@@ -364,9 +364,13 @@ was dispatched, e.g. `whole-tptp-gkc_2026-12-16_14-05-33`.
 same name (e.g. `<job-name>_solver-stdout/`), with one log per solver-problem pair
 named `<solver>___<problem-filename>___<pair-id>.log` (or `.stderr.log`). Problem
 filenames are preserved exactly. File names do not include the download time.
-Each download gets the plain `JOB` folder name; an earlier download in that
-folder is kept by renaming its folder to `JOB_DATE`, where `DATE` is when that
-folder was created. Downloading again only transfers what changed.
+When a download brings new results, the previous download is kept by renaming
+its folder to `JOB_DATE`, where `DATE` is when it was downloaded (its folder's
+creation time), e.g. `whole-tptp-gkc_2026-12-19_10-12-47`; the new download
+gets the plain `JOB` name. When there is nothing new since the previous download,
+nothing is renamed and the latest download is left as it is. Downloading again
+only transfers what changed. If another job with the same name already
+downloads to `JOB`, this job's downloads use `JOB_<job ID>`.
 
 The arrow menu offers:
 - **Download all results**: the same as the **Download** button.
@@ -425,11 +429,12 @@ choose the mode and the job from lists.
 
 Without `--incremental`, each download is a complete snapshot. With
 `--incremental`, only pairs that completed (or changed) since the last successful
-download in that format are included; like any download, it gets the plain
-folder name, and the previous download is kept as `JOB_DATE`. `--mode debug`
+download in that format are included. As with any download that brings new
+results, it gets the plain folder name and the previous download is kept as
+`JOB_DATE`; with nothing new, nothing changes. `--mode debug`
 cannot be combined with `--incremental`. Downloads go to `TOP/TYPE/JOB`, as from the job page: `TOP` is
 `--directory`, or else the job's download folder chosen in the app, or
-`job-results/`. For example, `job-results/starexec/demo-workflow_2026-11-25_14-30-05`.
+`job-results/`. For example, `job-results/starexec/demo-workflow`.
 `--output` gives an exact destination folder instead. `--host` and `--ssh-timeout` select the
 SSH host and timeout. The command exits with 0 on success, 1 on failure, and 130
 when cancelled.

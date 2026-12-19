@@ -83,8 +83,8 @@ class PairsMatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)):
             response = client.post('/api/jobs/example/web-pages?host=testcluster', json={}, headers={'X-CSRF-Token': 'test'})
             self.assertEqual(response.status_code, 200)
-            # The job's display name and the date and time it was dispatched.
-            directory, = (Path(folder) / 'job-results' / 'web-pages').glob('Slurmy_????-??-??_??-??-??')
+            # The job's display name, without a date.
+            directory, = (Path(folder) / 'job-results' / 'web-pages').glob('Slurmy')
             self.assertEqual(sorted(path.name for path in directory.iterdir()), ['index.html', 'solver-problem-pairs-table.html', 'solver-results-summary.html'])
             def embedded(name):
                 html = (directory / name).read_text()
@@ -188,7 +188,7 @@ class PairsMatrixTests(unittest.TestCase):
                 clock.sleep(0.1)
             self.assertNotIn(('testcluster', 'example'), publishers)
             self.assertEqual(log.read_text().count('run'), 3)
-            pages, = (Path(folder) / 'job-results' / 'web-pages').glob('Slurmy_*')
+            pages, = (Path(folder) / 'job-results' / 'web-pages').glob('Slurmy')
             self.assertIn('Job finished', (pages / 'index.html').read_text())
             # A new schedule can be stopped from the job page.
             states[0] = 'RUNNING'

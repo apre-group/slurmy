@@ -71,7 +71,7 @@ class LocalBackendTests(unittest.TestCase):
         for mode in download.MODES:
             self.assertTrue(download.download(identifier,mode,host='local',output=self.directory/('download-'+mode)),mode)
         first=self.directory/'incremental';self.assertTrue(download.download(identifier,host='local',output=first,incremental=True))
-        with next(first.glob('*.csv')).open() as stream:self.assertEqual(list(csv.DictReader(stream)),[])
+        self.assertFalse(first.exists())  # nothing new since the full downloads: no new folder
         self.assertEqual(download.list_jobs(host='local')[0].id,identifier)
 
     def test_stop_resume_preserves_finished_pairs_and_committed_inputs(self):

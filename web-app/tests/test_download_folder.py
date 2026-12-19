@@ -19,7 +19,7 @@ class DownloadFolderTests(unittest.TestCase):
                 patch.object(app_module, 'REPO', Path(folder)), patch.object(app_module.threading, 'Thread'):
             info = client.get('/api/jobs/finished/download-folder?host=testcluster').get_json()
             self.assertEqual(info['root'], str(Path(folder) / 'job-results'))
-            self.assertRegex(info['folder'], r'^my-run_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$')
+            self.assertEqual(info['folder'], 'my-run')
             self.assertEqual(post('/api/jobs/finished/download-folder', {'root': 'relative/path'}).status_code, 400)
             chosen = Path(folder) / 'elsewhere'
             self.assertEqual(post('/api/jobs/finished/download-folder', {'root': str(chosen)}).get_json()['root'], str(chosen))

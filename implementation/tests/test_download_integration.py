@@ -97,16 +97,15 @@ os.execvp('bash',['bash','-c',' '.join(args)])
                 second=self.root/'job-results'/(mode+'-second')
                 result=self.run_engine(mode,second,incremental=True)
                 self.assertIn('0 paths updated',result.stdout)
-                self.assertEqual(self.summary_rows(second,mode),[])
-                if mode=='default':
-                    for path in second.glob('*.tgz'):
-                        with tarfile.open(path) as archive:self.assertFalse(any(m.isfile() for m in archive))
+                # Nothing new: no new download folder.
+                self.assertIn('No new results since the previous download',result.stdout)
+                self.assertFalse(second.exists())
                 full=self.root/'job-results'/(mode+'-full')
                 result=self.run_engine(mode,full)
                 self.assertIn('0 paths updated',result.stdout)
                 self.assertEqual(len(self.summary_rows(full,mode)),1)
                 self.assertEqual({path.name:path.read_bytes() for path in first.iterdir()},before)
-                self.assertIn(second,snapshots(self.root/'job-results','fixture',self.identifier))
+                self.assertIn(full,snapshots(self.root/'job-results','fixture',self.identifier))
                 # Fixed names, without the download time, as in StarExec: JobNNNN/JobNNNN_info.csv.
                 if mode=='default':self.assertEqual(next(first.glob('*.csv')).name,next(full.glob('*.csv')).name)
                 else:
@@ -120,9 +119,16 @@ os.execvp('bash',['bash','-c',' '.join(args)])
         from download_records import snapshots
         for mode in ('default', 'starexec', 'debug'):
             with self.subTest(mode=mode):
-                destination = self.root/'job-results'/('kept-'+mode)/'Archive-demo-1_2026-11-25_14-30-05'
+                destination = self.root/'job-results'/('kept-'+mode)/'Archive-demo-1'
                 self.run_engine(mode, destination)
                 before = sorted(path.name for path in destination.iterdir())
+                if mode != 'debug':
+                    # Nothing new: the latest download keeps its plain name and nothing is dated.
+                    for incremental in (True, False):
+                        result = self.run_engine(mode, destination, incremental=incremental)
+                        self.assertIn('No new results since the previous download', result.stdout)
+                        self.assertEqual([path.name for path in destination.parent.iterdir() if not path.name.startswith('.')], [destination.name])
+                    self.add_result()
                 result = self.run_engine(mode, destination, incremental=(mode != 'debug'))
                 kept = [path for path in destination.parent.iterdir() if path.name.startswith(destination.name + '_')]
                 self.assertEqual(len(kept), 1, result.stdout)
@@ -151,7 +157,7 @@ os.execvp('bash',['bash','-c',' '.join(args)])
         full=self.root/'full';self.run_engine('default',full)
         self.assertEqual(len(self.summary_rows(full,'default')),2)
         self.run_engine('default',self.root/'empty',incremental=True)
-        self.assertEqual(self.summary_rows(self.root/'empty','default'),[])
+        self.assertFalse((self.root/'empty').exists())
         results=self.job/'results'
         archive='batch_1_task_000000001_bbb_1_2.tar.gz'
         with tarfile.open(results/archive,'w:gz') as target:
@@ -167,15 +173,28 @@ os.execvp('bash',['bash','-c',' '.join(args)])
         star=self.root/'star';self.run_engine('starexec',star,incremental=True)
         self.assertEqual(len(self.summary_rows(star,'starexec')),2)
 
+    def add_result(self):
+        """Another solver-problem pair completes on the cluster (a new one at each call)."""
+        task=self.__dict__.setdefault('added',0)+1;self.added=task
+        results=self.job/'results'
+        archive=f'batch_1_task_{task:09d}_bbb_1_2.tar.gz'
+        with tarfile.open(results/archive,'w:gz') as target:
+            data=b'new result\n';info=tarfile.TarInfo(f'task_{task:09d}_bbb.solver.log');info.size=len(data);target.addfile(info,io.BytesIO(data))
+        with (results/f'batch_000001_task_{task:09d}.csv').open('w') as stream:
+            writer=csv.DictWriter(stream,fieldnames=RESULT_COLUMNS);writer.writeheader();writer.writerow(dict(task_id=task,complete='true',status='ok',archive=archive))
+        with (self.job/'manifest.jsonl').open('a') as stream:
+            stream.write(json.dumps(dict(task_id=task,solver='Other',problem=f'/problems/NEW{task}.p',command='./other'))+'\n')
+
     def test_repeated_downloads_to_one_folder_transfer_only_new_data(self):
         import re
-        destination=self.root/'job-results'/'standard'/'Archive-demo-1_2026-11-25_14-30-05'
+        destination=self.root/'job-results'/'standard'/'Archive-demo-1'
         transferred=lambda result:int(re.search(r'(\d+) paths updated',result.stdout).group(1))
         first=self.run_engine('default',destination)
         self.assertGreater(transferred(first),0)
-        # Nothing new on the cluster: nothing is transferred again.
-        self.assertEqual(transferred(self.run_engine('default',destination)),0)
-        # One new result: only its files are transferred, and the previous downloads are kept with their dates.
+        # Nothing new on the cluster: nothing is transferred again, and the download is left as it is.
+        again=self.run_engine('default',destination)
+        self.assertEqual(transferred(again),0);self.assertIn('No new results',again.stdout)
+        # One new result: only its files are transferred, and the previous download is kept with its date.
         results=self.job/'results'
         archive='batch_1_task_000000001_bbb_1_2.tar.gz'
         with tarfile.open(results/archive,'w:gz') as target:
@@ -188,8 +207,8 @@ os.execvp('bash',['bash','-c',' '.join(args)])
         self.assertEqual(transferred(delta),3)  # the new result's row and archive, and the changed manifest
         self.assertEqual([row['task_id'] for row in self.summary_rows(destination,'default')],['1'])
         kept=sorted(path.name for path in destination.parent.iterdir() if path.name.startswith(destination.name+'_'))
-        self.assertEqual(len(kept),2)
-        for name in kept:self.assertRegex(name,r'_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(_\d+)?$')
+        self.assertEqual(len(kept),1)
+        self.assertRegex(kept[0],r'^Archive-demo-1_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$')
 
     def test_failed_export_does_not_consume_changed_result(self):
         self.run_engine('default',self.root/'first',incremental=True)

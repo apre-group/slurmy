@@ -2,7 +2,8 @@
 
 Downloads go to TOP/TYPE/JOB. TOP is the job's top-level download folder (job-results
 unless another one was chosen), TYPE is standard, debug, starexec or web-pages, and
-JOB is the job's name and the local date and time it was dispatched. TOP also holds
+JOB is the job's name: the latest download has no date, and an earlier
+download is renamed JOB_DATE (when it was downloaded) once a later one brings new results. TOP also holds
 the job's download cache (TOP/.download-cache), so another TOP means a full download.
 """
 from __future__ import annotations
@@ -21,9 +22,10 @@ ROOTS_FILE = Path(os.environ.get('SLURMY_STATE_DIR') or REPO / 'web-app' / '.sta
 TYPES = {'default': 'standard', 'debug': 'debug', 'starexec': 'starexec', 'web-pages': 'web-pages'}
 
 
-def folder_name(name: str, dispatched_epoch: float) -> str:
-    started = time.strftime('%Y-%m-%d_%H-%M-%S', time.localtime(dispatched_epoch)) if dispatched_epoch else ''
-    return safe_name(name or 'job') + ('_' + started if started else '')
+def folder_name(name: str, dispatched_epoch: float = 0) -> str:
+    """The latest download's folder: the job's name, without a date. (An earlier download
+    is renamed NAME_DATE when a later one brings new results; see slurmy-sync.py.)"""
+    return safe_name(name or 'job')
 
 
 def destination(root: Path, kind: str, folder: str) -> Path:

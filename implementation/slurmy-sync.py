@@ -946,16 +946,29 @@ def cached_sync_loop(args):
     if destination.exists() and (not destination.is_dir() or any(path.is_symlink() for path in destination.rglob('*'))):
         raise SyncError('Download destination must be a normal directory without symlinks.')
     if identity and (identity.get('host'),identity.get('job_id')) != (args.host,job_id):
-        raise SyncError('This output directory belongs to a different host or job.')
-    kept = keep_previous_download(destination)
-    if kept is not None:
-        # The kept folder keeps its identity, so deleting the job with its downloads finds it.
-        if identity:
-            kept_identity = kept.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(kept.resolve())).hexdigest()+'.json')
-            kept_identity.write_text(json.dumps(identity))
-            identity_path.unlink(missing_ok=True)
-        identity = {}
-        record(root, kept, args.host, job_id)
+        # Another job with the same name already downloads here: use a name with this job's ID.
+        taken, destination = destination, destination.with_name(destination.name+'_'+re.sub(r'[^A-Za-z0-9._-]','_',job_id))
+        print(f'{taken} belongs to another job of the same name; using {destination}',flush=True)
+        identity_path = destination.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(destination.resolve())).hexdigest()+'.json')
+        try:
+            identity = json.loads(identity_path.read_text())
+        except (OSError, ValueError):
+            identity = {}
+        if not isinstance(identity,dict) or (identity and (identity.get('host'),identity.get('job_id')) != (args.host,job_id)):
+            raise SyncError('This output directory belongs to a different host or job.')
+    def keep_earlier():
+        """The latest download keeps the plain name; the earlier one becomes NAME_DATE."""
+        nonlocal identity
+        kept = keep_previous_download(destination)
+        if kept is not None:
+            # The kept folder keeps its identity, so deleting the job with its downloads finds it.
+            if identity:
+                kept_identity = kept.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(kept.resolve())).hexdigest()+'.json')
+                kept_identity.write_text(json.dumps(identity))
+                identity_path.unlink(missing_ok=True)
+            identity = {}
+            record(root, kept, args.host, job_id)
+    first = True
     while True:
         with (cache/'.lock').open('a+') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
@@ -1004,6 +1017,17 @@ def cached_sync_loop(args):
                     converted = cache/'starexec'
                     names, _, _ = export_starexec(source,converted,job_id)
                     source = converted
+            # Nothing new since the previous download into this folder: it stays as it is, with
+            # its plain name (a full download repeats only an earlier full download).
+            unchanged = not debug and not args.follow and (
+                (args.incremental and not selected) or
+                (not args.incremental and identity.get('complete') is True and current == delivered and destination.is_dir()))
+            if unchanged:
+                print(f'No new results since the previous download; {destination} is unchanged.',flush=True)
+                return 0
+            if first:
+                keep_earlier()
+                first = False
             destination.mkdir(parents=True,exist_ok=True)
             published = []
             with tempfile.TemporaryDirectory(prefix='.download-',dir=destination.parent) as folder:
@@ -1025,7 +1049,7 @@ def cached_sync_loop(args):
             for name in identity.get('files',[]):
                 if isinstance(name,str) and Path(name).name==name and name not in published and (destination/name).is_file():
                     (destination/name).unlink()
-            identity_path.write_text(json.dumps(dict(host=args.host,job_id=job_id,files=published)))
+            identity_path.write_text(json.dumps(dict(host=args.host,job_id=job_id,files=published,complete=not args.incremental and not debug)))
             record(root,destination,args.host,job_id)
             if not debug:
                 # Full snapshots also establish a baseline for later deltas. Advance
