@@ -41,7 +41,8 @@ class SnapshotCache:
             stale = (value is not entry.get('value') or key in self.pending or
                      bool(entry.get('error')) or (age is not None and age >= entry.get('ttl', 0)) or
                      time.monotonic() - entry.get('time', float('-inf')) >= entry.get('ttl', 0))
-            return dict(refreshing=key in self.pending, error=entry.get('error', ''),
+            retry_in = max(0, int(entry.get('retry', 0) - time.monotonic() + 0.999)) if entry.get('error') else 0
+            return dict(refreshing=key in self.pending, error=entry.get('error', ''), retry_in=retry_in,
                         updated=updated, stale=stale,
                         age_seconds=int(age) if age is not None else None)
 
@@ -52,7 +53,7 @@ class SnapshotCache:
                 entry['time'] = float('-inf')
                 entry['retry'] = 0
 
-    def get(self, key, ttl, loader, force=False):
+    def get(self, key, ttl, loader, force=False, retry_now=False):
         with self.lock:
             entry = self.entries.setdefault(key, dict(time=float('-inf'), retry=0))
             saved = entry.get('value')
@@ -60,7 +61,9 @@ class SnapshotCache:
             now = time.monotonic()
             if saved is not None and not force and now - entry['time'] < ttl:
                 return saved
-            if now < entry['retry']:
+            # After a failure, requests wait out the back-off, even forced ones made by Slurmy
+            # itself; retry_now (the person pressing Refresh) asks the cluster at once.
+            if now < entry['retry'] and not retry_now:
                 if saved is not None:
                     return saved
                 raise RuntimeError(entry['error'])

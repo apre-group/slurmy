@@ -495,15 +495,30 @@ function watchRecovery(data){
  const id=data?.recovery_operation;
  if(id&&id!==currentOperationId){operationHidden=false;sessionStorage.removeItem('slurmy-operation-hidden');watchOperation(id);}
 }
+// What a failed SSH connection most likely means, in words a person can act on.
+function connectionHint(reason){
+ if(/timed out|no route to host|network is unreachable|connection refused|could not resolve|name or service not known|nodename nor servname/i.test(reason))
+  return 'the cluster did not answer. Check your network connection: if you use a VPN, the cluster may only be reachable through your site\u2019s VPN, not another one';
+ if(/permission denied|authentication|host key verification failed|too many authentication failures/i.test(reason))
+  return 'SSH sign-in was refused. Check your SSH key or agent and the host key in ~/.ssh/known_hosts';
+ return 'the SSH connection failed';
+}
 function refreshLabel(data){
  const info=data.refresh||{},stamp=info.updated||data.updated;
  lastRefreshMeta=info;
  if(stamp)lastLoadedAt=new Date(stamp*1000);
  const when=stamp?new Date(stamp*1000).toLocaleTimeString():'unknown time';
- if(info.stale)return `Saved snapshot from ${when} · might be out of date${info.error?' · cluster refresh failed; retry delayed':info.refreshing?' · refreshing in background':''}`;
+ if(info.stale&&info.refreshing)return `Saved snapshot from ${when} · refreshing from the cluster…`;
+ if(info.stale&&info.error){
+  // Say what went wrong and when Slurmy tries again; Refresh tries at once.
+  const reason=String(info.error).split('\n').find(line=>line.trim())?.trim().slice(0,200)||'unknown error';
+  const again=info.retry_in>0?`Slurmy tries again in ${info.retry_in} s, or press Refresh.`:'Slurmy tries again shortly, or press Refresh.';
+  return `Saved snapshot from ${when}, possibly out of date. Could not reach ${host}: ${connectionHint(reason)} (${reason}). ${again}`;
+ }
+ if(info.stale)return `Saved snapshot from ${when} · might be out of date`;
  return `Last refreshed ${when}`;
 }
-async function fetchJobs(){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params(directory?{directory}:{}));jobs=data.jobs;const jobName=$('#new-job-name');if(jobName&&data.default_name&&!jobName.dataset.edited){jobName.value=data.default_name;jobName.dataset.defaultLoaded='true';fitJobName();}for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
+async function fetchJobs(fresh=false){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params({...(directory?{directory}:{}),...(fresh?{fresh:'1'}:{})}));jobs=data.jobs;const jobName=$('#new-job-name');if(jobName&&data.default_name&&!jobName.dataset.edited){jobName.value=data.default_name;jobName.dataset.defaultLoaded='true';fitJobName();}for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
 // ID · Solver · Problem · Status · CPU · WC · Memory · Node · SLURM ID, as in the pair's table row.
 function showPairHeading(task){
  const title=$('#output-title'),problem=task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'';
@@ -610,7 +625,7 @@ async function refresh(fresh=false){
  if(refreshTimer){clearTimeout(refreshTimer);refreshTimer=null;}
  if(fresh&&(page==='job'||page==='problem'))lastForcedRefreshStarted=Date.now();
  refreshInFlight=true;beginRefresh();
- try{if(page==='jobs'||page==='workflow')await fetchJobs();else if(page==='job')await fetchJob(fresh);else if(page==='problem')await fetchProblem(fresh);hasLoadedRemote=true;loadingSnapshot=false;finishRefresh();scheduleStaleWarning();}
+ try{if(page==='jobs'||page==='workflow')await fetchJobs(fresh);else if(page==='job')await fetchJob(fresh);else if(page==='problem')await fetchProblem(fresh);hasLoadedRemote=true;loadingSnapshot=false;finishRefresh();scheduleStaleWarning();}
  catch(error){if(error.message.startsWith('Cluster refresh is running in the background')){loadingSnapshot=true;remoteState(hasLoadedRemote?'refreshing':'loading');text('#connection','Loading cluster data in the background…');return;}loadingSnapshot=false;remoteState('stale');const retained=hasLoadedRemote?'Previously loaded data is still shown.':'No server data has been loaded.';text('#connection',`Data is stale: ${error.message}. ${retained} Check the reported error; SSH failures may require reconnecting your VPN.`);if(!hasLoadedRemote){if(page==='job')loadingRow($('#tasks-body'),9,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='problem')loadingRow($('#problem-tasks-body'),7,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='jobs'||page==='workflow')loadingRow($('#jobs-body'),6,'Jobs could not be loaded. Use Refresh to try again.',true);}const refresh=$('#refresh');if(refresh){refresh.disabled=false;refresh.textContent='↻ Try again';}}
  finally{refreshInFlight=false;if(refreshPending){refreshPending=false;scheduleRefresh();}}
 }

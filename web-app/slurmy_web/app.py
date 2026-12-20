@@ -835,7 +835,7 @@ def create_app():
         result['recovery_started'] = op.get('started', 0)
         return result
 
-    def snapshot(detail=None, force=False):
+    def snapshot(detail=None, force=False, retry_now=False):
         selected_host = host()
         key = (selected_host, detail)
         previous_value = cache.peek(key)
@@ -862,7 +862,7 @@ def create_app():
                         summarize_results(current, current.results)
                 consider_recovery(value, selected_host)
                 return value
-        value = cache.get(key, ttl, load, force)
+        value = cache.get(key, ttl, load, force or retry_now, retry_now=retry_now)
         g.snapshot_refresh = cache.status(key, value)
         return value
 
@@ -889,8 +889,8 @@ def create_app():
 
     app.config['CHECK_IDLE_JOBS'] = check_idle_jobs
 
-    def job_snapshot(job_id, force=False):
-        job = snapshot(safe_job(job_id), force=force).find_job(job_id)
+    def job_snapshot(job_id, force=False, retry_now=False):
+        job = snapshot(safe_job(job_id), force=force, retry_now=retry_now).find_job(job_id)
         if not job:
             abort(404, 'Job not found on this SSH host.')
         return job
@@ -1261,7 +1261,8 @@ def create_app():
                     item['state'] = 'DISPATCHING' if operation['state'] == 'running' else operation['state'].upper()
         with guard:
             local = [item.copy() for (item_host, _), item in announced_jobs.items() if item_host == host()]
-        value = snapshot()
+        # fresh=1 (the Refresh button) asks the cluster now, even during the back-off after a failure.
+        value = snapshot(retry_now=request.args.get('fresh') == '1')
         folder = request.args.get('directory')
         linked = {folder} if folder else None
         if folder:
@@ -1294,7 +1295,7 @@ def create_app():
 
     @app.get('/api/jobs/<job_id>')
     def job_data(job_id):
-        job = job_snapshot(job_id, force=request.args.get('fresh') == '1')
+        job = job_snapshot(job_id, retry_now=request.args.get('fresh') == '1')
         query = request.args.get('q', '').lower()
         outcomes = request.args.getlist('outcome')
         origins = request.args.getlist('origin')
@@ -1887,7 +1888,7 @@ def create_app():
 
     @app.get('/api/jobs/<job_id>/problems/<int:task_id>')
     def problem_data(job_id, task_id):
-        job = job_snapshot(job_id, force=request.args.get('fresh') == '1')
+        job = job_snapshot(job_id, retry_now=request.args.get('fresh') == '1')
         definition = job.tasks.get(task_id)
         if not definition:
             abort(404, 'Solver-problem pair not found in this job.')
