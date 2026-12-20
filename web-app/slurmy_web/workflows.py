@@ -24,6 +24,42 @@ from check_threads import check_requested
 
 REPO = Path(__file__).resolve().parents[2]
 USER_RUNS = REPO / 'workflows/my-workflows'
+# Workflow names are folder names: letters, digits, hyphens and underscores, as typed.
+WORKFLOW_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]*')
+WORKFLOW_NAME_RULE = 'Workflow name: use letters, numbers, hyphens and underscores, starting with a letter or number (up to 100 characters).'
+
+
+def check_workflow_name(name):
+    if not isinstance(name, str) or len(name) > 100 or not WORKFLOW_NAME.fullmatch(name):
+        raise ValueError(WORKFLOW_NAME_RULE)
+    return name
+
+
+def move_folder(source, destination):
+    """Rename a folder, also when only the letter case changes (which a case-insensitive
+    disk may ignore if done in one step)."""
+    source, destination = Path(source), Path(destination)
+    if source.name != destination.name and source.name.casefold() == destination.name.casefold():
+        temporary = source.with_name('.renaming-' + source.name)
+        source.rename(temporary)
+        try:
+            temporary.rename(destination)
+        except BaseException:
+            temporary.rename(source)
+            raise
+    else:
+        source.rename(destination)
+
+
+def workflow_name_taken(name, source=None):
+    """Another of your workflows with this name, ignoring letter case (macOS folders
+    ignore case, so Demo and demo would be the same folder)."""
+    if not USER_RUNS.is_dir():
+        return None
+    for path in USER_RUNS.iterdir():
+        if path.name.casefold() == name.casefold() and (source is None or path.resolve() != Path(source).resolve()):
+            return path
+    return None
 BASE = USER_RUNS
 LEGACY_RUNS = USER_RUNS / 'GENERATED'
 DELETED = REPO / 'workflows/my-workflows/.deleted-workflows'
@@ -398,12 +434,10 @@ def specification(data, destination_override=None, progress=None):
     validate_post({'postprocessor_' + key: value for key, value in data['postprocessor'].items()})
     data['resources'] = [{**entry, 'role': 'solver' if entry.get('role') == 'prover' else entry.get('role')}
                          for entry in data.get('resources', [])]
-    name = data.get('name', '')
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
-        raise ValueError('Workflow name: use lowercase letters, numbers and hyphens.')
+    name = check_workflow_name(data.get('name', ''))
     destination = destination_override or USER_RUNS / name
-    if destination_override is None and destination.exists():
-        raise ValueError(f'Workflow already exists: {destination}')
+    if destination_override is None and (destination.exists() or workflow_name_taken(name)):
+        raise ValueError(f'Workflow already exists: {workflow_name_taken(name) or destination}')
     from flask import has_request_context, request
     selected_host=(request.args.get('host') or 'local') if has_request_context() and 'host' in request.args else data.get('host') or __import__('site_config').ssh_host()
     host, partition = alias(selected_host), alias(data.get('partition'))
@@ -642,7 +676,7 @@ def write_definitions(source, files, destination=None):
             if original.exists(): shutil.copymode(original, prepared)
             if prepared.suffix == '.sh': prepared.chmod(0o755)
         if destination != source:
-            source.rename(destination)
+            move_folder(source, destination)
         try:
             for filename in files:
                 (stage / filename).replace(destination / filename)
@@ -654,7 +688,7 @@ def write_definitions(source, files, destination=None):
                 if filename in existing_files: shutil.copy2(backup / filename, target)
                 else: target.unlink(missing_ok=True)
             if destination != source:
-                destination.rename(source)
+                move_folder(destination, source)
             raise
 
 
@@ -697,16 +731,14 @@ def rename_and_save(data, source, progress=None):
     saved = json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
     data['_created_at'] = saved.get('_created_at', source.stat().st_ctime)
     previous = saved.get('_previous_directories', [])
-    name = data.get('name', '')
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
-        raise ValueError('Workflow name: use lowercase letters, numbers and hyphens.')
+    name = check_workflow_name(data.get('name', ''))
     destination = USER_RUNS / name
     if destination == source:
         if previous:
             data['_previous_directories'] = previous
         return save(data, source, progress)
-    if destination.exists() or destination.is_symlink():
-        raise ValueError(f'Workflow already exists: {destination}')
+    if workflow_name_taken(name, source) or destination.is_symlink():
+        raise ValueError(f'Workflow already exists: {workflow_name_taken(name, source) or destination}')
 
     _, files, count = specification(data, source, progress)
     if progress:
@@ -724,11 +756,11 @@ def rename_workflow(source,name):
     """Rename locally, retaining job links and relocatable prepared submissions."""
     if source.parent!=USER_RUNS.resolve() or source.is_symlink():
         raise ValueError('Only your own workflows can be renamed.')
-    if not isinstance(name,str) or len(name)>100 or not re.fullmatch(r'[a-z0-9][a-z0-9-]*',name):
-        raise ValueError('Workflow name: use lowercase letters, numbers and hyphens (up to 100 characters).')
+    check_workflow_name(name)
     destination=USER_RUNS/name
     if destination==source:return source
-    if destination.exists() or destination.is_symlink():raise ValueError('A workflow with that name already exists.')
+    # Changing only the letter case is allowed: the "other" folder is then this workflow.
+    if workflow_name_taken(name,source) or destination.is_symlink():raise ValueError('A workflow with that name already exists.')
     data=decisions(source,check_paths=False)
     old,new=str(source),str(destination)
     full_pattern=re.compile(re.escape(old)+r'''(?=[/\s\x22\x27]|$)''')
@@ -769,7 +801,7 @@ def rename_workflow(source,name):
                         member.size=len(updated);target.addfile(member,io.BytesIO(updated))
                     else:target.addfile(member)
             if changed:updates[path.relative_to(source)]=(original,output.getvalue())
-    source.rename(destination)
+    move_folder(source,destination)
     written=[]
     try:
         for relative,(before,after) in updates.items():
@@ -782,7 +814,7 @@ def rename_workflow(source,name):
             before=updates[relative][0];path=destination/relative
             if before is None:path.unlink(missing_ok=True)
             else:path.write_bytes(before)
-        destination.rename(source)
+        move_folder(destination,source)
         raise
     return destination
 
@@ -1121,12 +1153,11 @@ def copyable_limiter_configuration(directory):
 
 def duplicate(source, name):
     """Copy a workflow definition without stale submission output."""
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
-        raise ValueError('Workflow name: use lowercase letters, numbers and hyphens.')
+    check_workflow_name(name)
     source_data = decisions(source, check_paths=False)
     destination = USER_RUNS / name
-    if destination.exists():
-        raise ValueError(f'Workflow already exists: {destination}')
+    if destination.exists() or workflow_name_taken(name):
+        raise ValueError(f'Workflow already exists: {workflow_name_taken(name) or destination}')
     destination.mkdir(parents=True)
     try:
         copied = 0

@@ -1023,7 +1023,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  // A new workflow's name comes from New workflow (?name=…), or is asked for here.
  if(!editing){
   const field=form.querySelector('[name="name"]'),requested=new URLSearchParams(location.search).get('name');
-  if(requested&&/^[a-z0-9][a-z0-9-]*$/.test(requested)){field.value=requested;updateStepStates();}
+  if(requested&&/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(requested)){field.value=requested;updateStepStates();}
   else (async()=>{let existing=[];try{existing=JSON.parse(document.body.dataset.existingNames||'[]');}catch{}
    const name=await window.askNewWorkflowName?.(existing);
    if(!name){location.href='/workflows?'+params({});return;}

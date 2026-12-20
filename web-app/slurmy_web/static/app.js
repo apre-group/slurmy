@@ -721,11 +721,15 @@ async function reservationReady(button){
 }
 $('#submit')?.addEventListener('click',async event=>{if(await reservationReady(event.currentTarget))workflowAction('prepare-submit');});
 $('#submit-only')?.addEventListener('click',async()=>{closeSubmitMenu();if(await reservationReady($('#submit')))workflowAction('submit');});
+// Workflow names are folder names: letters, digits, hyphens and underscores, as typed.
+// "Already exists" ignores letter case, as macOS folders do.
+const WORKFLOW_NAME=/^[A-Za-z0-9][A-Za-z0-9_-]*$/,WORKFLOW_NAME_RULE='Use letters, numbers, hyphens and underscores, starting with a letter or number.';
+window.SlurmyWorkflowName={pattern:WORKFLOW_NAME,rule:WORKFLOW_NAME_RULE};
 async function renameWorkflow(directory,name,control){
  if(control.disabled)return;
  control.disabled=true;
  try{
-  const chosen=await SlurmyDialog.text({title:'Rename Workflow',message:'The folder is renamed too. Previously submitted jobs remain linked.',acceptLabel:'Rename',input:{label:'Workflow name',value:name,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+  const chosen=await SlurmyDialog.text({title:'Rename Workflow',message:'The folder is renamed too. Previously submitted jobs remain linked.',acceptLabel:'Rename',input:{label:'Workflow name',value:name,maxLength:100,validate:value=>WORKFLOW_NAME.test(value)?'':WORKFLOW_NAME_RULE}});
   if(chosen===null||chosen===name)return;
   const data=await api('/api/workflows/name?'+params({directory}),{name:chosen});
   location.href=page==='workflow'?'/workflow?'+params({directory:data.directory}):'/workflows?'+params({});
@@ -734,10 +738,10 @@ async function renameWorkflow(directory,name,control){
 document.querySelectorAll('.rename-workflow').forEach(control=>control.addEventListener('click',()=>renameWorkflow(control.dataset.directory,control.dataset.name,control)));
 // A new workflow starts by naming it; the editor then opens at its first step.
 window.askNewWorkflowName=async existing=>{
- const taken=new Set(existing||[]);
+ const taken=new Set((existing||[]).map(name=>String(name).toLowerCase()));
  return SlurmyDialog.text({title:'New Workflow',message:'Name the new workflow. It is saved in workflows/my-workflows under this name; you can rename it later on the Workflows page.',acceptLabel:'Create workflow',
   input:{label:'Workflow name',value:'',placeholder:'my-workflow',maxLength:100,
-   validate:value=>!/^[a-z0-9][a-z0-9-]*$/.test(value)?'Use lowercase letters, numbers, and hyphens, starting with a letter or number.':taken.has(value)?'A workflow with this name already exists.':''}});
+   validate:value=>!WORKFLOW_NAME.test(value)?WORKFLOW_NAME_RULE:taken.has(value.toLowerCase())?'A workflow with this name already exists.':''}});
 };
 $('#new-workflow')?.addEventListener('click',async event=>{
  let existing=[];try{existing=JSON.parse(event.currentTarget.dataset.existingNames||'[]');}catch{}
@@ -751,7 +755,7 @@ async function duplicateWorkflow(directory,workflowName,control){
   // Suggest the plain workflow (folder) name, never the page title with its counts.
   const base=String(directory||'').split('/').filter(Boolean).pop()||String(workflowName||'workflow');
   const suggested=base.replace(/^example-/,'');
-  const name=await SlurmyDialog.text({title:'Copy Workflow',message:'Create an editable copy in Your Workflows.',acceptLabel:'Create copy',input:{label:'New workflow name',value:suggested,maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+  const name=await SlurmyDialog.text({title:'Copy Workflow',message:'Create an editable copy in Your Workflows.',acceptLabel:'Create copy',input:{label:'New workflow name',value:suggested,maxLength:100,validate:value=>WORKFLOW_NAME.test(value)?'':WORKFLOW_NAME_RULE}});
   if(name===null)return;
   const data=await api('/api/workflows/duplicate?'+params({directory}),{name:name.trim()});location.href='/workflow?'+params({directory:data.directory});
  }catch(error){notice(error.message);}finally{control.disabled=false;}
@@ -801,8 +805,8 @@ document.querySelectorAll('.download-workflow-card').forEach(control=>control.ad
 $('#upload-workflow')?.addEventListener('click',()=>$('#workflow-upload-file').click());
 $('#workflow-upload-file')?.addEventListener('change',async event=>{
  const file=event.target.files[0];if(!file)return;
- const proposed=file.name.replace(/\.slurmy\.tgz$|\.tar\.gz$|\.tgz$/i,'').toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+/,'')||'imported-workflow';
- const name=await SlurmyDialog.text({title:'Import Workflow',message:'Choose a name for the uploaded workflow.',acceptLabel:'Import workflow',input:{label:'Workflow name',value:proposed+'-imported',maxLength:100,validate:value=>/^[a-z0-9][a-z0-9-]*$/.test(value)?'':'Use lowercase letters, numbers, and hyphens.'}});
+ const proposed=file.name.replace(/\.slurmy\.tgz$|\.tar\.gz$|\.tgz$/i,'').replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^[-_]+/,'')||'imported-workflow';
+ const name=await SlurmyDialog.text({title:'Import Workflow',message:'Choose a name for the uploaded workflow.',acceptLabel:'Import workflow',input:{label:'Workflow name',value:proposed+'-imported',maxLength:100,validate:value=>WORKFLOW_NAME.test(value)?'':WORKFLOW_NAME_RULE}});
  if(name===null){event.target.value='';return;}
  const control=$('#upload-workflow');control.disabled=true;control.textContent='Importing…';
  try{

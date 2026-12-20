@@ -243,10 +243,9 @@ def command_paths(command, mapping):
 
 
 def import_bundle(stream, name, selected_host=None):
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
-        raise ValueError('Workflow name: use lowercase letters, numbers and hyphens.')
+    workflows.check_workflow_name(name)
     destination = workflows.USER_RUNS / name
-    if destination.exists():
+    if destination.exists() or workflows.workflow_name_taken(name):
         raise ValueError('A workflow with that name already exists.')
     workflows.USER_RUNS.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.import-', dir=workflows.USER_RUNS) as tmp:

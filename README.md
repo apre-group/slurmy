@@ -189,8 +189,9 @@ workflow on the Workflows page. The page has:
 <summary><strong>🌐 Creating and editing a workflow</strong></summary>
 <blockquote>
 
-**New workflow** asks for the workflow's name (lowercase letters, numbers and
-hyphens), then opens the workflow editor; so does one of the steps on a
+**New workflow** asks for the workflow's name (letters, numbers, hyphens and
+underscores, starting with a letter or number; letter case is kept as typed, but
+two workflows' names may not differ only in case), then opens the workflow editor; so does one of the steps on a
 workflow's page. Its steps are tabs at the top, after **1 · Jobs** (the
 workflow's page, which asks before leaving unsaved changes); **Continue →** and
 **← Back** move between them, and each section shows whether it is ready or
