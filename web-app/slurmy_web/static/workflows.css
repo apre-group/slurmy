@@ -843,3 +843,11 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .problem-name-preview summary { cursor: pointer; color: var(--muted); }
 .problem-name-preview ol { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 6px 10px 6px 42px; border: 1px solid var(--line); border-radius: var(--control-radius, 6px); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
 .workflow-summary-group { margin-top: 12px; }
+/* Path fields: an (i) after the label explains where relative paths start (hover, or click/Tab to it). */
+.path-label { display: block; }
+.path-info { position: relative; display: inline-block; margin-left: 5px; vertical-align: -2px; line-height: 0; }
+.path-info .path-info-icon { display: inline-block; width: auto; min-width: 0; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none !important; box-shadow: none !important; filter: none; color: var(--muted); line-height: 0; cursor: help; }
+.path-info .path-info-icon:hover, .path-info .path-info-icon:focus-visible { color: var(--ink); }
+.path-info-text { display: none; position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: min(460px, 80vw); padding: 10px 12px; border-radius: var(--radius, 7px); background: var(--dark); color: var(--sidebar-ink, #fff); box-shadow: 0 4px 16px #0003; font-size: 12px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal; }
+.path-info:hover .path-info-text, .path-info:focus-within .path-info-text { display: block; }
+.path-info-text code { color: inherit; background: #ffffff1f; word-break: break-all; }

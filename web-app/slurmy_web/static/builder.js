@@ -51,7 +51,7 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
   if(current==='commands')mode.append(Object.assign(el('option','Run Bash build commands'),{value:'commands'})); // keep an older saved choice
   mode.value=current;
   const rootLabel=node.querySelector('[name="root"]').closest('label');node._rootInput=rootLabel.querySelector('input');
-  rootLabel.firstChild.textContent='Limiter root directory';
+  labelTextNode(rootLabel).textContent='Limiter root directory';
   // Same field order as a solver's build: Build on every run?, Source directory, Build script, then the limiter's executable.
   const buildFields=$('[data-resource-build]',node),sourceLabel=buildFields.querySelector('[name="source"]').closest('label');
   sourceLabel.after(node.querySelector('[data-recipe="script"]'),node.querySelector('[data-recipe="commands"]'));
@@ -64,6 +64,8 @@ const initial=JSON.parse($('#builder-initial').textContent||'{}');const context=
  function setCardCollapsed(card,collapsed){card.classList.toggle('collapsed',collapsed);const toggle=card.querySelector(':scope > .collapse-header .collapse-toggle');if(toggle){toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=`${collapsed?'Expand':'Collapse'} section`;}if(card.matches('.configuration'))configurationTitle(card);}
  function revealCard(node){const card=node?.closest?.('.configuration.collapsed');if(card)setCardCollapsed(card,false);if(node?.closest?.('#workflow-defaults'))openWorkflowDefaults();}
  function configurationTitle(card){const name=card.querySelector('[name="solver_name"]').value.trim(),caption=$('h3',card);const toggle=$('.collapse-toggle',caption);caption.textContent=name||'New solver';if(toggle){toggle.setAttribute('aria-label',`${card.classList.contains('collapsed')?'Expand':'Collapse'} ${caption.textContent}`);caption.prepend(toggle);}}
+ // A field's label text: path fields wrap it, with the (i) help, in .path-label.
+ function labelTextNode(label){return label?(label.querySelector(':scope>.path-label')||label).firstChild:null;}
  function nameFileContents(files){return files.map(file=>file.content).join('\n');}
  // Line endings as a text box keeps them, so names read from a Windows-style file still match their files when the workflow is opened again.
  function nameText(text){return String(text||'').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');}
@@ -382,7 +384,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  function quotedFirstWord(value,path){const first=value.match(/^(?:'[^']*'|"[^"]*"|\S+)/)?.[0]||'';return "'"+path.replace(/'/g,"'\\''")+"'"+value.slice(first.length);}
  async function nativeBrowse(input,start,control){
   const kind={directory:'directory',file:'file','build-script':'file',glob:'any'}[input.dataset.path];if(!kind)return false;
-  const label=(input.closest('label')?.childNodes[0]?.textContent||'').trim();
+  const label=(labelTextNode(input.closest('label'))?.textContent||'').trim();
   const result=await nativePick(kind,start,label?`Choose: ${label}`:'',control);
   if(!result)return false;
   if(result.cancelled)return true;
@@ -948,7 +950,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   if(step===3)batchTimer=setTimeout(suggestBatchSize,400);
  });
  form.addEventListener('change',event=>{if(event.target!==batchInput&&step===3){++batchRequest;clearTimeout(batchTimer);batchTimer=setTimeout(suggestBatchSize,400);}});
- function renderStep(){form.classList.toggle('save-step',step===4);$('#step-count').hidden=step===4;sections.forEach((s,i)=>s.hidden=i!==step);document.querySelectorAll('#steps li:not(.jobs-tab)').forEach((n,i)=>{n.classList.toggle('current',i===step);const tab=$('button',n);if(i===step)tab.setAttribute('aria-current','step');else tab.removeAttribute('aria-current');});$('#builder-back').hidden=step===0;$('#builder-next').hidden=step===4;$('#builder-save').hidden=step!==4;$('#builder-save-note').hidden=step!==4;text('#step-count',`Step ${step+2} of 6`);$('#builder-error').hidden=true;const pathsHelp=$('#paths-help');if(pathsHelp)pathsHelp.hidden=step>2;if(step===3)suggestBatchSize();}
+ function renderStep(){form.classList.toggle('save-step',step===4);$('#step-count').hidden=step===4;sections.forEach((s,i)=>s.hidden=i!==step);document.querySelectorAll('#steps li:not(.jobs-tab)').forEach((n,i)=>{n.classList.toggle('current',i===step);const tab=$('button',n);if(i===step)tab.setAttribute('aria-current','step');else tab.removeAttribute('aria-current');});$('#builder-back').hidden=step===0;$('#builder-next').hidden=step===4;$('#builder-save').hidden=step!==4;$('#builder-save-note').hidden=step!==4;text('#step-count',`Step ${step+2} of 6`);$('#builder-error').hidden=true;if(step===3)suggestBatchSize();}
  function showError(error){text('#builder-error',error.message);$('#builder-error').hidden=false;}
  async function waitForPlacement(card){
   const input=card.querySelector('[name="threads_per_core"]');
