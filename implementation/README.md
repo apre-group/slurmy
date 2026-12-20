@@ -311,7 +311,7 @@ including its extension and characters such as `+` and `^`. Original archives
 and diagnostics stay on the cluster. Use `slurmy-sync.py --debug`
 for readable per-pair archives under `job-results/debug/JOB_ID/solver-problem-pairs/`
 and original cluster files under `job-results/debug/JOB_ID/diagnostics/`.
-All formats reuse a local rsync cache. `--incremental` exports only new or changed completed results since the last successful download in that format, with matching CSV rows and logs; it cannot be combined with `--debug`. A full download still includes every pair and updates that baseline.
+Standard and StarExec downloads are packaged on the cluster (`remote_export.py`) and transferred once; nothing is cached locally. Each download folder's hidden `.JOB_downloaded-pairs.json` records its job and a fingerprint of each completed pair it holds. `--incremental` sends that record to the cluster, which packages only new or changed completed results, with matching CSV rows and logs; it cannot be combined with `--debug`. With nothing new (or a full download repeating an unchanged full download), the folder is left as it is. Debug downloads copy the job's raw files with rsync directly into the download folder.
 
 Each per-pair archive extracts into its own directory; the original archive
 references and retry history are preserved in `diagnostics/results/`.

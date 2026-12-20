@@ -36,11 +36,11 @@ class JobOperationTests(unittest.TestCase):
         return self.client.post('/api/jobs/test-job/action', json={'action': action}, headers=self.headers)
 
     def test_timestamped_script_downloads_offer_local_cleanup(self):
-        from download_records import record
+        import json
         with tempfile.TemporaryDirectory() as folder, patch.object(web, 'REPO', Path(folder)):
-            root=Path(folder)/'job-results';destination=root/'starexec'/'Readable name_timestamp'
+            root=Path(folder)/'job-results';destination=root/'starexec'/'Readable-name'
             destination.mkdir(parents=True)
-            record(root,destination,'testcluster','test-job')
+            (destination/'.Readable-name_downloaded-pairs.json').write_text(json.dumps(dict(host='testcluster',job_id='test-job')))
             response=self.client.get('/api/jobs/test-job/delete-options?host=testcluster')
             self.assertEqual(response.status_code,200)
             self.assertTrue(response.json['synced'])

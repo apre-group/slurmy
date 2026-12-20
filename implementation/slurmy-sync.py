@@ -734,155 +734,47 @@ def sync_loop(args: argparse.Namespace, resolved_job_id=None) -> int:
         time.sleep(args.interval)
 
 
-def compact_sync_loop(args: argparse.Namespace, resolved_job_id=None) -> int:
-    """Download only the cluster-built CSV and three stream archives."""
-    job_id = resolved_job_id or resolve_job_id(args.host, args.job_id, args.ssh_timeout)
-    destination = Path(args.output).expanduser() if args.output else Path.cwd() / 'job-results' / job_id
-    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
-        raise SyncError(f'output path is not a normal directory: {destination}')
-    exporter = Path(__file__).with_name('remote_export.py')
-    if shutil.which('ssh') is None:
-        raise SyncError('SSH is required to download results. Install OpenSSH and retry.')
-    if shutil.which('rsync') is None and shutil.which('scp') is None:
-        raise SyncError('Downloads require rsync or scp. Install OpenSSH (which includes scp) and retry.')
-    # Keep ownership outside the four-file export, keyed by its absolute path.
-    identity_path = destination.parent / ('.slurmy-export-identity-' + hashlib.sha256(
-        os.fsencode(destination.resolve())).hexdigest() + '.json')
+LEDGER_SUFFIX = '_downloaded-pairs.json'
+TYPES = {'default': 'standard', 'debug': 'debug', 'starexec': 'starexec'}
+
+
+def ledger_path(folder: Path) -> Path:
+    """The download's own small, hidden record: which job it is and which pairs it delivered."""
+    return folder / ('.' + folder.name + LEDGER_SUFFIX)
+
+
+def legacy_identity_path(folder: Path) -> Path:
+    # Downloads made before the record moved into the folder kept it beside the folder.
+    return folder.parent / ('.slurmy-export-identity-' + hashlib.sha256(os.fsencode(folder.resolve())).hexdigest() + '.json')
+
+
+def read_ledger(folder: Path) -> dict:
+    candidates = sorted(folder.glob('.*' + LEDGER_SUFFIX)) if folder.is_dir() and not folder.is_symlink() else []
+    for path in [*candidates, legacy_identity_path(folder)]:
+        if path.is_symlink():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
+def write_ledger(folder: Path, data: dict) -> None:
+    target = ledger_path(folder)
+    fd, temporary = tempfile.mkstemp(prefix='.ledger-', dir=folder)
     try:
-        identity = json.loads(identity_path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        identity = {}
-    if not isinstance(identity, dict):
-        identity = {}
-    if identity and (identity.get('host'), identity.get('job_id')) != (args.host, job_id):
-        raise SyncError('This output directory belongs to a different host or job.')
-    while True:
-        print(f'Preparing four-file export for {job_id} on {args.host}…', flush=True)
-        expected = None
-        command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
-                   f'ConnectTimeout={max(1, int(args.ssh_timeout))}', '-o',
-                   'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
-                   '--', args.host, 'python3', '-u', '-', job_id]
-        if getattr(args, 'combined_solver_output', False):
-            command.append('--combined')
-        try:
-            with tempfile.TemporaryFile() as script:
-                script.write(szs.remote_program(exporter.read_text()))
-                script.seek(0)
-                process = subprocess.Popen(command, stdin=script, stdout=subprocess.PIPE,
-                                           stderr=subprocess.STDOUT, text=True)
-                assert process.stdout is not None
-                for line in process.stdout:
-                    print(line, end='', flush=True)
-                    if line.startswith('EXPORT_FILES|'):
-                        candidate = line.strip().split('|')[1:]
-                        if (len(candidate) in (3, 4) and
-                                all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) for name in candidate) and
-                                candidate[0].endswith('.csv') and all(name.endswith('.tgz') for name in candidate[1:])):
-                            expected = tuple(candidate)
-                code = process.wait()
-        except OSError as exc:
-            raise SyncError(f'Could not prepare remote export over SSH: {exc}') from exc
-        if code:
-            raise SyncError(f'Remote export failed (SSH exit {code}); existing local files were kept.')
-        if expected is None:
-            raise SyncError('Remote export did not report its output filenames.')
-        published = list(expected)
-        if getattr(args, 'timestamp_csv', False):
-            stamp = datetime.now().strftime('_%Y-%m-%d_%H-%M-%S.%f')
-            published[0] = expected[0].removesuffix('_results-summary.csv') + stamp + '_results-summary.csv'
-        # A previous concise download uses the old three filenames. Keep it
-        # until the replacement download succeeds, rather than treating it as
-        # a verbose result directory that must be moved out of the way.
-        job_name = expected[0].removesuffix('_results-summary.csv')
-        old_names = {f'{job_name}.csv', f'{job_name}_logs.tgz', f'{job_name}_errors.tgz'}
-        previous_names = identity.get('files', [])
-        if (isinstance(previous_names, list) and len(previous_names) in (3, 4) and
-                all(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name)
-                    for name in previous_names)):
-            old_names.update(previous_names)
-        old_names.difference_update(expected)
-        old_files = ([item for item in destination.iterdir() if item.name in old_names and item.is_file()]
-                     if destination.is_dir() else [])
-        allowed_names = set(expected) | {item.name for item in old_files}
-        if destination.is_dir() and any(item.name not in allowed_names for item in destination.iterdir()):
-            if args.output:
-                raise SyncError('This output directory contains verbose files; choose an empty directory for the four-file download.')
-            legacy = Path.cwd() / 'job-results' / 'verbose' / job_id
-            if legacy.exists():
-                raise SyncError(f'Both concise and verbose result directories exist; move the old files from {destination} manually before syncing.')
-            legacy.parent.mkdir(parents=True, exist_ok=True)
-            destination.rename(legacy)
-            print(f'Moved older detailed results to {legacy}; no files were deleted.', flush=True)
-        destination.mkdir(parents=True, exist_ok=True)
-        remote = f'{args.host}:slurmy/jobs/{job_id}/exports/'
-        if getattr(args, 'combined_solver_output', False):
-            remote += 'starexec/'
-        # Stage all files first: failed transfers must keep the previous export.
-        with tempfile.TemporaryDirectory(prefix='.slurmy-download-', dir=destination.parent) as temporary:
-            stage = Path(temporary)
-            if shutil.which('rsync'):
-                transfer = ['rsync', '--archive', '--compress', '--delay-updates',
-                            '--copy-dest=' + str(destination.resolve()),
-                            '--partial-dir=.rsync-partial', '--timeout=120', '--rsh',
-                            shlex.join(['ssh', *connection_options(), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={max(1, int(args.ssh_timeout))}']),
-                            '--', *(remote + name for name in sorted(expected)), str(stage) + '/']
-            else:
-                print('Downloading with SCP (rsync is optional for standard downloads).', flush=True)
-                transfer = ['scp', *connection_options(), '-o', 'BatchMode=yes', '-o',
-                            f'ConnectTimeout={max(1, int(args.ssh_timeout))}', '--',
-                            *(remote + name for name in sorted(expected)), str(stage) + '/']
-            try:
-                result = subprocess.run(transfer, capture_output=True, text=True, timeout=3600, check=False)
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                raise SyncError(f'Could not transfer the export files: {exc}') from exc
-            if result.returncode:
-                raise SyncError(result.stderr.strip() or f'{transfer[0]} exited with status {result.returncode}')
-            if not all((stage / name).is_file() and not (stage / name).is_symlink() for name in expected):
-                raise SyncError('The cluster export was incomplete; previous downloads were kept.')
-            for name, local_name in zip(expected, published):
-                os.replace(stage / name, destination / local_name)
-        with (destination / published[0]).open(newline='', encoding='utf-8') as source:
-            completed = total = 0
-            for row in csv.DictReader(source):
-                total += 1
-                completed += row.get('complete', '').lower() == 'true'
-        identity = {'host': args.host, 'job_id': job_id, 'files': published}
-        fd, identity_temporary = tempfile.mkstemp(prefix='.export-identity-', dir=destination.parent)
-        try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-                json.dump(identity, stream)
-            os.replace(identity_temporary, identity_path)
-        finally:
-            Path(identity_temporary).unlink(missing_ok=True)
-        for path in old_files:
-            path.unlink(missing_ok=True)
-        print(f'Downloaded {completed}/{total} solver-problem pairs ({percentage(completed, total):.1f}%) to {destination}', flush=True)
-        if not args.follow or (total and completed == total):
-            return 0
-        time.sleep(max(15, args.interval))
-
-
-def starexec_sync_loop(args):
-    from starexec_export import export
-    job_id = resolve_job_id(args.host, args.job_id, args.ssh_timeout)
-    destination = Path(args.output).expanduser() if args.output else Path.cwd() / 'job-results' / 'starexec' / job_id
-    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
-        raise SyncError(f'output path is not a normal directory: {destination}')
-    while True:
-        with tempfile.TemporaryDirectory(prefix='slurmy-starexec-') as folder:
-            compact = Path(folder) / 'compact'
-            download = argparse.Namespace(**{**vars(args), 'job_id': job_id, 'output': str(compact), 'follow': False,
-                                             'combined_solver_output': True})
-            compact_sync_loop(download, resolved_job_id=job_id)
-            print('Converting summary and solver output to StarExec-compatible ZIPs…', flush=True)
-            names, completed, total = export(compact, destination, job_id, csv_suffix=(datetime.now().strftime('_%Y-%m-%d_%H-%M-%S.%f') if getattr(args, 'timestamp_csv', False) else ''))
-        print(f'Downloaded StarExec-compatible results: {completed}/{total} complete to {destination}', flush=True)
-        for name in names:
-            print(destination / name, flush=True)
-        if not args.follow or (total and completed == total):
-            return 0
-        time.sleep(max(15, args.interval))
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump(data, stream)
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    for old in folder.glob('.*' + LEDGER_SUFFIX):
+        if old != target and not old.is_symlink():
+            old.unlink(missing_ok=True)
+    legacy_identity_path(folder).unlink(missing_ok=True)
 
 
 def keep_previous_download(destination: Path) -> Path | None:
@@ -897,179 +789,199 @@ def keep_previous_download(destination: Path) -> Path | None:
     while kept.exists() or kept.is_symlink():
         number += 1
         kept = destination.with_name(f'{stem}_{number}')
+    legacy = legacy_identity_path(destination)
     destination.rename(kept)
+    if legacy.is_file() and not legacy.is_symlink():
+        # An older download: its record goes into the kept folder, where it is found again.
+        try:
+            data = json.loads(legacy.read_text(encoding='utf-8'))
+            if isinstance(data, dict):
+                write_ledger(kept, data)
+        except (OSError, ValueError):
+            pass
+        legacy.unlink(missing_ok=True)
     print(f'Kept the previous download as {kept}', flush=True)
     return kept
 
 
-def cached_sync_loop(args):
-    """Reuse transferred files for every download; incremental exports are deltas."""
-    import fcntl
-    from download_records import record
-    from remote_export import export, records, ARCHIVE
-    from starexec_export import export as export_starexec
+def fetch_export(args, job_id: str, stage: Path, *, combined: bool, incremental: bool,
+                 delivered: dict, skip_unchanged: bool):
+    """Have the job's results packaged where the job ran (the cluster, or this computer for
+    local jobs) and copy the files into STAGE. Returns (names, fingerprints), or None when
+    there is nothing new since the previous download."""
+    import remote_export
+    stage.mkdir(parents=True, exist_ok=True)
+    if args.host == 'local':
+        from local_backend import job_path
+        root = job_path(job_id)
+        if not root.is_dir():
+            raise SyncError(f'Local job not found: {job_id}')
+        result = remote_export.run(root, combined=combined, incremental=incremental, delivered=delivered,
+                                   skip_unchanged=skip_unchanged)
+        if result is None:
+            return None
+        directory, names, current = result
+        for name in names:
+            shutil.copy2(directory / name, stage / name)
+        return list(names), current
+    if shutil.which('ssh') is None:
+        raise SyncError('SSH is required to download results. Install OpenSSH and retry.')
+    if shutil.which('rsync') is None and shutil.which('scp') is None:
+        raise SyncError('Downloads require rsync or scp. Install OpenSSH (which includes scp) and retry.')
+    source = Path(remote_export.__file__).read_text(encoding='utf-8')
+    marker = 'DELIVERED = None  # replaced by the downloader'
+    if marker not in source:
+        raise SyncError('remote_export.py has no place for the previous download record.')
+    source = source.replace(marker, 'DELIVERED = ' + repr(json.dumps(delivered)), 1)
+    command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
+               f'ConnectTimeout={max(1, int(args.ssh_timeout))}', '-o', 'ServerAliveInterval=15',
+               '-o', 'ServerAliveCountMax=3', '--', args.host, 'python3', '-u', '-', job_id]
+    command += [flag for flag, wanted in (('--combined', combined), ('--incremental', incremental),
+                                          ('--skip-unchanged', skip_unchanged)) if wanted]
+    print(f'Packaging results on {args.host}…', flush=True)
+    names = directory = None
+    nothing_new = False
+    try:
+        with tempfile.TemporaryFile() as script:
+            script.write(szs.remote_program(source))
+            script.seek(0)
+            process = subprocess.Popen(command, stdin=script, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True)
+            assert process.stdout is not None
+            for line in process.stdout:
+                text = line.strip()
+                if text == 'NOTHING_NEW':
+                    nothing_new = True
+                elif text.startswith('EXPORT_DIRECTORY|'):
+                    candidate = text.split('|', 1)[1]
+                    if re.fullmatch(r'exports(/[a-z]+){0,2}', candidate):
+                        directory = candidate
+                elif text.startswith('EXPORT_FILES|'):
+                    candidate = text.split('|')[1:]
+                    if (len(candidate) in (3, 4) and
+                            all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) for name in candidate) and
+                            candidate[0].endswith('.csv') and all(name.endswith('.tgz') for name in candidate[1:])):
+                        names = candidate
+                    print(line, end='', flush=True)
+                else:
+                    print(line, end='', flush=True)
+            code = process.wait()
+    except OSError as exc:
+        raise SyncError(f'Could not package the results over SSH: {exc}') from exc
+    if code:
+        raise SyncError(f'Packaging the results on {args.host} failed (SSH exit {code}); existing local files were kept.')
+    if nothing_new:
+        return None
+    if names is None or directory is None:
+        raise SyncError('The cluster did not report the packaged files.')
+    remote = f'{args.host}:slurmy/jobs/{job_id}/{directory}/'
+    wanted = [*names, remote_export.FINGERPRINTS]
+    ssh = ['ssh', *connection_options(), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={max(1, int(args.ssh_timeout))}']
+    if shutil.which('rsync'):
+        transfer = ['rsync', '--archive', '--compress', '--partial-dir=.rsync-partial', '--timeout=120',
+                    '--rsh', shlex.join(ssh), '--', *(remote + name for name in wanted), str(stage) + '/']
+    else:
+        transfer = ['scp', *ssh[1:], '--', *(remote + name for name in wanted), str(stage) + '/']
+    print('Downloading the packaged results…', flush=True)
+    try:
+        result = subprocess.run(transfer, capture_output=True, text=True, timeout=3600, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SyncError(f'Could not transfer the packaged results: {exc}') from exc
+    if result.returncode:
+        raise SyncError(result.stderr.strip() or f'{transfer[0]} exited with status {result.returncode}')
+    if not all((stage / name).is_file() and not (stage / name).is_symlink() for name in wanted):
+        raise SyncError('The download was incomplete; previous downloads were kept.')
+    try:
+        current = json.loads((stage / remote_export.FINGERPRINTS).read_text(encoding='utf-8'))
+    except ValueError as exc:
+        raise SyncError('The cluster sent an unreadable record of the downloaded pairs.') from exc
+    (stage / remote_export.FINGERPRINTS).unlink()
+    if not isinstance(current, dict):
+        raise SyncError('The cluster sent an unreadable record of the downloaded pairs.')
+    return names, {str(key): str(value) for key, value in current.items()}
+
+
+def download_loop(args) -> int:
+    """Download a job's results into TOP/TYPE/JOB, packaged where the job ran. A hidden record
+    in the folder says which pairs it holds, so "only new results" sends only the rest."""
     debug = getattr(args, 'debug', False) or getattr(args, 'verbose', False)
     if debug and args.incremental:
         raise SyncError('Debug downloads cannot be combined with --incremental.')
     if args.incremental and args.follow:
         raise SyncError('--incremental cannot be combined with --follow.')
-    if args.host!='local' and shutil.which('rsync') is None:
-        if args.incremental or debug:
-            raise SyncError('Debug and incremental downloads require rsync. Install rsync and retry.')
-        # Keep standard downloads usable on machines with only OpenSSH.
-        fallback = argparse.Namespace(**{**vars(args), 'timestamp_csv': False})
-        if args.output:
-            keep_previous_download(Path(args.output).expanduser().absolute())
-        return starexec_sync_loop(fallback) if args.starexec else compact_sync_loop(fallback)
+    if debug and args.host != 'local' and shutil.which('rsync') is None:
+        raise SyncError('Debug downloads require rsync. Install rsync and retry.')
     job_id = resolve_job_id(args.host, args.job_id, args.ssh_timeout)
-    # The download folder's top level holds the job's local cache: choosing another
-    # top level starts a new cache, so its first download is a full one.
-    root = Path(args.root).expanduser().absolute() if getattr(args, 'root', None) else Path.cwd()/'job-results'
-    root.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256((args.host+'\0'+job_id).encode()).hexdigest()
-    cache = root/'.download-cache'/key
-    if cache.is_symlink() or cache.parent.is_symlink():
-        raise SyncError('Download cache must not be a symlink.')
-    cache.mkdir(parents=True, exist_ok=True)
-    record(root, cache, args.host, job_id)
     mode = 'debug' if debug else 'starexec' if args.starexec else 'default'
-    destination = Path(args.output).expanduser().absolute() if args.output else root/(mode if mode!='default' else '')/job_id
-    if destination.is_symlink() or destination == cache or destination.is_relative_to(cache) or cache.is_relative_to(destination):
-        raise SyncError('Choose a download directory outside the download cache.')
-    identity_path = destination.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(destination.resolve())).hexdigest()+'.json')
-    try:
-        identity = json.loads(identity_path.read_text())
-    except (OSError, ValueError):
-        identity = {}
-    if not isinstance(identity,dict):
-        raise SyncError('Invalid download identity metadata.')
-    if destination.exists() and (not destination.is_dir() or any(path.is_symlink() for path in destination.rglob('*'))):
-        raise SyncError('Download destination must be a normal directory without symlinks.')
-    if identity and (identity.get('host'),identity.get('job_id')) != (args.host,job_id):
+    root = Path(args.root).expanduser().absolute() if getattr(args, 'root', None) else Path.cwd() / 'job-results'
+    destination = Path(args.output).expanduser().absolute() if args.output else root / TYPES[mode] / job_id
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise SyncError(f'Download destination must be a normal directory: {destination}')
+    ledger = read_ledger(destination)
+    if ledger and (ledger.get('host'), ledger.get('job_id')) != (args.host, job_id):
         # Another job with the same name already downloads here: use a name with this job's ID.
-        taken, destination = destination, destination.with_name(destination.name+'_'+re.sub(r'[^A-Za-z0-9._-]','_',job_id))
-        print(f'{taken} belongs to another job of the same name; using {destination}',flush=True)
-        identity_path = destination.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(destination.resolve())).hexdigest()+'.json')
-        try:
-            identity = json.loads(identity_path.read_text())
-        except (OSError, ValueError):
-            identity = {}
-        if not isinstance(identity,dict) or (identity and (identity.get('host'),identity.get('job_id')) != (args.host,job_id)):
+        taken, destination = destination, destination.with_name(destination.name + '_' + re.sub(r'[^A-Za-z0-9._-]', '_', job_id))
+        print(f'{taken} belongs to another job of the same name; using {destination}', flush=True)
+        ledger = read_ledger(destination)
+        if ledger and (ledger.get('host'), ledger.get('job_id')) != (args.host, job_id):
             raise SyncError('This output directory belongs to a different host or job.')
-    def keep_earlier():
-        """The latest download keeps the plain name; the earlier one becomes NAME_DATE."""
-        nonlocal identity
-        kept = keep_previous_download(destination)
-        if kept is not None:
-            # The kept folder keeps its identity, so deleting the job with its downloads finds it.
-            if identity:
-                kept_identity = kept.parent/('.slurmy-export-identity-'+hashlib.sha256(os.fsencode(kept.resolve())).hexdigest()+'.json')
-                kept_identity.write_text(json.dumps(identity))
-                identity_path.unlink(missing_ok=True)
-            identity = {}
-            record(root, kept, args.host, job_id)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if debug:
+        # Raw files can't be compared with what is already here, so every debug download is new.
+        keep_previous_download(destination)
+        code = sync_loop(argparse.Namespace(**{**vars(args), 'output': str(destination)}), resolved_job_id=job_id)
+        write_ledger(destination, dict(host=args.host, job_id=job_id, format=mode, complete=False, files=[], pairs={}))
+        return code
     first = True
     while True:
-        with (cache/'.lock').open('a+') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX)
-            debug_directory = cache/'debug'
-            raw = debug_directory/'diagnostics'
-            # Reuse caches created before verbose was renamed to debug.
-            legacy = cache/'verbose'
-            if legacy.is_dir() and not debug_directory.exists():
-                legacy.rename(debug_directory)
-            raw.mkdir(parents=True,exist_ok=True)
-            print('Updating local cache; unchanged result files will not be downloaded again…',flush=True)
-            if debug:
-                sync_loop(argparse.Namespace(**{**vars(args),'output':str(debug_directory),'job_id':job_id,'follow':False}), resolved_job_id=job_id)
-                source = debug_directory
-                names = [path.name for path in source.iterdir()]
-                current = {}
+        same_format = ledger.get('format', mode) == mode and isinstance(ledger.get('pairs'), dict)
+        delivered = ledger.get('pairs') if same_format else {}
+        # Nothing new since a full download into this folder: leave it as it is.
+        skip_unchanged = (not args.incremental and same_format and ledger.get('complete') is True
+                          and destination.is_dir() and not args.follow)
+        with tempfile.TemporaryDirectory(prefix='.slurmy-download-', dir=destination.parent) as folder:
+            stage = Path(folder)
+            result = fetch_export(args, job_id, stage / 'export', combined=args.starexec, incremental=args.incremental,
+                                  delivered=delivered, skip_unchanged=skip_unchanged)
+            if result is None:
+                print(f'No new results since the previous download; {destination} is unchanged.', flush=True)
+                if not args.follow:
+                    return 0
+                time.sleep(max(15, args.interval))
+                continue
+            names, current = result
+            source = stage / 'export'
+            if args.starexec:
+                # StarExec's own names: JobNNNN_info.zip holds JobNNNN/JobNNNN_info.csv, and
+                # JobNNNN_output.zip holds JobNNNN_output/.
+                from starexec_export import export as export_starexec
+                print('Converting summary and solver output to StarExec-compatible ZIPs…', flush=True)
+                names, completed, total = export_starexec(source, stage / 'starexec', job_id)
+                source = stage / 'starexec'
             else:
-                changed = rsync_job(args.host,job_id,raw,args.ssh_timeout,mirror=True,results_only=True)
-                print(f'{changed} paths updated in the local cache',flush=True)
-                current = {}
-                for task_id, result in records(raw).items():
-                    archive = str(result.get('archive') or '')
-                    if str(result.get('complete','')).lower() != 'true' or not ARCHIVE.fullmatch(archive):
-                        continue
-                    path = raw/'results'/archive
-                    if not path.is_file():
-                        continue
-                    stat = path.stat()
-                    current[str(task_id)] = hashlib.sha256((json.dumps(result,sort_keys=True)+repr((stat.st_size,stat.st_mtime_ns))).encode()).hexdigest()
-                ledger = cache/(mode+'-delivered.json')
-                try:
-                    delivered = json.loads(ledger.read_text())
-                except FileNotFoundError:
-                    delivered = {}
-                if not isinstance(delivered,dict):
-                    raise SyncError('Invalid incremental download history; existing history was kept.')
-                selected = {int(key) for key,value in current.items() if delivered.get(key)!=value} if args.incremental else None
-                export(raw,combined=args.starexec,task_ids=selected)
-                source = raw/'exports'/('starexec' if args.starexec else '')
-                if selected is not None:
-                    source = source/'incremental'
-                names = list(export_names(load_job_metadata(raw)))
-                if args.starexec:
-                    # StarExec's own names: JobNNNN_info.zip holds JobNNNN/JobNNNN_info.csv, and
-                    # JobNNNN_output.zip holds JobNNNN_output/. Each download replaces the last.
-                    converted = cache/'starexec'
-                    names, _, _ = export_starexec(source,converted,job_id)
-                    source = converted
-            # Nothing new since the previous download into this folder: it stays as it is, with
-            # its plain name (a full download repeats only an earlier full download).
-            unchanged = not debug and not args.follow and (
-                (args.incremental and not selected) or
-                (not args.incremental and identity.get('complete') is True and current == delivered and destination.is_dir()))
-            if unchanged:
-                print(f'No new results since the previous download; {destination} is unchanged.',flush=True)
-                return 0
+                with (source / names[0]).open(newline='', encoding='utf-8') as stream:
+                    rows = list(csv.DictReader(stream))
+                completed, total = sum(row.get('complete', '').lower() == 'true' for row in rows), len(rows)
             if first:
-                keep_earlier()
+                keep_previous_download(destination)
                 first = False
-            destination.mkdir(parents=True,exist_ok=True)
-            published = []
-            with tempfile.TemporaryDirectory(prefix='.download-',dir=destination.parent) as folder:
-                stage = Path(folder)
-                for name in names:
-                    # Fixed names, without the download time: each download replaces the last.
-                    published_name = name
-                    original,target = source/name,stage/published_name
-                    if original.is_dir():
-                        shutil.copytree(original,target,ignore=lambda directory,entries: {'exports'} if Path(directory)==raw else set())
-                    else:
-                        shutil.copy2(original,target)
-                    published.append(published_name)
-                for name in published:
-                    if (stage/name).is_dir():
-                        shutil.copytree(stage/name,destination/name,dirs_exist_ok=True)
-                    else:
-                        os.replace(stage/name,destination/name)
-            for name in identity.get('files',[]):
-                if isinstance(name,str) and Path(name).name==name and name not in published and (destination/name).is_file():
-                    (destination/name).unlink()
-            identity_path.write_text(json.dumps(dict(host=args.host,job_id=job_id,files=published,complete=not args.incremental and not debug)))
-            record(root,destination,args.host,job_id)
-            if not debug:
-                # Full snapshots also establish a baseline for later deltas. Advance
-                # only after conversion, publication and recording all succeed.
-                fd, temporary = tempfile.mkstemp(prefix='.delivered-',dir=cache)
-                try:
-                    with os.fdopen(fd,'w') as stream:
-                        json.dump(current,stream)
-                    os.replace(temporary,ledger)
-                finally:
-                    Path(temporary).unlink(missing_ok=True)
-            print(f'{"Incremental results" if args.incremental else "Complete snapshot"} saved to {destination}',flush=True)
-            total = int(load_job_metadata(raw).get('task_count',0))
-            if not args.follow or (total and (len(current)>=total if not debug else sum(str(row.get('complete','')).lower()=='true' for row in records(raw).values())>=total)):
-                return 0
-        time.sleep(max(15,args.interval))
-
-
-# Retained as an internal entry point for older callers.
-incremental_sync_loop = cached_sync_loop
+            destination.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                os.replace(source / name, destination / name)
+        for name in ledger.get('files', []) if isinstance(ledger.get('files'), list) else []:
+            if isinstance(name, str) and Path(name).name == name and name not in names and (destination / name).is_file():
+                (destination / name).unlink()
+        ledger = dict(host=args.host, job_id=job_id, format=mode, complete=not args.incremental, files=list(names), pairs=current)
+        write_ledger(destination, ledger)
+        if args.incremental:
+            print(f'Downloaded {total} new or changed solver-problem pairs to {destination}', flush=True)
+        else:
+            print(f'Downloaded {completed}/{total} solver-problem pairs ({percentage(completed, total):.1f}%) to {destination}', flush=True)
+        for name in names:
+            print(destination / name, flush=True)
+        if not args.follow or (total and completed == total):
+            return 0
+        time.sleep(max(15, args.interval))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1099,7 +1011,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--root",
         metavar="DIRECTORY",
-        help="top-level download folder, which also holds the local download cache (default: ./job-results)",
+        help="top-level download folder (default: ./job-results)",
     )
     parser.add_argument(
         "--follow",
@@ -1138,7 +1050,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.ssh_timeout <= 0:
         raise SystemExit("--ssh-timeout must be greater than zero")
     try:
-        return cached_sync_loop(args)
+        return download_loop(args)
     except KeyboardInterrupt:
         print("\nSlurmy download stopped; already downloaded files were kept.", file=sys.stderr)
         return 130

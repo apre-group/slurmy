@@ -2,6 +2,7 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import csv
 import importlib.util
+from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -263,79 +264,57 @@ class ExportTests(unittest.TestCase):
         self.assert_archives(directory)
         self.assertTrue((directory / 'study_results-summary.csv').is_file())
 
-    def test_sync_replaces_old_download_names_only_after_success(self):
-        remote_export.export(self.root)
-        source = self.root / 'exports'
-        expected = ('study_results-summary.csv', 'study_solver-stdout.tgz', 'study_solver-stderr.tgz', 'study_postprocessing.tgz')
-        for fail in (True, False):
-            with self.subTest(transfer_fails=fail):
-                destination = self.root / ('failed-download' if fail else 'download')
-                destination.mkdir()
-                old_names = ('study.csv', 'study_logs.tgz', 'study_errors.tgz')
-                for name in old_names:
-                    (destination / name).write_bytes(b'previous download')
-                process = Mock(stdout=io.StringIO('EXPORT_FILES|' + '|'.join(expected) + '\n'))
-                process.wait.return_value = 0
+    def fetch(self, *, scp=False, fail=False, nothing_new=False):
+        """fetch_export against the cluster, with SSH and the transfer replaced by local copies."""
+        result = remote_export.run(self.root)
+        directory, names, current = result
+        lines = ['NOTHING_NEW'] if nothing_new else ['EXPORT_FILES|' + '|'.join(names), 'EXPORT_DIRECTORY|exports']
+        process = Mock(stdout=io.StringIO('\n'.join(lines) + '\n'))
+        process.wait.return_value = 0
+        stage = self.root / 'stage'
+        def transfer(command, **kwargs):
+            self.assertEqual(command[0], 'scp' if scp else 'rsync')
+            self.assertEqual(Path(command[-1]), stage)
+            for name in (*names, remote_export.FINGERPRINTS):
+                shutil.copyfile(directory / name, stage / name)
+            return SimpleNamespace(returncode=int(fail), stderr='interrupted' if fail else '')
+        args = SimpleNamespace(host='test-host', ssh_timeout=10)
+        with patch.object(sync.shutil, 'which', side_effect=lambda tool: None if scp and tool == 'rsync' else '/test/' + tool), \
+             patch.object(sync.subprocess, 'Popen', return_value=process) as popen, \
+             patch.object(sync.subprocess, 'run', side_effect=transfer), redirect_stdout(io.StringIO()):
+            value = sync.fetch_export(args, 'study', stage, combined=False, incremental=True,
+                                      delivered={'9': 'x'}, skip_unchanged=False)
+        program = popen.call_args.kwargs['stdin']
+        command = popen.call_args.args[0]
+        self.assertIn('--incremental', command)
+        return value, names, current
 
-                def transfer(*args, **kwargs):
-                    if not fail:
-                        for name in expected:
-                            shutil.copyfile(source / name, Path(args[0][-1]) / name)
-                    return SimpleNamespace(returncode=int(fail), stderr='transfer failed' if fail else '')
+    def test_download_is_packaged_remotely_and_sends_the_previous_record(self):
+        for scp in (False, True):
+            with self.subTest(scp=scp):
+                (value, names, current) = self.fetch(scp=scp)
+                self.assertEqual(value, (list(names), current))
+                stage = self.root / 'stage'
+                self.assertEqual(sorted(p.name for p in stage.iterdir()), sorted(names))
+                self.assert_archives(stage)
+                shutil.rmtree(stage)
 
-                args = SimpleNamespace(host='test-host', job_id='study', ssh_timeout=10,
-                                       output=str(destination), follow=False)
-                with patch.object(sync, 'resolve_job_id', return_value='study'), \
-                     patch.object(sync.shutil, 'which', return_value='/test/tool'), \
-                     patch.object(sync.subprocess, 'Popen') as popen, \
-                     patch.object(sync.subprocess, 'run', side_effect=transfer):
-                    popen.return_value = process
-                    if fail:
-                        with self.assertRaises(sync.SyncError):
-                            sync.compact_sync_loop(args)
-                        self.assertTrue(all((destination / name).read_bytes() == b'previous download'
-                                            for name in old_names))
-                    else:
-                        self.assertEqual(sync.compact_sync_loop(args), 0)
-                        self.assertEqual({path.name for path in destination.iterdir()}, set(expected))
-                        self.assert_archives(destination)
+    def test_failed_transfer_or_nothing_new_returns_without_files(self):
+        with self.assertRaisesRegex(sync.SyncError, 'interrupted'):
+            self.fetch(fail=True)
+        shutil.rmtree(self.root / 'stage')
+        self.assertIsNone(self.fetch(nothing_new=True)[0])
 
-    def test_scp_fallback_stages_download_and_preserves_existing_files_on_failure(self):
-        remote_export.export(self.root)
-        source = self.root / 'exports'
-        expected = tuple(sorted(p.name for p in source.iterdir() if not p.name.startswith('.')))
-        for fail in (True, False):
-            with self.subTest(fail=fail):
-                destination = self.root / ('scp-fail' if fail else 'scp-ok')
-                destination.mkdir()
-                for name in expected:
-                    (destination / name).write_bytes(b'previous export')
-                process = Mock(stdout=io.StringIO('EXPORT_FILES|' + '|'.join(
-                    ['study_results-summary.csv', 'study_solver-stdout.tgz', 'study_solver-stderr.tgz', 'study_postprocessing.tgz']) + '\n'))
-                process.wait.return_value = 0
-
-                def transfer(command, **kwargs):
-                    self.assertEqual(command[0], 'scp')
-                    stage = Path(command[-1])
-                    self.assertNotEqual(stage, destination)
-                    for name in expected:
-                        shutil.copyfile(source / name, stage / name)
-                    return SimpleNamespace(returncode=int(fail), stderr='interrupted' if fail else '')
-
-                args = SimpleNamespace(host='test-host', job_id='study', ssh_timeout=10,
-                                       output=str(destination), follow=False)
-                with patch.object(sync, 'resolve_job_id', return_value='study'), \
-                     patch.object(sync.shutil, 'which', side_effect=lambda tool: None if tool == 'rsync' else '/test/' + tool), \
-                     patch.object(sync.subprocess, 'Popen', return_value=process), \
-                     patch.object(sync.subprocess, 'run', side_effect=transfer):
-                    if fail:
-                        with self.assertRaisesRegex(sync.SyncError, 'interrupted'):
-                            sync.compact_sync_loop(args)
-                        self.assertTrue(all((destination / name).read_bytes() == b'previous export' for name in expected))
-                    else:
-                        self.assertEqual(sync.compact_sync_loop(args), 0)
-                        self.assert_archives(destination)
-                self.assertFalse(list(destination.parent.glob('.slurmy-download-*')))
+    def test_remote_run_reports_only_new_pairs_and_nothing_when_unchanged(self):
+        directory, names, current = remote_export.run(self.root)
+        self.assertTrue(current)
+        self.assertIsNone(remote_export.run(self.root, incremental=True, delivered=current))
+        self.assertIsNone(remote_export.run(self.root, skip_unchanged=True, delivered=current))
+        changed = dict(current); first = next(iter(changed)); changed[first] = 'old'
+        directory, names, again = remote_export.run(self.root, incremental=True, delivered=changed)
+        with (directory / names[0]).open(newline='') as stream:
+            self.assertEqual([row['task_id'] for row in csv.DictReader(stream)], [first])
+        self.assertEqual(json.loads((directory / remote_export.FINGERPRINTS).read_text()), current)
 
 
 if __name__ == '__main__':

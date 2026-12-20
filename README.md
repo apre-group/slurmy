@@ -368,9 +368,17 @@ When a download brings new results, the previous download is kept by renaming
 its folder to `JOB_DATE`, where `DATE` is when it was downloaded (its folder's
 creation time), e.g. `whole-tptp-gkc_2026-12-19_10-12-47`; the new download
 gets the plain `JOB` name. When there is nothing new since the previous download,
-nothing is renamed and the latest download is left as it is. Downloading again
-only transfers what changed. If another job with the same name already
-downloads to `JOB`, this job's downloads use `JOB_<job ID>`.
+nothing is renamed and the latest download is left as it is. If another job
+with the same name already downloads to `JOB`, this job's downloads use
+`JOB_<job ID>`.
+
+The results are packaged on the cluster and downloaded once, compressed. Each
+download folder holds a small hidden file, `.JOB_downloaded-pairs.json`, listing
+the solver-problem pairs it holds; **Download only new results** uses it so that
+the cluster packages and sends only the rest. Nothing else is kept on your
+computer: older versions of Slurmy kept a copy of every result in a hidden
+`.download-cache` folder (and a `.downloads` folder) inside the download folder,
+which you can delete.
 
 The arrow menu offers:
 - **Download all results**: the same as the **Download** button.
@@ -389,10 +397,9 @@ The arrow menu offers:
 - **Download details for debugging**: everything, including diagnostics, SLURM
   logs and plans. `CONTENTS.txt` explains the layout. Needs rsync.
 - **Choose download folder…**: the job's `TOP` folder. It is remembered for the
-  job, and offered for the next jobs of the same workflow. `TOP` also holds the
-  job's download cache (in `TOP/.download-cache/`), which is how downloading
-  again only transfers what changed: after choosing another folder, the next
-  download is a full one. Hover over **Download** to see where it saves.
+  job, and offered for the next jobs of the same workflow. After choosing
+  another folder, the next download there is a full one. Hover over
+  **Download** to see where it saves.
 
 **Publishing web pages.** The **Download web pages** dialog also takes an
 optional **Publish command**, run in the web-pages folder through your login

@@ -1,38 +1,40 @@
-"""Timestamped download snapshots retain an exact host/job identity for deletion."""
+"""Download folders carry an exact host/job identity (their hidden record) for deletion."""
 import _bootstrap  # noqa: F401
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from download_records import record, snapshots
+from download_records import snapshots
+
+
+def mark(path, host, job_id):
+    path.mkdir(parents=True, exist_ok=True)
+    (path/('.'+path.name+'_downloaded-pairs.json')).write_text(json.dumps(dict(host=host, job_id=job_id)))
 
 
 class DownloadRecordTests(unittest.TestCase):
-    def test_multiple_modes_and_snapshots_match_only_the_same_host_and_job(self):
+    def test_multiple_formats_and_dated_downloads_match_only_the_same_host_and_job(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)/'job-results';root.mkdir()
             wanted=[]
-            for name in ['Name_timestamp','verbose/Name_timestamp','starexec/Name_timestamp']:
-                path=root/name;path.mkdir(parents=True);wanted.append(path)
-                record(root,path,'testcluster','job_123')
-            other=root/'other';other.mkdir();record(root,other,'other-host','job_123')
+            for name in ['standard/Name','standard/Name_2026-12-19_10-12-47','starexec/Name','debug/Name']:
+                mark(root/name,'testcluster','job_123');wanted.append(root/name)
+            mark(root/'standard'/'other','other-host','job_123')
             self.assertEqual(set(snapshots(root,'testcluster','job_123')),set(wanted))
-            for path in wanted:self.assertEqual(list(path.iterdir()),[])
             self.assertEqual(snapshots(root,'testcluster','different-job'),[])
 
     def test_corrupt_records_and_outside_paths_or_symlinks_are_not_deleted(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)/'results';root.mkdir();registry=root/'.downloads';registry.mkdir()
-            outside=Path(folder)/'keep';outside.mkdir()
-            record(root,outside,'host','job')
-            for name,value in [('invalid','bad json'),('outside',json.dumps(dict(host='host',job_id='job',destination=str(outside))))]:
-                (registry/(name+'.json')).write_text(value)
-            alias=root/'alias';alias.symlink_to(outside,target_is_directory=True)
-            (registry/'link.json').write_text(json.dumps(dict(host='host',job_id='job',destination=str(alias))))
+            root=Path(folder)/'results';(root/'standard').mkdir(parents=True)
+            outside=Path(folder)/'keep';mark(outside,'host','job')
+            alias=root/'standard'/'alias';alias.symlink_to(outside,target_is_directory=True)
+            broken=root/'standard'/'broken';broken.mkdir();(broken/'.broken_downloaded-pairs.json').write_text('bad json')
+            registry=root/'.downloads';registry.mkdir()
+            (registry/'outside.json').write_text(json.dumps(dict(host='host',job_id='job',destination=str(outside))))
             self.assertEqual(snapshots(root,'host','job'),[])
             self.assertTrue(outside.is_dir())
 
-    def test_older_compact_and_verbose_snapshots_use_existing_identity(self):
+    def test_older_downloads_use_their_existing_identity(self):
         import hashlib
         import os
         with tempfile.TemporaryDirectory() as folder:
@@ -41,7 +43,9 @@ class DownloadRecordTests(unittest.TestCase):
             identity.write_text(json.dumps(dict(host='host',job_id='job')))
             verbose=root/'verbose'/'old-name';verbose.mkdir(parents=True)
             (verbose/'sync-metadata.json').write_text(json.dumps(dict(host='host',slurmy_job_id='job')))
-            self.assertEqual(set(snapshots(root,'host','job')),{compact,verbose})
+            registered=root/'standard'/'registered';registered.mkdir(parents=True)
+            (root/'.downloads').mkdir();(root/'.downloads'/'x.json').write_text(json.dumps(dict(host='host',job_id='job',destination=str(registered))))
+            self.assertEqual(set(snapshots(root,'host','job')),{compact,verbose,registered})
             self.assertEqual(snapshots(root,'other','job'),[])
 
     def test_delete_cli_removes_registered_snapshots_only_after_remote_success(self):
@@ -64,5 +68,11 @@ class DownloadRecordTests(unittest.TestCase):
 
     def test_deleted_snapshots_no_longer_offer_local_cleanup(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);path=root/'saved';path.mkdir();record(root,path,'host','job')
+            root=Path(folder);path=root/'standard'/'saved';mark(path,'host','job')
+            self.assertEqual(snapshots(root,'host','job'),[path])
+            for item in path.iterdir():item.unlink()
             path.rmdir();self.assertEqual(snapshots(root,'host','job'),[])
+
+
+if __name__ == '__main__':
+    unittest.main()

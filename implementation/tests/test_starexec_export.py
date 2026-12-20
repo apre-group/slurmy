@@ -2,6 +2,8 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import argparse
 import csv
+import contextlib
+import shutil
 import importlib.util
 import io
 from pathlib import Path
@@ -129,19 +131,19 @@ class StarExecExportTests(unittest.TestCase):
         row=summary_row(dict(complete='true',status='memory-limit'), 'Problems/local/test.p')
         self.assertEqual(row['status'],'memout');self.assertEqual(row['result'],'--');self.assertEqual(row['memory usage'],'0.0')
 
-    def test_cli_uses_existing_downloader_once_and_keeps_formats_separate(self):
+    def test_cli_packages_once_and_keeps_formats_separate(self):
         spec=importlib.util.spec_from_file_location('starexec_sync_test',Path(__file__).parent.parent/'slurmy-sync.py')
         sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
-            def download(args,resolved_job_id=None):
-                self.assertEqual(resolved_job_id,'test-job');self.assertFalse(args.follow)
-                self.assertTrue(args.combined_solver_output)
-                staged=self.fixture(Path(args.output).parent)
-                self.assertEqual(staged,Path(args.output));return 0
+            def fetch(args,job_id,stage,**options):
+                self.assertEqual(job_id,'test-job');self.assertTrue(options['combined'])
+                shutil.copytree(self.fixture(stage.parent),stage)
+                return sorted(p.name for p in stage.iterdir()),{}
             args=sync.build_parser().parse_args(['test-job','--starexec','--output',str(root/'out')])
-            with patch.object(sync,'resolve_job_id',return_value='test-job') as resolve,patch.object(sync,'compact_sync_loop',side_effect=download) as transfer:
-                self.assertEqual(sync.starexec_sync_loop(args),0)
+            with patch.object(sync,'resolve_job_id',return_value='test-job') as resolve,patch.object(sync,'fetch_export',side_effect=fetch) as transfer, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(sync.download_loop(args),0)
             resolve.assert_called_once();transfer.assert_called_once()
             self.assertEqual(len(list((root/'out').glob('*.zip'))),2)
             with self.assertRaises(SystemExit):sync.build_parser().parse_args(['--verbose','--starexec'])

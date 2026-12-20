@@ -3,8 +3,9 @@
 Downloads go to TOP/TYPE/JOB. TOP is the job's top-level download folder (job-results
 unless another one was chosen), TYPE is standard, debug, starexec or web-pages, and
 JOB is the job's name: the latest download has no date, and an earlier
-download is renamed JOB_DATE (when it was downloaded) once a later one brings new results. TOP also holds
-the job's download cache (TOP/.download-cache), so another TOP means a full download.
+download is renamed JOB_DATE (when it was downloaded) once a later one brings new results.
+Each download folder holds a small hidden record of the pairs it delivered
+(.JOB_downloaded-pairs.json), from which "only new results" works.
 """
 from __future__ import annotations
 

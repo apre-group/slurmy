@@ -86,34 +86,36 @@ os.execvp('bash',['bash','-c',' '.join(args)])
         with next(destination.glob('*_results-summary.csv')).open() as stream:
             return list(csv.DictReader(stream))
 
-    def test_incremental_exports_only_new_completed_results_and_full_snapshots_reuse_cache(self):
+    def folders(self, destination):
+        """The download folders beside DESTINATION (the latest and any dated earlier ones)."""
+        return sorted(path.name for path in destination.parent.iterdir() if not path.name.startswith('.'))
+
+    def test_only_new_results_sends_only_pairs_not_yet_in_the_folder(self):
         from download_records import snapshots
         for mode in ('default','starexec'):
             with self.subTest(mode=mode):
-                first=self.root/'job-results'/(mode+'-first')
-                self.run_engine(mode,first,incremental=True)
-                self.assertEqual(len(self.summary_rows(first,mode)),1)
-                before={path.name:path.read_bytes() for path in first.iterdir()}
-                second=self.root/'job-results'/(mode+'-second')
-                result=self.run_engine(mode,second,incremental=True)
-                self.assertIn('0 paths updated',result.stdout)
-                # Nothing new: no new download folder.
+                destination=self.root/'job-results'/mode/'Archive-demo-1'
+                self.run_engine(mode,destination,incremental=True)
+                self.assertEqual(len(self.summary_rows(destination,mode)),1)
+                before={path.name:path.read_bytes() for path in destination.iterdir()}
+                # The folder's hidden record of what it holds, and no cache or other hidden files beside it.
+                ledger,=destination.glob('.*_downloaded-pairs.json')
+                self.assertEqual(ledger.name,'.Archive-demo-1_downloaded-pairs.json')
+                self.assertEqual(json.loads(ledger.read_text())['job_id'],self.identifier)
+                self.assertFalse(list(self.root.rglob('.download-cache')));self.assertFalse(list(self.root.rglob('.downloads')))
+                self.assertFalse([path for path in destination.parent.iterdir() if path.name.startswith('.')])
+                # Nothing new: no new folder, nothing renamed, nothing changed.
+                result=self.run_engine(mode,destination,incremental=True)
                 self.assertIn('No new results since the previous download',result.stdout)
-                self.assertFalse(second.exists())
-                full=self.root/'job-results'/(mode+'-full')
-                result=self.run_engine(mode,full)
-                self.assertIn('0 paths updated',result.stdout)
-                self.assertEqual(len(self.summary_rows(full,mode)),1)
-                self.assertEqual({path.name:path.read_bytes() for path in first.iterdir()},before)
-                self.assertIn(full,snapshots(self.root/'job-results','fixture',self.identifier))
+                self.assertEqual(self.folders(destination),['Archive-demo-1'])
+                self.assertEqual({path.name:path.read_bytes() for path in destination.iterdir()},before)
+                self.assertIn(destination,snapshots(self.root/'job-results','fixture',self.identifier))
                 # Fixed names, without the download time, as in StarExec: JobNNNN/JobNNNN_info.csv.
-                if mode=='default':self.assertEqual(next(first.glob('*.csv')).name,next(full.glob('*.csv')).name)
-                else:
+                if mode=='starexec':
                     import zipfile
-                    with zipfile.ZipFile(next(first.glob('*_info.zip'))) as old, zipfile.ZipFile(next(full.glob('*_info.zip'))) as new:
-                        self.assertEqual(old.namelist(),new.namelist())
-                        name=next(full.glob('*_info.zip')).name.removesuffix('_info.zip')
-                        self.assertEqual(new.namelist(),[f'{name}/{name}_info.csv'])
+                    with zipfile.ZipFile(next(destination.glob('*_info.zip'))) as archive:
+                        name=next(destination.glob('*_info.zip')).name.removesuffix('_info.zip')
+                        self.assertEqual(archive.namelist(),[f'{name}/{name}_info.csv'])
 
     def test_previous_download_in_the_same_folder_is_kept_with_its_date(self):
         from download_records import snapshots
@@ -127,7 +129,7 @@ os.execvp('bash',['bash','-c',' '.join(args)])
                     for incremental in (True, False):
                         result = self.run_engine(mode, destination, incremental=incremental)
                         self.assertIn('No new results since the previous download', result.stdout)
-                        self.assertEqual([path.name for path in destination.parent.iterdir() if not path.name.startswith('.')], [destination.name])
+                        self.assertEqual(self.folders(destination), [destination.name])
                     self.add_result()
                 result = self.run_engine(mode, destination, incremental=(mode != 'debug'))
                 kept = [path for path in destination.parent.iterdir() if path.name.startswith(destination.name + '_')]
@@ -140,13 +142,13 @@ os.execvp('bash',['bash','-c',' '.join(args)])
                 found = snapshots(self.root/'job-results', 'fixture', self.identifier)
                 self.assertIn(destination, found); self.assertIn(kept[0], found)
 
-    def test_debug_full_snapshots_also_reuse_cache(self):
-        first=self.root/'debug-first';second=self.root/'debug-second'
+    def test_debug_downloads_are_complete_each_time(self):
+        first=self.root/'debug'/'first';second=self.root/'debug'/'second'
         self.run_engine('debug',first)
-        result=self.run_engine('debug',second)
-        self.assertIn('0 paths updated',result.stdout)
-        self.assertTrue((second/'diagnostics/results').is_dir())
-        self.assertTrue((first/'solver-problem-pairs').is_dir())
+        self.run_engine('debug',second)
+        for folder in (first,second):
+            self.assertTrue((folder/'diagnostics/results').is_dir())
+            self.assertTrue((folder/'solver-problem-pairs').is_dir())
 
     def test_full_download_sets_baseline_and_new_completion_is_in_next_delta_only(self):
         # The unfinished definition belongs in a full CSV, but never in a delta.
@@ -154,23 +156,22 @@ os.execvp('bash',['bash','-c',' '.join(args)])
             stream.write(json.dumps(dict(task_id=1,solver='Other',problem='/problems/NEW.p',command='./other'))+'\n')
         metadata=json.loads((self.job/'metadata.json').read_text());metadata['task_count']=2
         (self.job/'metadata.json').write_text(json.dumps(metadata))
-        full=self.root/'full';self.run_engine('default',full)
-        self.assertEqual(len(self.summary_rows(full,'default')),2)
-        self.run_engine('default',self.root/'empty',incremental=True)
-        self.assertFalse((self.root/'empty').exists())
+        folder=self.root/'standard'/'Archive-demo-1';self.run_engine('default',folder)
+        self.assertEqual(len(self.summary_rows(folder,'default')),2)
+        self.assertIn('No new results',self.run_engine('default',folder,incremental=True).stdout)
         results=self.job/'results'
         archive='batch_1_task_000000001_bbb_1_2.tar.gz'
         with tarfile.open(results/archive,'w:gz') as target:
             data=b'new result\n';info=tarfile.TarInfo('task_000000001_bbb.solver.log');info.size=len(data);target.addfile(info,io.BytesIO(data))
         with (results/'batch_000001_task_000000001.csv').open('w') as stream:
             writer=csv.DictWriter(stream,fieldnames=RESULT_COLUMNS);writer.writeheader();writer.writerow(dict(task_id=1,complete='true',status='ok',archive=archive))
-        delta=self.root/'delta';self.run_engine('default',delta,incremental=True)
-        self.assertEqual([row['task_id'] for row in self.summary_rows(delta,'default')],['1'])
-        with tarfile.open(next(delta.glob('*_solver-stdout.tgz'))) as archive:
+        self.run_engine('default',folder,incremental=True)
+        self.assertEqual([row['task_id'] for row in self.summary_rows(folder,'default')],['1'])
+        with tarfile.open(next(folder.glob('*_solver-stdout.tgz'))) as archive:
             names=[m.name for m in archive if m.isfile()]
         self.assertEqual(len(names),1);self.assertIn('NEW.p___000000001.log',names[0])
-        # Default downloads must not consume the independent StarExec baseline.
-        star=self.root/'star';self.run_engine('starexec',star,incremental=True)
+        # A StarExec download has its own folder and record: its first "only new" has everything.
+        star=self.root/'starexec'/'Archive-demo-1';self.run_engine('starexec',star,incremental=True)
         self.assertEqual(len(self.summary_rows(star,'starexec')),2)
 
     def add_result(self):
@@ -186,44 +187,37 @@ os.execvp('bash',['bash','-c',' '.join(args)])
             stream.write(json.dumps(dict(task_id=task,solver='Other',problem=f'/problems/NEW{task}.p',command='./other'))+'\n')
 
     def test_repeated_downloads_to_one_folder_transfer_only_new_data(self):
-        import re
         destination=self.root/'job-results'/'standard'/'Archive-demo-1'
-        transferred=lambda result:int(re.search(r'(\d+) paths updated',result.stdout).group(1))
-        first=self.run_engine('default',destination)
-        self.assertGreater(transferred(first),0)
-        # Nothing new on the cluster: nothing is transferred again, and the download is left as it is.
+        self.run_engine('default',destination)
+        # Nothing new on the cluster: nothing is transferred, and the download is left as it is.
         again=self.run_engine('default',destination)
-        self.assertEqual(transferred(again),0);self.assertIn('No new results',again.stdout)
-        # One new result: only its files are transferred, and the previous download is kept with its date.
-        results=self.job/'results'
-        archive='batch_1_task_000000001_bbb_1_2.tar.gz'
-        with tarfile.open(results/archive,'w:gz') as target:
-            data=b'new result\n';info=tarfile.TarInfo('task_000000001_bbb.solver.log');info.size=len(data);target.addfile(info,io.BytesIO(data))
-        with (results/'batch_000001_task_000000001.csv').open('w') as stream:
-            writer=csv.DictWriter(stream,fieldnames=RESULT_COLUMNS);writer.writeheader();writer.writerow(dict(task_id=1,complete='true',status='ok',archive=archive))
-        with (self.job/'manifest.jsonl').open('a') as stream:
-            stream.write(json.dumps(dict(task_id=1,solver='Other',problem='/problems/NEW.p',command='./other'))+'\n')
-        delta=self.run_engine('default',destination,incremental=True)
-        self.assertEqual(transferred(delta),3)  # the new result's row and archive, and the changed manifest
+        self.assertIn('No new results',again.stdout);self.assertNotIn('Downloading the packaged results',again.stdout)
+        # One new result: only it is sent, and the previous download is kept with its date.
+        self.add_result()
+        self.run_engine('default',destination,incremental=True)
         self.assertEqual([row['task_id'] for row in self.summary_rows(destination,'default')],['1'])
-        kept=sorted(path.name for path in destination.parent.iterdir() if path.name.startswith(destination.name+'_'))
+        kept=[name for name in self.folders(destination) if name!=destination.name]
         self.assertEqual(len(kept),1)
         self.assertRegex(kept[0],r'^Archive-demo-1_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$')
 
     def test_failed_export_does_not_consume_changed_result(self):
-        self.run_engine('default',self.root/'first',incremental=True)
+        folder=self.root/'standard'/'Archive-demo-1'
+        self.run_engine('default',folder,incremental=True)
+        record=next(folder.glob('.*_downloaded-pairs.json')).read_text()
         original=next((self.job/'results').glob('*.tar.gz'))
         revised=original.with_name('batch_0_task_000000000_abcdef_12345_1795517999.tar.gz')
         revised.write_bytes(b'corrupt archive')
         result_path=self.job/'results/batch_000000_task_000000000.csv'
         result_path.write_text(result_path.read_text().replace(original.name,revised.name))
-        argv=[sys.executable,str(ROOT/'implementation/slurmy-sync.py'),self.identifier,'--host','fixture','--incremental','--output',str(self.root/'failed')]
+        argv=[sys.executable,str(ROOT/'implementation/slurmy-sync.py'),self.identifier,'--host','fixture','--incremental','--output',str(folder)]
         failed=subprocess.run(argv,cwd=self.root,env={**os.environ,**self.environment},capture_output=True,text=True)
         self.assertNotEqual(failed.returncode,0)
+        self.assertEqual(next(folder.glob('.*_downloaded-pairs.json')).read_text(),record)
+        self.assertEqual(self.folders(folder),['Archive-demo-1'])
         with tarfile.open(revised,'w:gz') as archive:
             data=b'revised output\n';member=tarfile.TarInfo('task_000000000_abcdef.solver.log');member.size=len(data);archive.addfile(member,io.BytesIO(data))
-        retry=self.root/'retry';self.run_engine('default',retry,incremental=True)
-        self.assertEqual(len(self.summary_rows(retry,'default')),1)
+        self.run_engine('default',folder,incremental=True)
+        self.assertEqual(len(self.summary_rows(folder,'default')),1)
 
     def test_debug_incremental_is_rejected_before_connecting(self):
         result=subprocess.run([sys.executable,str(ROOT/'implementation/slurmy-sync.py'),self.identifier,'--debug','--incremental','--host','missing'],capture_output=True,text=True)

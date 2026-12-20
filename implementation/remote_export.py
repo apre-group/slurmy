@@ -30,6 +30,10 @@ EXPORT_FIELDS = ('task_id', 'solver', 'problem', 'command', 'cores', 'threads_pe
 JOB_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
 STAREXEC_FIELDS = (*EXPORT_FIELDS, 'has_combined_solver_output')
 ARCHIVE = re.compile(r'^[A-Za-z0-9._-]+\.tar\.gz$')
+# What the previous download in the destination folder delivered ({task ID: fingerprint}),
+# as JSON. The downloader replaces this line in the program it runs on the cluster.
+DELIVERED = None  # replaced by the downloader
+FINGERPRINTS = '.fingerprints.json'
 
 
 def safe_name(value: str) -> str:
@@ -112,7 +116,7 @@ def export(root: Path, combined: bool = False, task_ids: set[int] | None = None)
             if signature_file.read_text(encoding='ascii').strip() == signature:
                 print('Export unchanged; reusing the four existing files.', flush=True)
                 print('EXPORT_FILES|' + '|'.join(names), flush=True)
-                return
+                return directory, names
         definitions = {}
         with (root / 'manifest.jsonl').open(encoding='utf-8') as stream:
             for line in stream:
@@ -204,15 +208,56 @@ def export(root: Path, combined: bool = False, task_ids: set[int] | None = None)
         else:
             print(f'Incremental export ready: {len(task_ids)} newly completed or updated solver-problem pairs; no unfinished rows', flush=True)
         print('EXPORT_FILES|' + '|'.join(names), flush=True)
+        return directory, names
+
+
+def fingerprints(root: Path, results: dict | None = None) -> dict[str, str]:
+    """A short fingerprint of each completed pair's result, to tell later what is new or changed."""
+    found = {}
+    for task_id, result in (records(root) if results is None else results).items():
+        archive = str(result.get('archive') or '')
+        path = root / 'results' / archive
+        if str(result.get('complete', '')).lower() != 'true' or not ARCHIVE.fullmatch(archive) or not path.is_file():
+            continue
+        status = path.stat()
+        found[str(task_id)] = hashlib.sha256((json.dumps(result, sort_keys=True) + repr((status.st_size, status.st_mtime_ns))).encode()).hexdigest()[:20]
+    return found
+
+
+def run(root: Path, combined: bool = False, incremental: bool = False, delivered: dict | None = None,
+        skip_unchanged: bool = False):
+    """Export for a download: with incremental, only pairs that are new or changed since DELIVERED;
+    with skip_unchanged, nothing when nothing changed. Returns (directory, names, fingerprints),
+    or None when there is nothing new."""
+    delivered = delivered if isinstance(delivered, dict) else {}
+    current = fingerprints(root)
+    selected = None
+    if incremental:
+        selected = {int(key) for key, value in current.items() if delivered.get(key) != value}
+        if not selected:
+            return None
+    elif skip_unchanged and current == delivered:
+        return None
+    directory, names = export(root, combined=combined, task_ids=selected)
+    temporary = directory / (FINGERPRINTS + '.tmp')
+    temporary.write_text(json.dumps(current), encoding='utf-8')
+    os.replace(temporary, directory / FINGERPRINTS)
+    return directory, names, current
 
 
 def main() -> int:
-    if len(sys.argv) not in (2, 3) or not JOB_ID.fullmatch(sys.argv[1]) or (len(sys.argv) == 3 and sys.argv[2] != '--combined'):
+    options = sys.argv[2:]
+    if len(sys.argv) < 2 or not JOB_ID.fullmatch(sys.argv[1]) or not set(options) <= {'--combined', '--incremental', '--skip-unchanged'}:
         raise SystemExit('Expected a Slurmy job ID.')
     root = Path.home() / 'slurmy' / 'jobs' / sys.argv[1]
     if not root.is_dir() or root.is_symlink():
         raise SystemExit('Job directory not found or is a symlink.')
-    export(root, combined=len(sys.argv) == 3)
+    result = run(root, combined='--combined' in options, incremental='--incremental' in options,
+                 delivered=json.loads(DELIVERED) if DELIVERED else {}, skip_unchanged='--skip-unchanged' in options)
+    if result is None:
+        print('NOTHING_NEW', flush=True)
+    else:
+        print('EXPORT_DIRECTORY|' + result[0].relative_to(root).as_posix(), flush=True)
     return 0
 
 

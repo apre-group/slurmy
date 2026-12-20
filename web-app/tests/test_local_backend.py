@@ -70,8 +70,11 @@ class LocalBackendTests(unittest.TestCase):
         sys.path.insert(0,str(local.REPO/'web-app'));import download
         for mode in download.MODES:
             self.assertTrue(download.download(identifier,mode,host='local',output=self.directory/('download-'+mode)),mode)
-        first=self.directory/'incremental';self.assertTrue(download.download(identifier,host='local',output=first,incremental=True))
-        self.assertFalse(first.exists())  # nothing new since the full downloads: no new folder
+        # Only new results into the standard download's folder: nothing new, so nothing changes.
+        first=self.directory/'download-default';before={path.name:path.read_bytes() for path in first.iterdir()}
+        self.assertTrue(download.download(identifier,host='local',output=first,incremental=True))
+        self.assertEqual({path.name:path.read_bytes() for path in first.iterdir()},before)
+        self.assertEqual(sorted(path.name for path in self.directory.glob('download-default*')),['download-default'])
         self.assertEqual(download.list_jobs(host='local')[0].id,identifier)
 
     def test_stop_resume_preserves_finished_pairs_and_committed_inputs(self):

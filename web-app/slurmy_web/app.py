@@ -1365,8 +1365,8 @@ def create_app():
 
     # Downloads go to TOP/TYPE/JOB: TOP is the job's top-level download folder (job-results
     # unless the user chose another one), TYPE is standard, debug, starexec or web-pages, and JOB
-    # is the job's name and the date and time it was dispatched. TOP also holds the job's
-    # local download cache, so choosing another TOP starts with a full download.
+    # is the job's name. Each download folder holds a hidden record of what it holds, so
+    # choosing another TOP starts with a full download.
     def default_download_root():
         return REPO / 'job-results'
 
@@ -1431,7 +1431,7 @@ def create_app():
         return download_destination(job.job_id, job, 'web-pages')[1]
 
     def move_download_state(old_id, new_id, job):
-        """A renamed job keeps its chosen download folder and its download cache."""
+        """A renamed job keeps its chosen download folder and its downloads."""
         root = download_root(old_id, job)
         with publishers_lock:
             values = read_download_roots()
@@ -1441,10 +1441,16 @@ def create_app():
                 temporary = STATE / 'download-roots.tmp'
                 temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
                 temporary.replace(STATE / 'download-roots.json')
-        key = lambda job_id: hashlib.sha256((host() + '\0' + job_id).encode()).hexdigest()
-        old_cache, new_cache = root / '.download-cache' / key(old_id), root / '.download-cache' / key(new_id)
-        if old_cache.is_dir() and not old_cache.is_symlink() and not new_cache.exists():
-            old_cache.rename(new_cache)
+        # Each download's hidden record names the job, so "only new results" keeps working.
+        for folder in downloaded_snapshots(root, host(), old_id):
+            for ledger in folder.glob('.*_downloaded-pairs.json'):
+                try:
+                    data = json.loads(ledger.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data, dict) and data.get('job_id') == old_id:
+                    data['job_id'] = new_id
+                    ledger.write_text(json.dumps(data), encoding='utf-8')
 
     @app.get('/api/jobs/<job_id>/download-folder')
     def job_download_folder(job_id):

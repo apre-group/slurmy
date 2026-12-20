@@ -17,8 +17,8 @@ import time
 
 
 def downloaded_paths(args, host):
-    """This job's downloads and download cache in job-results and in any other chosen
-    top-level download folders."""
+    """This job's downloads in job-results and in any other chosen top-level download
+    folders (and the download cache older versions kept there)."""
     import hashlib
     roots = [Path(__file__).resolve().parent.parent / 'job-results']
     roots += [Path(root).expanduser().resolve() for root in args.results_root if root]

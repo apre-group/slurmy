@@ -8,8 +8,8 @@ The function is silent and returns a boolean. Rich is needed only for the
 interactive command-line picker. Import from the web-app directory or add
 web-app to PYTHONPATH. Downloads go to TOP/TYPE/JOB, exactly as from the web app's
 Download button: TOP is --directory, or the job's download folder chosen in the app, or
-job-results; TYPE is standard, debug or starexec; JOB is the job's name and the date
-and time it was dispatched. TOP also holds the job's download cache.
+job-results; TYPE is standard, debug or starexec; JOB is the job's name. An earlier
+download is renamed JOB_DATE when a later one brings new results.
 """
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from implementation.ssh_transport import connection_options
-from implementation.download_records import record as record_download
 sys.path.insert(0, str(ROOT / 'implementation'))
 import download_layout
 import site_config
@@ -172,7 +171,6 @@ def _perform(job_name, mode, *, host=None, output=None, latest=False, ssh_timeou
                           stderr=None if show_output else subprocess.DEVNULL,check=False)
     if result.returncode:
         raise DownloadError(f'Results download failed (exit {result.returncode}).')
-    record_download(root, destination, host, selected_job.id)
     return True
 
 
@@ -234,7 +232,7 @@ def build_parser():
     parser.add_argument('--incremental',action='store_true',help='export only newly completed results (not available in debug mode)')
     parser.add_argument('--mode',choices=MODES,default='default',help='download format (default: default)')
     parser.add_argument('--host',default=None,help='SSH alias, or local for this computer (default: $SLURMY_HOST, or ssh_host in the Slurmy site file)')
-    parser.add_argument('--directory',type=Path,metavar='TOP',help='top-level download folder: downloads go to TOP/TYPE/JOB, and TOP holds the job\'s download cache (default: the folder chosen in the app, or job-results)')
+    parser.add_argument('--directory',type=Path,metavar='TOP',help='top-level download folder: downloads go to TOP/TYPE/JOB (default: the folder chosen in the app, or job-results)')
     parser.add_argument('--output',type=Path,help='exact destination folder instead of TOP/TYPE/JOB (relative paths use the current directory)')
     parser.add_argument('--ssh-timeout',type=float,default=10,help='SSH connection timeout in seconds (default: 10)')
     return parser

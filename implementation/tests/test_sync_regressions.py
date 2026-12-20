@@ -1,5 +1,6 @@
 """Download correctness regressions; all SSH and transfers are local fakes."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+from contextlib import redirect_stdout
 import csv
 import importlib.util
 import io
@@ -88,42 +89,42 @@ class SyncRegressions(unittest.TestCase):
                 self.assertEqual(summary['solved_tasks'], 2)
                 self.assertEqual(summary['szs_status_counts'], {'Theorem': 2})
 
-    def test_renamed_download_keeps_old_files_until_success_and_checks_identity(self):
+    def test_failed_download_keeps_old_files_and_another_job_gets_its_own_folder(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)/'download'
-            args = SimpleNamespace(host='local', output=str(root), ssh_timeout=1, follow=False)
-            name = 'Old'
-            fail = False
-            def names():
-                return (f'{name}_results-summary.csv', f'{name}_solver-stdout.tgz', f'{name}_solver-stderr.tgz')
-            def prepare(*a, **kw):
-                return Mock(stdout=io.StringIO('EXPORT_FILES|'+'|'.join(names())+'\n'), wait=lambda: 0)
-            def transfer(command, **kw):
-                if fail:
-                    return SimpleNamespace(returncode=1, stderr='interrupted')
-                stage = Path(command[-1])
-                for filename in names():
-                    (stage/filename).write_text('complete\ntrue\n' if filename.endswith('.csv') else 'logs')
-                return SimpleNamespace(returncode=0, stderr='')
-            with patch.object(sync.shutil, 'which', return_value='/fake/tool'), \
-                    patch.object(sync.subprocess, 'Popen', side_effect=prepare), \
-                    patch.object(sync.subprocess, 'run', side_effect=transfer):
-                self.assertEqual(sync.compact_sync_loop(args, 'job'), 0)
-                original = {p.name: p.read_bytes() for p in root.iterdir()}
-                name = 'New'; fail = True
+            root = Path(folder)/'standard'/'Run'
+            args = SimpleNamespace(host='testcluster', job_id='job', output=str(root), root=folder, ssh_timeout=1,
+                                   follow=False, incremental=False, debug=False, starexec=False, interval=5)
+            state = dict(name='Old', fail=False, pairs={'0': 'a'})
+            def fetch(arguments, job_id, stage, **options):
+                if state['fail']:
+                    raise sync.SyncError('interrupted')
+                if options['skip_unchanged'] and options['delivered'] == state['pairs']:
+                    return None
+                stage.mkdir(parents=True, exist_ok=True)
+                names = [f"{state['name']}_results-summary.csv", f"{state['name']}_solver-stdout.tgz", f"{state['name']}_solver-stderr.tgz"]
+                for filename in names:
+                    (stage/filename).write_text('complete\ntrue\n' if filename.endswith('.csv') else job_id)
+                return names, dict(state['pairs'])
+            with patch.object(sync, 'resolve_job_id', side_effect=lambda host, job, timeout: job), \
+                    patch.object(sync, 'fetch_export', side_effect=fetch), redirect_stdout(io.StringIO()):
+                self.assertEqual(sync.download_loop(args), 0)
+                visible = lambda path: {p.name: p.read_bytes() for p in path.iterdir() if not p.name.startswith('.')}
+                original = visible(root)
+                state.update(name='New', fail=True, pairs={'0': 'a', '1': 'b'})
                 with self.assertRaisesRegex(sync.SyncError, 'interrupted'):
-                    sync.compact_sync_loop(args, 'job')
-                self.assertEqual({p.name:p.read_bytes() for p in root.iterdir()}, original)
-                fail = False
-                self.assertEqual(sync.compact_sync_loop(args, 'job'), 0)
-                self.assertEqual({p.name for p in root.iterdir()}, set(names()))
-                with self.assertRaisesRegex(sync.SyncError, 'different host or job'):
-                    sync.compact_sync_loop(args, 'other-job')
-                # Unrelated files must never be swept away as old exports.
-                (root/'keep.txt').write_text('keep')
-                with self.assertRaises(sync.SyncError):
-                    sync.compact_sync_loop(args, 'job')
-                self.assertEqual((root/'keep.txt').read_text(), 'keep')
+                    sync.download_loop(args)
+                self.assertEqual(visible(root), original)
+                self.assertEqual(sorted(p.name for p in root.parent.iterdir()), ['Run'])
+                state['fail'] = False
+                self.assertEqual(sync.download_loop(args), 0)
+                self.assertEqual(set(visible(root)), {'New_results-summary.csv', 'New_solver-stdout.tgz', 'New_solver-stderr.tgz'})
+                kept, = [p for p in root.parent.iterdir() if p.name != 'Run']
+                self.assertEqual(visible(kept), original)
+                # Another job with the same name downloads to Run_<its ID>, never into this job's folder.
+                other = SimpleNamespace(**{**vars(args), 'job_id': 'other-job'})
+                self.assertEqual(sync.download_loop(other), 0)
+                self.assertTrue((root.parent/'Run_other-job').is_dir())
+                self.assertEqual(visible(root)['New_solver-stdout.tgz'], b'job')
 
 
 if __name__ == '__main__':

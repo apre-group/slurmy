@@ -655,8 +655,8 @@ function showPublishing(state){
  text('#publish-status-text',`Publishing web pages every ${state.interval} s · last ${clock(state.last)} ${state.ok?'✓':'✗'} ${state.message} · next ${clock(state.next)}`);
 }
 $('#publish-stop')?.addEventListener('click',async()=>{try{await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/web-pages/stop?`+params({}),{});}catch{}showPublishing(null);});
-// Downloads go to TOP/TYPE/JOB; TOP (job-results unless chosen here) also holds the job's
-// download cache, so a newly chosen TOP starts with a full download.
+// Downloads go to TOP/TYPE/JOB; TOP is job-results unless chosen here. Each download folder's
+// hidden record says what it holds, so a newly chosen TOP starts with a full download.
 async function showDownloadFolder(){
  const button=$('#sync');if(!button||!document.body.dataset.job)return null;
  try{const info=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/download-folder?`+params({}));
@@ -669,7 +669,7 @@ $('#sync-folder')?.addEventListener('click',async event=>{closeSyncMenu();const 
   if(picked.cancelled)return;if(picked.path)chosen=picked.path;}catch{}
  if(!chosen){
   chosen=await SlurmyDialog.text({title:'Download Folder',
-   message:`Downloads of this job go to TOP/standard/${info.folder} (and TOP/debug/…, TOP/starexec/…, TOP/web-pages/… for the other kinds). TOP also keeps the job’s download cache: after choosing another folder, the next download is a full one. The default is ${info.default}.`,
+   message:`Downloads of this job go to TOP/standard/${info.folder} (and TOP/debug/…, TOP/starexec/…, TOP/web-pages/… for the other kinds). After choosing another folder, the next download there is a full one. The default is ${info.default}.`,
    acceptLabel:'Use this folder',input:{label:'Top-level download folder (TOP)',value:info.root,maxLength:4096,code:true,
     validate:value=>/^(\/|~)/.test(value.trim())?'':'Enter an absolute path (starting with / or ~).'}});
   if(chosen===null)return;
