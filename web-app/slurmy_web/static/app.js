@@ -904,11 +904,11 @@ $('#connection-test')?.addEventListener('click',async()=>{
   // Unfinished (INP) pairs show their own state (queued, pending, running) where others show times.
   const times=entry.finished===false&&entry.state?entry.state:pairTimes(entry.cpu,entry.wall);
   // Status on the left, the two times on the right of the cell.
-  const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
+  const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(entry.display)line.append(el('span',entry.display,'matrix-display'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
   const unfinished=entry.finished===false||/^(pending|running|INP)$/.test(entry.code);
   td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
   if(selectedOutcomes.length&&!selectedCell(entry))td.classList.add('matrix-dimmed');
-  td.title=entry.finished===false?`${entry.label} · ${entry.state||'not finished'}\nClick to show this pair's details`:`${entry.label}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
+  td.title=entry.finished===false?`${entry.label} · ${entry.state||'not finished'}\nClick to show this pair's details`:`${entry.label}${entry.display?` · ${entry.display}`:''}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
   td.tabIndex=0;td.dataset.taskId=entry.id;td.classList.add('matrix-clickable');return td;
  }
  function render(data){

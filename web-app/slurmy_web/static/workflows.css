@@ -758,6 +758,8 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 #pairs-matrix-table .matrix-cell { font-variant-numeric: tabular-nums; }
 #pairs-matrix-table .matrix-entry { display: flex; justify-content: space-between; gap: 10px; }
 #pairs-matrix-table .matrix-times { text-align: right; }
+/* A postprocessor's display text sits next to the status, the times stay on the right. */
+#pairs-matrix-table .matrix-display { margin-right: auto; white-space: nowrap; }
 /* Fixed hues mixed with the theme background, so they read as green and pink in every theme. */
 #pairs-matrix-table td.matrix-success { background: color-mix(in srgb, #2f9e62 16%, var(--white)); }
 #pairs-matrix-table td.matrix-nosuccess { background: color-mix(in srgb, #d9546f 13%, var(--white)); }
