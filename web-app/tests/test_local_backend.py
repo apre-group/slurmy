@@ -70,11 +70,13 @@ class LocalBackendTests(unittest.TestCase):
         sys.path.insert(0,str(local.REPO/'web-app'));import download
         for mode in download.MODES:
             self.assertTrue(download.download(identifier,mode,host='local',output=self.directory/('download-'+mode)),mode)
-        # Only new results into the standard download's folder: nothing new, so nothing changes.
+        # Only new results into the standard download's folder: nothing new, so the previous
+        # download is dated and there is no undated folder.
         first=self.directory/'download-default';before={path.name:path.read_bytes() for path in first.iterdir()}
         self.assertTrue(download.download(identifier,host='local',output=first,incremental=True))
-        self.assertEqual({path.name:path.read_bytes() for path in first.iterdir()},before)
-        self.assertEqual(sorted(path.name for path in self.directory.glob('download-default*')),['download-default'])
+        dated,=self.directory.glob('download-default*')
+        self.assertRegex(dated.name,r'^download-default_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$')
+        self.assertEqual({path.name:path.read_bytes() for path in dated.iterdir()},before)
         self.assertEqual(download.list_jobs(host='local')[0].id,identifier)
 
     def test_stop_resume_preserves_finished_pairs_and_committed_inputs(self):

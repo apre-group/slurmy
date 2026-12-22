@@ -762,6 +762,26 @@ def read_ledger(folder: Path) -> dict:
     return {}
 
 
+def latest_dated_ledger(destination: Path, host: str, job_id: str) -> dict:
+    """The record of this job's latest earlier download, kept as NAME_DATE beside DESTINATION.
+    An "only new results" download with nothing new leaves no NAME folder, only dated ones."""
+    pattern = re.compile(re.escape(destination.name) + r'_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:_\d+)?')
+    best, newest = {}, None
+    if destination.parent.is_dir():
+        for folder in destination.parent.iterdir():
+            if not pattern.fullmatch(folder.name) or not folder.is_dir() or folder.is_symlink():
+                continue
+            data = read_ledger(folder)
+            if (data.get('host'), data.get('job_id')) != (host, job_id):
+                continue
+            # The folder name's date is when that download was made; a numbered duplicate is later.
+            suffix = folder.name[len(destination.name) + 1:]
+            key = (suffix[:19], int(suffix[20:] or 0))
+            if newest is None or key > newest:
+                best, newest = data, key
+    return best
+
+
 def write_ledger(folder: Path, data: dict) -> None:
     target = ledger_path(folder)
     fd, temporary = tempfile.mkstemp(prefix='.ledger-', dir=folder)
@@ -925,6 +945,8 @@ def download_loop(args) -> int:
         ledger = read_ledger(destination)
         if ledger and (ledger.get('host'), ledger.get('job_id')) != (args.host, job_id):
             raise SyncError('This output directory belongs to a different host or job.')
+    if not ledger and not destination.exists():
+        ledger = latest_dated_ledger(destination, args.host, job_id)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if debug:
         # Raw files can't be compared with what is already here, so every debug download is new.
@@ -944,6 +966,12 @@ def download_loop(args) -> int:
             result = fetch_export(args, job_id, stage / 'export', combined=args.starexec, incremental=args.incremental,
                                   delivered=delivered, skip_unchanged=skip_unchanged)
             if result is None:
+                if args.incremental:
+                    # The plain folder holds the latest new results: with none, it is dated too.
+                    kept = keep_previous_download(destination)
+                    print('No new results since the previous download, so there is no new download folder'
+                          + (f'; the previous one is kept as {kept.name}.' if kept else '.'), flush=True)
+                    return 0
                 print(f'No new results since the previous download; {destination} is unchanged.', flush=True)
                 if not args.follow:
                     return 0

@@ -96,7 +96,8 @@ os.execvp('bash',['bash','-c',' '.join(args)])
             with self.subTest(mode=mode):
                 destination=self.root/'job-results'/mode/'Archive-demo-1'
                 self.run_engine(mode,destination,incremental=True)
-                self.assertEqual(len(self.summary_rows(destination,mode)),1)
+                # Its first "only new" download has every finished pair (more after the previous subtest).
+                self.assertEqual(len(self.summary_rows(destination,mode)),1+getattr(self,'added',0))
                 before={path.name:path.read_bytes() for path in destination.iterdir()}
                 # The folder's hidden record of what it holds, and no cache or other hidden files beside it.
                 ledger,=destination.glob('.*_downloaded-pairs.json')
@@ -104,18 +105,25 @@ os.execvp('bash',['bash','-c',' '.join(args)])
                 self.assertEqual(json.loads(ledger.read_text())['job_id'],self.identifier)
                 self.assertFalse(list(self.root.rglob('.download-cache')));self.assertFalse(list(self.root.rglob('.downloads')))
                 self.assertFalse([path for path in destination.parent.iterdir() if path.name.startswith('.')])
-                # Nothing new: no new folder, nothing renamed, nothing changed.
-                result=self.run_engine(mode,destination,incremental=True)
-                self.assertIn('No new results since the previous download',result.stdout)
-                self.assertEqual(self.folders(destination),['Archive-demo-1'])
-                self.assertEqual({path.name:path.read_bytes() for path in destination.iterdir()},before)
-                self.assertIn(destination,snapshots(self.root/'job-results','fixture',self.identifier))
                 # Fixed names, without the download time, as in StarExec: JobNNNN/JobNNNN_info.csv.
                 if mode=='starexec':
                     import zipfile
                     with zipfile.ZipFile(next(destination.glob('*_info.zip'))) as archive:
                         name=next(destination.glob('*_info.zip')).name.removesuffix('_info.zip')
                         self.assertEqual(archive.namelist(),[f'{name}/{name}_info.csv'])
+                # Nothing new: the latest download is dated too, and there is no undated folder.
+                for _ in range(2):
+                    result=self.run_engine(mode,destination,incremental=True)
+                    self.assertIn('No new results since the previous download',result.stdout)
+                    dated,=[destination.parent/name for name in self.folders(destination)]
+                    self.assertRegex(dated.name,r'^Archive-demo-1_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$')
+                    self.assertEqual({path.name:path.read_bytes() for path in dated.iterdir()},before)
+                    self.assertIn(dated,snapshots(self.root/'job-results','fixture',self.identifier))
+                # New results later: only they are sent (from the dated download's record), undated again.
+                self.add_result()
+                self.run_engine(mode,destination,incremental=True)
+                self.assertEqual(len(self.summary_rows(destination,mode)),1)
+                self.assertEqual(len(self.folders(destination)),2)
 
     def test_previous_download_in_the_same_folder_is_kept_with_its_date(self):
         from download_records import snapshots
@@ -125,11 +133,10 @@ os.execvp('bash',['bash','-c',' '.join(args)])
                 self.run_engine(mode, destination)
                 before = sorted(path.name for path in destination.iterdir())
                 if mode != 'debug':
-                    # Nothing new: the latest download keeps its plain name and nothing is dated.
-                    for incremental in (True, False):
-                        result = self.run_engine(mode, destination, incremental=incremental)
-                        self.assertIn('No new results since the previous download', result.stdout)
-                        self.assertEqual(self.folders(destination), [destination.name])
+                    # A full download with nothing new leaves the latest download as it is.
+                    result = self.run_engine(mode, destination)
+                    self.assertIn('No new results since the previous download', result.stdout)
+                    self.assertEqual(self.folders(destination), [destination.name])
                     self.add_result()
                 result = self.run_engine(mode, destination, incremental=(mode != 'debug'))
                 kept = [path for path in destination.parent.iterdir() if path.name.startswith(destination.name + '_')]

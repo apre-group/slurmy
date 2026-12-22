@@ -368,8 +368,10 @@ filenames are preserved exactly. File names do not include the download time.
 When a download brings new results, the previous download is kept by renaming
 its folder to `JOB_DATE`, where `DATE` is when it was downloaded (its folder's
 creation time), e.g. `whole-tptp-gkc_2026-12-19_10-12-47`; the new download
-gets the plain `JOB` name. When there is nothing new since the previous download,
-nothing is renamed and the latest download is left as it is. If another job
+gets the plain `JOB` name. When **Download only new results** finds nothing new,
+the previous download is still dated, and there is no `JOB` folder until new
+results arrive. When **Download all results** finds nothing new, the latest
+download is left as it is. If another job
 with the same name already downloads to `JOB`, this job's downloads use
 `JOB_<job ID>`.
 
@@ -439,7 +441,8 @@ Without `--incremental`, each download is a complete snapshot. With
 `--incremental`, only pairs that completed (or changed) since the last successful
 download in that format are included. As with any download that brings new
 results, it gets the plain folder name and the previous download is kept as
-`JOB_DATE`; with nothing new, nothing changes. `--mode debug`
+`JOB_DATE`; with nothing new, the previous download is dated and there is no
+`JOB` folder. `--mode debug`
 cannot be combined with `--incremental`. Downloads go to `TOP/TYPE/JOB`, as from the job page: `TOP` is
 `--directory`, or else the job's download folder chosen in the app, or
 `job-results/`. For example, `job-results/starexec/demo-workflow`.
