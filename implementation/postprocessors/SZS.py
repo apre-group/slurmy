@@ -35,13 +35,14 @@ leaves a start line without an end line, and then no output form is recorded.
 Each line may start with "%" and may have more text after VALUE (e.g. "for
 PROBLEM"). Slurmy collects these lines after the run; for a name given more than
 once, the first line wins and later ones are ignored. Other printed lines are
-ignored. Two names have a special meaning:
+ignored. Three names have a special meaning:
 
     status   The result of the pair, as an SZS status name such as Theorem,
              CounterSatisfiable, Unsatisfiable, Satisfiable, GaveUp or Timeout.
              This is what the job's results tables count.
     output   The kind of output the solver produced, as an SZS output form
              such as Proof, Refutation or Model.
+    display  A short text (at most 60 characters are shown) that the Solver-Problem Pairs Table shows next to the status.
 
 Any other name (e.g. ``SZS data answer=sat``) is kept with the pair's results
 as extra data. If no status is printed, Slurmy falls back to what it knows

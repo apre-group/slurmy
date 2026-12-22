@@ -7,6 +7,7 @@ import gzip
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 
@@ -28,6 +29,10 @@ def main() -> int:
     parser.add_argument('--paths', type=Path, help='NUL-separated paths relative to --base; omit to archive the entire base')
     args = parser.parse_args()
     command = ['tar', '-chf', '-', '-C', str(args.base)]
+    # macOS's bsdtar stores extended attributes (com.apple.provenance) as pax headers,
+    # and GNU tar on the cluster warns about each one while unpacking.
+    if sys.platform == 'darwin':
+        command += ['--no-xattrs']
     if not args.paths and (args.base/'call-bundles').is_dir():
         command += ['--exclude=./calls']
     command += ['--null', '-T', str(args.paths)] if args.paths else ['.']

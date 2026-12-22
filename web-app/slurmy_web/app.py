@@ -252,6 +252,10 @@ def pair_matrix(job):
         cells[key] = dict(id=task_id, code=code, label=text,
                           cpu=result.cpu_seconds, wall=result.wall_seconds, success=is_success, finished=True,
                           outcome=outcome)
+        # A postprocessor's short text for the table (SZS data display=...).
+        display = result.postprocess_data.get('display')
+        if isinstance(display, str) and display.strip():
+            cells[key]['display'] = display.strip()[:60]
     ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
     return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
                 success=[success[name] for name in ordered_solvers], cells=cells,
@@ -1683,24 +1687,28 @@ def create_app():
         summary = filtered_summary(matrix, selected, solvers)
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
+        # A display column per solver only when a postprocessor reported display texts.
+        displays = any('display' in cell for cell in matrix['cells'].values())
         header = ['Problem', 'Path']
         for solver in solvers:
-            header += [f'{solver} status', f'{solver} CPU (s)', f'{solver} WC (s)']
+            header += [f'{solver} status'] + ([f'{solver} display'] if displays else []) + [f'{solver} CPU (s)', f'{solver} WC (s)']
         writer.writerow(header)
+        padding = [''] if displays else []
         summary_row = ['Summary', 'Successes/NoSuccesses/problems']
         for counts in summary:
-            summary_row += [f"{counts['success']}/{counts['no_success']}/{counts['problems']}", '', '']
+            summary_row += [f"{counts['success']}/{counts['no_success']}/{counts['problems']}", *padding, '', '']
         writer.writerow(summary_row)
         number = lambda value: '' if value is None else f'{value:.3f}'.rstrip('0').rstrip('.')
         times_row = ['Success CPU/WC', 'Average CPU and WC seconds of successful pairs']
         for counts in summary:
-            times_row += ['', number(counts.get('success_cpu')), number(counts.get('success_wall'))]
+            times_row += ['', *padding, number(counts.get('success_cpu')), number(counts.get('success_wall'))]
         writer.writerow(times_row)
         for path in problems:
             row = [problem_name(path), path]
             for solver in solvers:
                 cell = matrix['cells'].get((path, solver))
-                row += [cell['code'], number(cell['cpu']), number(cell['wall'])] if cell else ['', '', '']
+                shown = [cell.get('display', '')] if displays and cell else padding
+                row += [cell['code'], *shown, number(cell['cpu']), number(cell['wall'])] if cell else ['', *padding, '', '']
             writer.writerow(row)
         filename = re.sub(r'[^A-Za-z0-9._-]+', '_', job_id) + '-solver-problem-pairs.csv'
         return Response(stream.getvalue(), mimetype='text/csv',
