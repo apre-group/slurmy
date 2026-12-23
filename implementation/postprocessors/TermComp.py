@@ -28,15 +28,20 @@ the Solver-Problem Pairs Table as ``SZS data display=...``: the upper bound
 A certificate counts as checked when the output contains the lines
 ``certificate verified: ...`` and ``program check passed: ...``, which
 ``koat3-certify`` prints after Lean accepted it. This is reported as
-``SZS data certified=yes`` and marked with ✓ in the table. With
+``SZS data certified=yes`` and marked with "certified" in the table. A certificate
+counts as rejected when Lean reports an error (``FILE:LINE:COL: error: ...``
+or ``program check failed: ...``) or KoAT3 could not write one
+(``cannot certify ...``). This is reported as ``SZS data certified=no`` and
+marked with "non-certified".
+
+Without ``--require-certificate``, the certificate does not change the status:
+an answer with a rejected certificate is still a Success. With
 ``--require-certificate``, an answer is a Success only with a checked
-certificate. A certificate counts as rejected when Lean reports an error
-(``FILE:LINE:COL: error: ...`` or ``program check failed: ...``) or KoAT3 could
-not write one (``cannot certify ...``); the answer is then an Error (ERR),
-reported as ``SZS data certified=no`` and marked with ✗. A certificate that was
-neither checked nor rejected, because the solver was stopped during the check
-(e.g. by a time or memory limit), gives no status, thus Slurmy reports the
-limit; it is kept as ``SZS data certified=unchecked``. If the solver gave no
+certificate, and an Error (ERR) with a rejected one. An answer whose
+certificate was neither checked nor rejected (e.g. the solver was stopped
+during the check by a time or memory limit, or did not try to certify) gets no
+status, thus Slurmy reports the limit or what else it knows from running the
+solver; it is kept as ``SZS data certified=unchecked``. If the solver gave no
 answer at all, nothing is reported and Slurmy uses what it knows from running
 the solver.
 """
@@ -84,7 +89,8 @@ def main(argv=None):
     parser.add_argument('stdout', help="file containing the solver's standard output")
     parser.add_argument('stderr', help="file containing the solver's standard error")
     parser.add_argument('--require-certificate', action='store_true',
-                        help='report an answer as Error unless its certificate was checked')
+                        help='report an answer as Success only if its certificate was checked, as Error if it '
+                             'was rejected, and with no status (thus Slurmy reports the limit) otherwise')
     args = parser.parse_args(argv)
     try:
         answer, lower, upper, certificate = read_solver_output((args.stdout, args.stderr))
@@ -104,10 +110,12 @@ def main(argv=None):
     if not proved:
         status = 'GaveUp'
     elif certificate == 'yes':
-        display += ' ✓'
-    elif args.require_certificate and certificate == 'no':
-        status = 'Error'
-        display += ' ✗'
+        display += ', certified'
+    elif certificate == 'no':
+        # A rejected certificate is shown in any case, but only makes the answer an Error when required.
+        display += ', non-certified'
+        if args.require_certificate:
+            status = 'Error'
     elif args.require_certificate:
         # Stopped before the check finished: no status, thus Slurmy reports the limit.
         status, certificate = '', 'unchecked'

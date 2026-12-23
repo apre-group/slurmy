@@ -226,9 +226,9 @@ solver has:
   output, so solvers that print them (as TPTP solvers do) need nothing else.
   `implementation/postprocessors/SMT.py` handles SMT-LIB `sat`/`unsat` output,
   and `implementation/postprocessors/TermComp.py` handles Termination and
-  Complexity Competition answers (`YES`, `NO`, `MAYBE`, `WORST_CASE(…)`). To use
-  either, choose **Custom postprocessor**, which can be any command, with its own
-  placeholders.
+  Complexity Competition answers (`YES`, `NO`, `MAYBE`, `WORST_CASE(…)`), with
+  optional certificates. To use either, choose **Custom postprocessor**, which can
+  be any command, with its own placeholders.
 
 Instead of adding solvers one by one, an existing `solvers.csv` or
 `solver-problem-pairs.csv` can be imported.
@@ -349,11 +349,11 @@ A job's page updates while the job runs.
   average CPU/WC times of successful pairs in brackets. **Show 3D plot** shows
   the same counts as bars.
 - **Solver-Problem Pairs Table** has one row per problem and one column per
-  solver, each entry giving the status and CPU/WC time. Solvers are ordered by
-  decreasing Success count, ties by average time. It can be sorted, filtered and
-  paged, and downloaded with **Download as CSV**. Unfinished pairs show as `INP`
-  with their queued, pending or running state. A postprocessor can add a short
-  text next to the status, e.g. the complexity bound that `TermComp.py` reports.
+  solver, each entry giving the status and CPU/WC time, and a postprocessor's
+  short display text if it reports one (e.g. `O(n^2), certified`). Solvers are
+  ordered by decreasing Success count, ties by average time. It can be sorted,
+  filtered and paged, and downloaded with **Download as CSV**. Unfinished pairs show as `INP`
+  with their queued, pending or running state.
 - **Solver-Problem Pairs** lists every pair with its status, node, CPU and WC
   time, memory and output. Hover over a status for details.
 - **Solver-Problem Pair Output** shows a pair's output streams: the solver's

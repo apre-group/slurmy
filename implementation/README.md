@@ -796,8 +796,8 @@ separately. Custom names colliding with protected CSV columns receive a
 A field named `display`, e.g. `SZS data display = O(n^2)`, is a short text that the
 Solver-Problem Pairs Table shows next to the pair's status, in the app and in the
 downloaded web pages. At most 60 characters are shown. When any pair in a job has one,
-the app's CSV of that table has an extra `SOLVER display` column for each solver, after
-its status column.
+**Download as CSV** (in the app and in the web pages) adds a `SOLVER display` column for
+each solver, after its status column.
 
 Stdout and stderr from postprocessing are inspectable with each pair's other
 output streams. Standard downloads include a fourth file,
@@ -825,13 +825,14 @@ these answers:
 
 The answer is kept as `answer`, and the bounds as `lower` and `upper`. Without an
 answer nothing is reported, and Slurmy uses what it knows from running the solver.
-A proved answer whose KoAT3 certificate was checked gets a ✓ in the table and
-`certified=yes`.
+A proved answer whose KoAT3 certificate was checked is marked `certified` in the table
+(`certified=yes`), and one whose certificate was rejected `non-certified`
+(`certified=no`). Neither changes the status.
 
 To count only certified answers, add `--require-certificate` to the invocation:
 `python3 TermComp.py {{stdout}} {{stderr}} --require-certificate`. An answer whose
-certificate was rejected is then an Error (ERR), marked ✗. If the solver was stopped
-before the check finished, the postprocessor gives no status, so Slurmy reports the
+certificate was rejected is then an Error (ERR). If the certificate was neither checked
+nor rejected, e.g. because the solver was stopped, the postprocessor gives no status, so Slurmy reports the
 limit, and the table's text ends in `unchecked`. The start of `TermComp.py` says which
 output lines count as a checked or rejected certificate.
 

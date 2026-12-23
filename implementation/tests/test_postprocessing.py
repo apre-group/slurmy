@@ -140,14 +140,28 @@ szs status Wrong
         self.assertEqual(run('WORST_CASE(?, O(1))\n')['display'], 'O(1)')
         unknown = run('WORST_CASE(?, ?)\n')
         self.assertEqual((unknown['status'], unknown['display']), ('GaveUp', 'MAYBE'))
-        # Certificates: checked, rejected, and not checked before the solver was stopped.
-        checked = 'YES\ncertificate verified: x\nprogram check passed: x\n'
-        for options in ((), ('--require-certificate',)):
-            self.assertEqual(run(checked, '', *options), {'status': 'Success', 'answer': 'YES', 'certified': 'yes', 'display': 'YES ✓'})
-        self.assertEqual(run('YES\n', 'Proof.lean:3:7: error: type mismatch\n', '--require-certificate'),
-                         {'status': 'Error', 'answer': 'YES', 'certified': 'no', 'display': 'YES ✗'})
-        self.assertEqual(run('YES\n', '', '--require-certificate'), {'answer': 'YES', 'certified': 'unchecked', 'display': 'YES, unchecked'})
-        self.assertEqual(run('MAYBE\n', '', '--require-certificate')['status'], 'GaveUp')
+
+    def test_termcomp_certificates(self):
+        script = ROOT/'postprocessors/TermComp.py'
+        def run(stdout, *options):
+            with tempfile.TemporaryDirectory() as folder:
+                out, err = Path(folder)/'out', Path(folder)/'err'
+                out.write_text(stdout); err.write_text('')
+                result = subprocess.run([sys.executable, str(script), str(out), str(err), *options], capture_output=True, text=True, check=True)
+                return parse_data(result.stdout)
+        checked = 'YES\ncertificate verified: p\nprogram check passed: p\n'
+        rejected = 'YES\np.lean:3:7: error: type mismatch\n'
+        self.assertEqual(run(checked), {'status': 'Success', 'answer': 'YES', 'certified': 'yes', 'display': 'YES, certified'})
+        # Without --require-certificate, a rejected certificate is shown but leaves the answer a Success.
+        self.assertEqual(run(rejected), {'status': 'Success', 'answer': 'YES', 'certified': 'no', 'display': 'YES, non-certified'})
+        self.assertEqual(run(rejected, '--require-certificate'),
+                         {'status': 'Error', 'answer': 'YES', 'certified': 'no', 'display': 'YES, non-certified'})
+        self.assertEqual(run('YES\n', '--require-certificate'),
+                         {'answer': 'YES', 'certified': 'unchecked', 'display': 'YES, unchecked'})
+        self.assertEqual(run('MAYBE\n', '--require-certificate')['status'], 'GaveUp')
+        self.assertEqual(run('WORST_CASE(?, O(n^2))\ncannot certify this bound\n'),
+                         {'status': 'Success', 'answer': 'WORST_CASE(?, O(n^2))', 'lower': '?', 'upper': 'O(n^2)',
+                          'certified': 'no', 'display': 'O(n^2), non-certified'})
 
     def test_mixed_logs_and_qualified_status(self):
         self.assertEqual(self.adapter('% SZS status Theorem\n% SZS output start Proof\n',

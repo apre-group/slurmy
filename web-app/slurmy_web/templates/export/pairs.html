@@ -140,11 +140,13 @@ document.getElementById('next').addEventListener('click', () => { state.page++; 
 document.getElementById('download').addEventListener('click', () => {
   const {columns, problemRows} = shown(), quote = value => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
   const number = value => value == null ? '' : String(Number(value.toFixed(3)));
-  const lines = [['Problem', 'Path', ...columns.flatMap(s => [`${solvers[s]} status`, `${solvers[s]} CPU (s)`, `${solvers[s]} WC (s)`])]];
+  // A display column per solver only when a postprocessor reported display texts, as in Slurmy's CSV.
+  const padding = rows.some(row => row.some(entry => entry && entry[3])) ? [''] : [];
+  const lines = [['Problem', 'Path', ...columns.flatMap(s => [`${solvers[s]} status`, ...padding.map(() => `${solvers[s]} display`), `${solvers[s]} CPU (s)`, `${solvers[s]} WC (s)`])]];
   const summaries = columns.map(summaryFor);
-  lines.push(['Summary', 'Successes/NoSuccesses/problems', ...summaries.flatMap(value => [`${value.success}/${value.noSuccess}/${value.problems}`, '', ''])]);
-  lines.push(['Success CPU/WC', 'Average CPU and WC seconds of successful pairs', ...summaries.flatMap(value => ['', number(value.cpu), number(value.wall)])]);
-  for (const p of problemRows) lines.push([problems[p].name, problems[p].path, ...columns.flatMap(s => { const entry = rows[p][s]; return entry ? [kinds[entry[0]].code, number(entry[1]), number(entry[2])] : ['', '', '']; })]);
+  lines.push(['Summary', 'Successes/NoSuccesses/problems', ...summaries.flatMap(value => [`${value.success}/${value.noSuccess}/${value.problems}`, ...padding, '', ''])]);
+  lines.push(['Success CPU/WC', 'Average CPU and WC seconds of successful pairs', ...summaries.flatMap(value => ['', ...padding, number(value.cpu), number(value.wall)])]);
+  for (const p of problemRows) lines.push([problems[p].name, problems[p].path, ...columns.flatMap(s => { const entry = rows[p][s]; return entry ? [kinds[entry[0]].code, ...padding.map(() => entry[3] || ''), number(entry[1]), number(entry[2])] : ['', ...padding, '', '']; })]);
   const blob = new Blob([lines.map(line => line.map(value => quote(String(value))).join(',')).join('\n') + '\n'], {type: 'text/csv'});
   const link = make('a'); link.href = URL.createObjectURL(blob); link.download = {{ (job_name ~ '-solver-problem-pairs.csv')|tojson }}; document.body.append(link); link.click(); link.remove();
 });
