@@ -793,6 +793,10 @@ blank cells for pairs that do not supply them. The CSV retains `execution_status
 separately. Custom names colliding with protected CSV columns receive a
 `postprocess.` prefix rather than replacing measurements or identifiers.
 
+`display` is a short text for the Solver-Problem Pairs Table: up to 60 characters
+of it are shown next to the pair's status, e.g. `SZS data display=O(n^2), certified`. The
+table's **Download as CSV** then adds a `display` column for each solver.
+
 Stdout and stderr from postprocessing are inspectable with each pair's other
 output streams. Standard downloads include a fourth file,
 `<job-name>_postprocessing.tgz`, containing the raw reports and diagnostics inside
@@ -804,6 +808,18 @@ For SMT-LIB solvers, `implementation/postprocessors/SMT.py` (invocation
 `unknown` answer as Satisfiable, Unsatisfiable or Unknown, keeps the raw answer as
 `answer`, and reports an SMT-LIB `(error "…")` before the answer as Error (ERR),
 even if an answer follows.
+
+For termination and complexity solvers such as KoAT3,
+`implementation/postprocessors/TermComp.py` (invocation
+`python3 TermComp.py {{stdout}} {{stderr}}`) reads the first answer in the
+Termination and Complexity Competition format: `YES` or `NO` is a Success,
+`MAYBE` is GaveUp, and `WORST_CASE(LOWER, UPPER)` is a Success unless both bounds
+are `?`. The table shows the answer, or the bounds. A certificate checked by Lean
+is marked `certified` and a rejected one `non-certified` (`certified=yes` or
+`no`); either way the status stays as above. With `--require-certificate`, an answer is a Success only with a
+checked certificate, an Error with a rejected one, and gets no status (thus Slurmy
+reports the limit) when the check did not finish. The docstring at the top of
+`TermComp.py` has the details.
 
 The bundled SZS postprocessor lives at `implementation/postprocessors/SZS.py`. It
 recognizes SZS statuses and output forms (including official three-letter names)
