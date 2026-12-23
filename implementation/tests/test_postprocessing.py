@@ -122,6 +122,33 @@ szs status Wrong
         self.assertEqual(run('sat\n(error "model not available")\n'), {'status': 'Satisfiable', 'answer': 'sat'})
         self.assertEqual(run('saturation\n'), {})
 
+    def test_termcomp_postprocessor(self):
+        script = ROOT/'postprocessors/TermComp.py'
+        def run(stdout, stderr='', *options):
+            with tempfile.TemporaryDirectory() as folder:
+                out, err = Path(folder)/'out', Path(folder)/'err'
+                out.write_text(stdout); err.write_text(stderr)
+                result = subprocess.run([sys.executable, str(script), str(out), str(err), *options], capture_output=True, text=True, check=True)
+                return parse_data(result.stdout)
+        self.assertEqual(run('log\nYES\nNO\n'), {'status': 'Success', 'answer': 'YES', 'display': 'YES'})  # the first answer wins
+        self.assertEqual(run('NO\n'), {'status': 'Success', 'answer': 'NO', 'display': 'NO'})
+        self.assertEqual(run('MAYBE\n'), {'status': 'GaveUp', 'answer': 'MAYBE', 'display': 'MAYBE'})
+        self.assertEqual(run('YES, it stops\n'), {})  # only a line that is exactly an answer counts
+        bounds = 'WORST_CASE(Omega(n^1), O(n^2))'
+        self.assertEqual(run(bounds + '\n'), {'status': 'Success', 'answer': bounds, 'lower': 'Omega(n^1)', 'upper': 'O(n^2)',
+                                              'display': 'Omega(n^1), O(n^2)'})
+        self.assertEqual(run('WORST_CASE(?, O(1))\n')['display'], 'O(1)')
+        unknown = run('WORST_CASE(?, ?)\n')
+        self.assertEqual((unknown['status'], unknown['display']), ('GaveUp', 'MAYBE'))
+        # Certificates: checked, rejected, and not checked before the solver was stopped.
+        checked = 'YES\ncertificate verified: x\nprogram check passed: x\n'
+        for options in ((), ('--require-certificate',)):
+            self.assertEqual(run(checked, '', *options), {'status': 'Success', 'answer': 'YES', 'certified': 'yes', 'display': 'YES ✓'})
+        self.assertEqual(run('YES\n', 'Proof.lean:3:7: error: type mismatch\n', '--require-certificate'),
+                         {'status': 'Error', 'answer': 'YES', 'certified': 'no', 'display': 'YES ✗'})
+        self.assertEqual(run('YES\n', '', '--require-certificate'), {'answer': 'YES', 'certified': 'unchecked', 'display': 'YES, unchecked'})
+        self.assertEqual(run('MAYBE\n', '', '--require-certificate')['status'], 'GaveUp')
+
     def test_mixed_logs_and_qualified_status(self):
         self.assertEqual(self.adapter('% SZS status Theorem\n% SZS output start Proof\n',
                                       '0.1 % SZS status ASS( TMO , THM ) for p\n% SZS output end CRf\n'),

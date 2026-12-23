@@ -793,6 +793,12 @@ blank cells for pairs that do not supply them. The CSV retains `execution_status
 separately. Custom names colliding with protected CSV columns receive a
 `postprocess.` prefix rather than replacing measurements or identifiers.
 
+A field named `display`, e.g. `SZS data display = O(n^2)`, is a short text that the
+Solver-Problem Pairs Table shows next to the pair's status, in the app and in the
+downloaded web pages. At most 60 characters are shown. When any pair in a job has one,
+the app's CSV of that table has an extra `SOLVER display` column for each solver, after
+its status column.
+
 Stdout and stderr from postprocessing are inspectable with each pair's other
 output streams. Standard downloads include a fourth file,
 `<job-name>_postprocessing.tgz`, containing the raw reports and diagnostics inside
@@ -804,6 +810,30 @@ For SMT-LIB solvers, `implementation/postprocessors/SMT.py` (invocation
 `unknown` answer as Satisfiable, Unsatisfiable or Unknown, keeps the raw answer as
 `answer`, and reports an SMT-LIB `(error "…")` before the answer as Error (ERR),
 even if an answer follows.
+
+For the Termination and Complexity Competition's output format,
+`implementation/postprocessors/TermComp.py` (invocation
+`python3 TermComp.py {{stdout}} {{stderr}}`) uses the first line that is exactly one of
+these answers:
+
+| Answer | Meaning | Status | Text in the table |
+| --- | --- | --- | --- |
+| `YES` | termination proved | Success | `YES` |
+| `NO` | nontermination proved | Success | `NO` |
+| `WORST_CASE(LOWER, UPPER)` | complexity bounds, `?` for an unknown one | Success | the upper bound, after the lower one if that is known |
+| `MAYBE`, or both bounds `?` | nothing proved | GaveUp | `MAYBE` |
+
+The answer is kept as `answer`, and the bounds as `lower` and `upper`. Without an
+answer nothing is reported, and Slurmy uses what it knows from running the solver.
+A proved answer whose KoAT3 certificate was checked gets a ✓ in the table and
+`certified=yes`.
+
+To count only certified answers, add `--require-certificate` to the invocation:
+`python3 TermComp.py {{stdout}} {{stderr}} --require-certificate`. An answer whose
+certificate was rejected is then an Error (ERR), marked ✗. If the solver was stopped
+before the check finished, the postprocessor gives no status, so Slurmy reports the
+limit, and the table's text ends in `unchecked`. The start of `TermComp.py` says which
+output lines count as a checked or rejected certificate.
 
 The bundled SZS postprocessor lives at `implementation/postprocessors/SZS.py`. It
 recognizes SZS statuses and output forms (including official three-letter names)

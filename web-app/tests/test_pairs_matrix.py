@@ -57,7 +57,7 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual(matrix['cells'][('/T/A.p', 'V')]['code'], 'STP')
 
 
-    def client(self):
+    def client(self, display=None):
         from slurmy_web import app as app_module
         from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, TaskDefinition, ResultRecord
         job = JobSnapshot('example', '/jobs/example', time.time(), metadata={'task_count': 4, 'batch_size': 4, 'batch_count': 1})
@@ -66,6 +66,7 @@ class PairsMatrixTests(unittest.TestCase):
         job.results[0] = ResultRecord(0, True, 'ok', wall_seconds=0.124, cpu_seconds=0.176, szs_status='Theorem')
         job.results[1] = ResultRecord(1, True, 'time-limit', wall_seconds=60, cpu_seconds=60)
         job.results[2] = ResultRecord(2, True, 'ok', wall_seconds=1.5, cpu_seconds=1.25, szs_status='GaveUp')
+        if display is not None: job.results[0].postprocess_data = {'display': display}
         snapshot = ClusterSnapshot('testcluster', '/home/test', 'example', time.time(), [job])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot
         cache.status.return_value = dict(stale=False, updated=snapshot.fetched_epoch)
@@ -105,6 +106,28 @@ class PairsMatrixTests(unittest.TestCase):
             self.assertEqual([problem['name'] for problem in pairs['problems']], ['B+Eq.p', 'A.p'])
             first = pairs['rows'][0][pairs['solvers'].index('E')]
             self.assertEqual((pairs['kinds'][first[0]]['code'], first[1], first[2]), ('THM', 0.176, 0.124))
+
+    def test_display_text_is_in_the_table_the_csv_and_the_web_page(self):
+        import re, tempfile
+        from slurmy_web import app as app_module
+        client = self.client(display='  O(n^2)' + 'x' * 100)
+        shown = ('O(n^2)' + 'x' * 100)[:60]
+        csv_rows = lambda client: list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=testcluster').get_data(as_text=True))))
+        rows = csv_rows(client)
+        self.assertEqual(rows[0], ['Problem', 'Path', 'E status', 'E display', 'E CPU (s)', 'E WC (s)', 'V status', 'V display', 'V CPU (s)', 'V WC (s)'])
+        self.assertEqual({len(row) for row in rows}, {10})
+        entry = next(row for row in rows if row[0] == 'B+Eq.p')
+        self.assertEqual(entry[2:], ['THM', shown, '0.176', '0.124', 'TMO', '', '60', '60'])
+        self.assertNotIn('E display', csv_rows(self.client())[0])  # no column unless a postprocessor reported one
+        with client.session_transaction() as session:
+            session['csrf'] = 'test'
+        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)):
+            client.post('/api/jobs/example/web-pages?host=testcluster', json={}, headers={'X-CSRF-Token': 'test'})
+            html = next(Path(folder).rglob('solver-problem-pairs-table.html')).read_text()
+        pairs = json.loads(re.search(r'<script id="page-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+        solvers = pairs['solvers']
+        self.assertEqual(pairs['rows'][0][solvers.index('E')][3], shown)
+        self.assertEqual(len(pairs['rows'][0][solvers.index('V')]), 3)
 
     def test_publish_command_runs_in_the_web_pages_folder(self):
         import tempfile

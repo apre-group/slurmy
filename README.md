@@ -225,7 +225,10 @@ solver has:
   The default **SZS postprocessor** reads `SZS status` lines from the solver's
   output, so solvers that print them (as TPTP solvers do) need nothing else.
   `implementation/postprocessors/SMT.py` handles SMT-LIB `sat`/`unsat` output,
-  and a **Custom postprocessor** can be any command, with its own placeholders.
+  and `implementation/postprocessors/TermComp.py` handles Termination and
+  Complexity Competition answers (`YES`, `NO`, `MAYBE`, `WORST_CASE(…)`). To use
+  either, choose **Custom postprocessor**, which can be any command, with its own
+  placeholders.
 
 Instead of adding solvers one by one, an existing `solvers.csv` or
 `solver-problem-pairs.csv` can be imported.
@@ -349,7 +352,8 @@ A job's page updates while the job runs.
   solver, each entry giving the status and CPU/WC time. Solvers are ordered by
   decreasing Success count, ties by average time. It can be sorted, filtered and
   paged, and downloaded with **Download as CSV**. Unfinished pairs show as `INP`
-  with their queued, pending or running state.
+  with their queued, pending or running state. A postprocessor can add a short
+  text next to the status, e.g. the complexity bound that `TermComp.py` reports.
 - **Solver-Problem Pairs** lists every pair with its status, node, CPU and WC
   time, memory and output. Hover over a status for details.
 - **Solver-Problem Pair Output** shows a pair's output streams: the solver's
