@@ -466,6 +466,16 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                     "shared_axiom_root": shared_axioms,
                     "default_axiom_root": shared_axioms or os.environ.get("SLURMY_TPTP_ROOT") or TPTP_DEFAULT_ROOT,
                     "buffers": {"per_call_seconds": 80 if get_computer_info else 30, "per_call_memory_mib": 128, "batch_seconds": 60}}
+        # Which git commit the solvers, problems and axioms came from, when they are in clones.
+        import git_versions
+        solver_folders = {}
+        for t in tasks:
+            solver_folders.setdefault(t['solver'], set()).add(Path(t['solver_root']))
+        for folders in solver_folders.values():
+            folders.update([build.source for build in builds if build.source and build.root in folders])
+        metadata['git_versions'] = git_versions.collect(solver_folders, problems, axiom_destinations)
+        for record in metadata['git_versions']:
+            print(git_versions.describe(record), flush=True)
         (assets / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
         (assets / "manifest.jsonl").write_text("".join(json.dumps(t) + "\n" for t in tasks))
         (assets/'call-bundles').mkdir()

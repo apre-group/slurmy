@@ -1315,7 +1315,8 @@ def create_app():
         rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
         return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
-                       view=saved_view_settings(job), archived=job_id in archived_jobs(host()), **job_dimensions(job))
+                       view=saved_view_settings(job), archived=job_id in archived_jobs(host()),
+                       git_versions=job.metadata.get('git_versions') or [], **job_dimensions(job))
 
     @app.post('/api/name-file')
     def name_file():

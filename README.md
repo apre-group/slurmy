@@ -242,6 +242,22 @@ in order. **Axiom Sources for include Directives** says where TPTP
 `include` directives find axioms; by default, the TPTP axioms on the cluster. It
 is optional: remove all axiom sources if no problem uses `include`.
 
+**Using a git repository.** To use a solver or problems from a git repository,
+clone it yourself and choose the folder as usual, e.g.
+
+```bash
+git clone --recurse-submodules --branch v1.2 https://github.com/example/solver.git Solver---1.2
+```
+
+`--branch` takes a tag or a branch, and `--recurse-submodules` also fetches any
+repositories it includes. A repository usually holds source code, so the solver
+also needs a build script (**Build on the Cluster**). For problems, use a source
+such as `/path/to/clone/**/*.p`. When a solver, problems or axioms are in a git
+clone, Slurmy records the commit when it prepares the job, and whether there were
+uncommitted changes. The job's page lists them under **Git Versions**. Files that
+git ignores do not count as changes. Nothing is recorded for ZIP/tar archives or
+files already on the cluster. Slurmy never updates a clone: run `git pull` yourself.
+
 **4 · Limiter.** The resource limiter wraps each solver-problem pair and enforces
 its limits. It is preconfigured to use the included runsolver, so you normally
 need not change anything here. **Output computer information before solver's

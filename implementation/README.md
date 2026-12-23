@@ -638,6 +638,11 @@ submitting anything or contacting SLURM. Preparing again replaces this local pla
 submitted jobs retain their own saved plans. Editing the workflow invalidates its
 preparation, so prepare again before inspecting an updated plan.
 
+`metadata.json` also holds `git_versions` (`implementation/git_versions.py`): for each
+solver, and for the problems and axioms, that are in a git clone on this computer, the
+commit, tag, branch, `origin` address (without any user name or password) and whether the
+folders used had uncommitted changes when the job was prepared.
+
 ## Selecting and Ordering Problem Filenames
 
 Each problem source has **Select and Order Specific Filenames (optional)**.

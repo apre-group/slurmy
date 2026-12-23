@@ -518,6 +518,22 @@ function refreshLabel(data){
  if(info.stale)return `Saved snapshot from ${when} · might be out of date`;
  return `Last refreshed ${when}`;
 }
+// The commits a job's solvers, problems and axioms came from (only those in git clones).
+let shownGitVersions=null;
+function showGitVersions(records){
+ const panel=$('#job-git-versions'),body=$('#job-git-versions-body');if(!panel||!body)return;
+ records=Array.isArray(records)?records:[];panel.hidden=!records.length;
+ const key=JSON.stringify(records);if(key===shownGitVersions)return;shownGitVersions=key;
+ body.replaceChildren(...records.map(record=>{
+  const files=Number.isFinite(record.files)?` (${record.files.toLocaleString()} file${record.files===1?'':'s'})`:'';
+  const row=el('tr'),commit=el('code',String(record.commit||'').slice(0,12));commit.title=record.commit||'';
+  const cell=content=>{const td=el('td');td.append(content);return td;};
+  const where=el('span',record.repository||record.folder||'','path');where.title=record.folder||'';
+  row.append(cell(record.kind==='solver'?record.name:(record.kind==='axioms'?'Axioms':'Problems')+files),cell(commit),cell(record.tag||record.branch||'—'),
+   cell(record.changes===true?'Yes':record.changes===false?'No':'Unknown'),cell(where));
+  return row;
+ }));
+}
 async function fetchJobs(fresh=false){const directory=document.body.dataset.directory;const data=await api('/api/jobs?'+params({...(directory?{directory}:{}),...(fresh?{fresh:'1'}:{})}));jobs=data.jobs;const jobName=$('#new-job-name');if(jobName&&data.default_name&&!jobName.dataset.edited){jobName.value=data.default_name;jobName.dataset.defaultLoaded='true';fitJobName();}for(const job of jobs)job.snapshot_stale=Boolean(data.refresh?.stale);renderJobs();const recovering=jobs.reduce((latest,job)=>job.recovery_operation&&(!latest||job.recovery_started>latest.recovery_started)?job:latest,null);if(recovering)watchRecovery(recovering);text('#connection',refreshLabel(data));}
 // ID · Solver · Problem · Status · CPU · WC · Memory · Node · SLURM ID, as in the pair's table row.
 function showPairHeading(task){
@@ -576,6 +592,7 @@ async function fetchJob(fresh=false){
  autoRefreshTotal=data.total;autoRefreshPercent=data.percent;
  const lastPage=Math.max(0,Math.ceil(data.matched/perPage)-1);if(taskPage>lastPage){taskPage=lastPage;syncTableUrl();scheduleRefresh();return;}
  syncTableUrl();
+ showGitVersions(data.git_versions);
  const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory)origin.append(document.createTextNode('(from '),link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory})),document.createTextNode(')'));}
  {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}showPublishing(data.publishing);document.title=`${data.name} · Slurmy`;
   jobActionControls();
