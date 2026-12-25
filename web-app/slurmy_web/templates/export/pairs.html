@@ -24,12 +24,13 @@
 .chips > span { color: var(--muted); font-size: 12px; margin-right: 2px; }
 .chip { padding: 3px 9px; border-radius: 999px; font-size: 12px; }
 .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--white)); border-color: var(--accent); font-weight: 600; }
+#search { width: 260px; max-width: 100%; padding: 5px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--white); color: var(--ink); }
 .pagination { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); font-size: 13px; }
 {% endblock %}
 {% block content %}
 <section class="panel">
 <h2>Solver-Problem Pairs</h2>
-<div class="tools"><button id="problem-order" type="button">Sort problems by name</button><button id="solver-order" type="button">Sort solvers by name</button><label class="inline" id="tie-label">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label><label class="inline">Problems per page <input id="page-size" type="number" min="1" max="100000" value="100" style="width:90px"></label><button id="download" type="button">Download as CSV</button></div>
+<div class="tools"><input id="search" type="search" placeholder="Find problems" title="Filter problems by name or path" aria-label="Filter problems by name or path"><button id="problem-order" type="button">Sort problems by name</button><button id="solver-order" type="button">Sort solvers by name</button><button id="paths" type="button">Show full paths</button><label class="inline" id="tie-label">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label><label class="inline">Problems per page <input id="page-size" type="number" min="1" max="100000" value="100" style="width:90px"></label><button id="download" type="button">Download as CSV</button></div>
 <div class="filters"><div class="chips" id="status-filter"><span>Statuses:</span></div><div class="chips" id="solver-filter"><span>Solvers:</span></div><button id="clear" type="button" hidden>Clear filters</button></div>
 <p class="muted">One row per problem and one column per solver. Solvers are ordered by decreasing Success count, with equal counts ordered by the average CPU or WC time of their successful pairs (faster first) as chosen above, or by name. The Summary row gives each solver’s Successes/NoSuccesses/number of problems, and the Success CPU/WC row the average CPU/WC time of each solver’s successful pairs (when statuses are selected, of the successful pairs with a selected status). Each entry is <code>STATUS CPU/WC time</code>, e.g. <code>THM 154/122ms</code> is a Theorem found in 154 ms of CPU time and 122 ms of WC (wall-clock) time. A postprocessor can add a short text after the status. Success entries are green, NoSuccess entries pink, and unfinished pairs plain. Selecting statuses shows only problems with a selected status for a shown solver; selecting solvers shows only their columns.</p>
 <div class="table-scroll"><table id="matrix"></table></div>
@@ -41,8 +42,8 @@
 const {problems, solvers, kinds, rows, outcomes} = DATA;
 // The page starts sorted as the workflow's results were last sorted in Slurmy.
 const view = DATA.view || {};
-const state = {problemOrder: view.matrixProblems === 'name' ? 'name' : 'workflow', solverOrder: view.matrixSolvers === 'name' ? 'name' : 'successes', page: 0, statuses: new Set(), solvers: new Set()};
-const tie = document.getElementById('tie'), pageSize = document.getElementById('page-size');
+const state = {problemOrder: view.matrixProblems === 'name' ? 'name' : 'workflow', solverOrder: view.matrixSolvers === 'name' ? 'name' : 'successes', page: 0, statuses: new Set(), solvers: new Set(), fullPaths: false};
+const tie = document.getElementById('tie'), pageSize = document.getElementById('page-size'), search = document.getElementById('search');
 if (['cpu', 'wall'].includes(view.matrixTie)) tie.value = view.matrixTie;
 const outcomeKey = outcome => outcome[0] + '\u0000' + outcome[1];
 const kindAt = (p, s) => { const cell = rows[p][s]; return cell ? kinds[cell[0]] : null; };
@@ -73,7 +74,8 @@ function problemOrder() {
 }
 function shown() {
   const columns = solverOrder().filter(s => !state.solvers.size || state.solvers.has(solvers[s]));
-  const matches = p => !state.statuses.size || columns.some(s => { const kind = kindAt(p, s); return kind && state.statuses.has(outcomeKey(kind.outcome)); });
+  const text = search.value.trim().toLowerCase(), found = p => !text || problems[p].path.toLowerCase().includes(text);
+  const matches = p => found(p) && (!state.statuses.size || columns.some(s => { const kind = kindAt(p, s); return kind && state.statuses.has(outcomeKey(kind.outcome)); }));
   return {columns, problemRows: problemOrder().filter(matches)};
 }
 function cell(p, s) {
@@ -94,6 +96,7 @@ function cell(p, s) {
 function render() {
   document.getElementById('problem-order').textContent = state.problemOrder === 'workflow' ? 'Sort problems by name' : 'Sort problems in workflow order';
   document.getElementById('solver-order').textContent = state.solverOrder === 'name' ? 'Sort solvers by successes' : 'Sort solvers by name';
+  document.getElementById('paths').textContent = state.fullPaths ? 'Show file names' : 'Show full paths';
   document.getElementById('tie-label').hidden = state.solverOrder === 'name';
   document.getElementById('clear').hidden = !state.statuses.size && !state.solvers.size;
   for (const chip of document.querySelectorAll('.chip')) chip.setAttribute('aria-pressed', String((chip.dataset.status ? state.statuses : state.solvers).has(chip.dataset.status || chip.dataset.solver)));
@@ -111,7 +114,7 @@ function render() {
   head.append(names, summaryRow, timesRow);
   const body = make('tbody');
   for (const p of problemRows.slice(state.page * perPage, (state.page + 1) * perPage)) {
-    const tr = make('tr'), name = make('th', problems[p].name); name.title = problems[p].path; tr.append(name);
+    const tr = make('tr'), name = make('th', state.fullPaths ? problems[p].path : problems[p].name); name.title = problems[p].path; tr.append(name);
     for (const s of columns) tr.append(cell(p, s));
     body.append(tr);
   }
@@ -132,6 +135,8 @@ for (const solver of [...solvers].sort((a, b) => a.localeCompare(b))) chip(docum
 document.getElementById('clear').addEventListener('click', () => { state.statuses.clear(); state.solvers.clear(); state.page = 0; render(); });
 document.getElementById('problem-order').addEventListener('click', () => { state.problemOrder = state.problemOrder === 'workflow' ? 'name' : 'workflow'; state.page = 0; render(); });
 document.getElementById('solver-order').addEventListener('click', () => { state.solverOrder = state.solverOrder === 'name' ? 'successes' : 'name'; render(); });
+document.getElementById('paths').addEventListener('click', () => { state.fullPaths = !state.fullPaths; render(); });
+search.addEventListener('input', () => { state.page = 0; render(); });
 tie.addEventListener('change', render);
 pageSize.addEventListener('change', () => { state.page = 0; render(); });
 document.getElementById('previous').addEventListener('click', () => { state.page--; render(); });
@@ -151,13 +156,15 @@ document.getElementById('download').addEventListener('click', () => {
   const link = make('a'); link.href = URL.createObjectURL(blob); link.download = {{ (job_name ~ '-solver-problem-pairs.csv')|tojson }}; document.body.append(link); link.click(); link.remove();
 });
 // Kept across automatic reloads (see the page's base).
-window.pageState = () => ({problemOrder: state.problemOrder, solverOrder: state.solverOrder, tie: tie.value, page: state.page, perPage: pageSize.value, statuses: [...state.statuses], solvers: [...state.solvers]});
+window.pageState = () => ({problemOrder: state.problemOrder, solverOrder: state.solverOrder, tie: tie.value, page: state.page, perPage: pageSize.value, statuses: [...state.statuses], solvers: [...state.solvers], fullPaths: state.fullPaths, search: search.value});
 window.restorePageState = saved => {
   if (!saved) return;
   if (['workflow', 'name'].includes(saved.problemOrder)) state.problemOrder = saved.problemOrder;
   if (['successes', 'name'].includes(saved.solverOrder)) state.solverOrder = saved.solverOrder;
   if (['cpu', 'wall'].includes(saved.tie)) tie.value = saved.tie;
   if (Number(saved.perPage) > 0) pageSize.value = saved.perPage;
+  state.fullPaths = saved.fullPaths === true;
+  if (typeof saved.search === 'string') search.value = saved.search;
   state.page = Number(saved.page) || 0;
   const statusKeys = new Set(outcomes.map(outcome => outcomeKey([outcome.label, outcome.source])));
   for (const key of saved.statuses || []) if (statusKeys.has(key)) state.statuses.add(key);

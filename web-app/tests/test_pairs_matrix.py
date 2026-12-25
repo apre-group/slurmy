@@ -278,5 +278,22 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual(rows[0], ['Problem', 'Path', 'V status', 'V CPU (s)', 'V WC (s)'])
 
 
+    def test_search_finds_problems_by_name_or_path(self):
+        client = self.client()
+        data = client.get('/api/jobs/example/matrix?host=testcluster&search=eq').get_json()
+        self.assertEqual([row['name'] for row in data['rows']], ['B+Eq.p'])
+        self.assertEqual((data['total_problems'], data['all_problems']), (1, 2))
+        # the directory matches too, so every problem under /T/ is found
+        self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=/t/').get_json()['total_problems'], 2)
+        # combined with a status filter: A.p has GaveUp but does not match the search
+        self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=eq&outcome=GaveUp&origin=solver').get_json()['total_problems'], 0)
+        rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=testcluster&search=A.p').get_data(as_text=True))))
+        self.assertEqual([row[0] for row in rows[3:]], ['A.p'])
+        self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=' + 'x' * 501).status_code, 400)
+        html = client.get('/jobs/example?host=testcluster').text
+        self.assertIn('id="matrix-search"', html)
+        self.assertIn('>Show full paths</button>', html)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -913,7 +913,13 @@ $('#connection-test')?.addEventListener('click',async()=>{
  columnsButton?.addEventListener('click',()=>{matrixColumns=matrixColumns==='name'?'successes':'name';try{localStorage.setItem('slurmy-matrix-columns',matrixColumns);}catch{}window.saveJobView?.({matrixSolvers:matrixColumns});showMatrixColumns();page=0;load();});
  const matrixTieBreak=$('#matrix-tiebreak');showMatrixColumns();try{const saved=localStorage.getItem('slurmy-matrix-tiebreak');if(matrixTieBreak&&['cpu','wall'].includes(saved))matrixTieBreak.value=saved;}catch{}
  const table=$('#pairs-matrix-table'),orderButton=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
- let order='workflow',page=0,request=0,lastPage=0;
+ const searchField=$('#matrix-search'),pathsButton=$('#matrix-paths');
+ let order='workflow',page=0,request=0,lastPage=0,lastData=null;
+ // Problems are shown by file name, or by full path when chosen (remembered in this browser).
+ let fullPaths=false;try{fullPaths=localStorage.getItem('slurmy-matrix-paths')==='full';}catch{}
+ function showMatrixPaths(){if(pathsButton)pathsButton.textContent=fullPaths?'Show file names':'Show full paths';}
+ showMatrixPaths();
+ pathsButton?.addEventListener('click',()=>{fullPaths=!fullPaths;try{localStorage.setItem('slurmy-matrix-paths',fullPaths?'full':'name');}catch{}showMatrixPaths();if(lastData)render(lastData);});
  const perPage=()=>Math.max(1,Math.min(10000,Math.floor(Number(size.value))||100));
  // "154/122ms", "3.20/3.30s" or "600/598s": CPU and WC time sharing one unit.
  function pairTimes(cpu,wall){
@@ -948,24 +954,25 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const body=el('tbody');
   for(const row of data.rows){
    const tr=el('tr'),name=el('th');name.scope='row';const first=row.cells.find(Boolean);
-   const text=first?link(row.name,`/jobs/${jobId}/problems/${first.id}?`+params({})):el('span',row.name);text.classList.add('problem-name');text.title=row.problem;name.append(text);
+   const shown=fullPaths?row.problem:row.name;
+   const text=first?link(shown,`/jobs/${jobId}/problems/${first.id}?`+params({})):el('span',shown);text.classList.add('problem-name');text.title=row.problem;name.append(text);
    tr.append(name,...row.cells.map(cell));body.append(tr);
   }
-  if(!data.rows.length){const tr=el('tr'),td=el('td','No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}
+  if(!data.rows.length){const tr=el('tr'),td=el('td',data.all_problems?'No matching problems.':'No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}
   table.replaceChildren(head,body);
   lastPage=Math.max(0,Math.ceil(data.total_problems/data.per_page)-1);
-  const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0;
-  label.textContent=`${filtered?`${data.total_problems.toLocaleString()} of ${(data.all_problems??data.total_problems).toLocaleString()} problems match`:`${data.total_problems.toLocaleString()} problems`} · ${someSolvers?`${data.solvers.length} of ${data.all_solvers??data.solvers.length}`:data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
+  const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0,searched=Boolean(searchField?.value.trim());
+  label.textContent=`${filtered||searched?`${data.total_problems.toLocaleString()} of ${(data.all_problems??data.total_problems).toLocaleString()} problems match`:`${data.total_problems.toLocaleString()} problems`} · ${someSolvers?`${data.solvers.length} of ${data.all_solvers??data.solvers.length}`:data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
   $('#matrix-filter').hidden=!filtered&&!someSolvers;
   $('#matrix-filter-label').textContent=[filtered?`Showing problems with: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'')).join(', ')}`:'',someSolvers?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
- // The statuses selected in the Results Overview filter the table (and the CSV) to matching problems.
- function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu',columns:matrixColumns}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);return search.toString();}
+ // The statuses selected in the Results Overview, and the search text, filter the table (and the CSV) to matching problems.
+ function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu',columns:matrixColumns}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);const text=searchField?.value.trim();if(text)search.set('search',text);return search.toString();}
  const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;
-  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+query({order,page,per_page:perPage()}));if(mine===request)render(data);}
+  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+query({order,page,per_page:perPage()}));if(mine===request){lastData=data;render(data);}}
   catch(error){if(mine===request)label.textContent=error.message;}
  }
  async function openPair(cellNode){
@@ -989,6 +996,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
  previous.addEventListener('click',()=>{if(page>0){page--;load();}});
  next.addEventListener('click',()=>{if(page<lastPage){page++;load();}});
  size.addEventListener('change',()=>{page=0;load();});
+ let findTimer;searchField?.addEventListener('input',()=>{clearTimeout(findTimer);findTimer=setTimeout(()=>{page=0;load();},300);});
  // The CSV holds every problem (not just this page), in the current order.
  $('#matrix-download').addEventListener('click',()=>{location.href=`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix.csv?`+query({order});});
  $('#clear-matrix-filter').addEventListener('click',()=>clearOutcomeSelection());

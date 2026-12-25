@@ -310,6 +310,14 @@ def matching_problems(matrix, problems, selected, solvers=None):
     return [path for path in problems if any(matches(matrix['cells'].get((path, solver))) for solver in (solvers or matrix['solvers']))]
 
 
+def searched_problems(problems):
+    """Problems whose path (and so name) contains the search query argument, ignoring case."""
+    text = request.args.get('search', '').strip().casefold()
+    if len(text) > 500:
+        abort(400, 'Search text is too long.')
+    return [path for path in problems if text in str(path).casefold()] if text else problems
+
+
 def wanted_outcomes(selected):
     return selected | {(szs.canonical(label), source) for label, source in selected if source == 'solver'}
 
@@ -1378,7 +1386,7 @@ def create_app():
         all_problems = len(problems)
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, problems, selected, solvers)
+        problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
         summary = filtered_summary(matrix, selected, solvers)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=path, name=problem_name(path),
@@ -1702,7 +1710,7 @@ def create_app():
         all_problems = len(problems)
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, problems, selected, solvers)
+        problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
         summary = filtered_summary(matrix, selected, solvers)
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
