@@ -853,3 +853,5 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .path-info-text { display: none; position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: min(460px, 80vw); padding: 10px 12px; border-radius: var(--radius, 7px); background: var(--dark); color: var(--sidebar-ink, #fff); box-shadow: 0 4px 16px #0003; font-size: 12px; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal; }
 .path-info:hover .path-info-text, .path-info:focus-within .path-info-text { display: block; }
 .path-info-text code { color: inherit; background: #ffffff1f; word-break: break-all; }
+/* Order of the solvers in the workflow editor, on the Configure Solvers line. */
+.collapsed > .section-heading > .solver-sort { display: none; }

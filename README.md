@@ -199,8 +199,9 @@ still needs setup.
 
 **2 · Solvers.** **Workflow Defaults** holds the starting values for every
 solver: the solver-problem pair resources and the result postprocessor. Then add
-solvers with **＋ Add solver**, or **Copy solver from existing workflow**. Each
-solver has:
+solvers with **＋ Add solver**, or **Copy solver from existing workflow**. **Sort
+solvers** lists them in the order added or alphabetically; it changes only the
+list, and they are always saved and run in the order added. Each solver has:
 - **Solver name**, which identifies its pairs and results.
 - **Solver root directory**: the folder with the executable and everything else
   it needs at run time. Slurmy copies this folder to the cluster.
