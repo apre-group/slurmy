@@ -33,7 +33,8 @@ been printed: a solver stopped by a resource limit while printing a proof
 leaves a start line without an end line, and then no output form is recorded.
 
 Each line may start with "%" and may have more text after VALUE (e.g. "for
-PROBLEM"). Slurmy collects these lines after the run; for a name given more than
+PROBLEM"). An "SZS status" line whose VALUE is not an SZS status name is ignored.
+Slurmy collects these lines after the run; for a name given more than
 once, the first line wins and later ones are ignored. Other printed lines are
 ignored. Three names have a special meaning:
 
@@ -78,8 +79,9 @@ import szs
 
 # CHANGE HERE: the patterns that recognise the solver's answer.
 #
-# szs.STATUS_RE (defined in szs.py) matches lines such as "% SZS status Theorem for PROBLEM";
-# its first group is the status name, in full (Theorem) or as an abbreviation (THM).
+# szs.find_status (defined in szs.py) reads lines such as "% SZS status Theorem for PROBLEM",
+# with the status name in full (Theorem) or as an abbreviation (THM). Lines whose value is
+# not an SZS status (https://szs.tptp.org/), such as "SZS status Started", are ignored.
 #
 # _OUTPUT matches "SZS output end Proof ..."; its group is the output form. Only the
 # end line counts, because the output is complete only once it has been printed:
@@ -107,15 +109,14 @@ def read_solver_output(filenames):
         with open(filename, encoding='utf-8', errors='replace') as stream:
             for line in stream:
                 # CHANGE HERE: decide what each line of solver output means.
-                # The first status and the first output form found are kept; later ones are ignored.
-                match = szs.STATUS_RE.search(line)
-                if match and not status:
-                    # canonical() turns abbreviations and spelling variants into the
+                # The first valid status and the first output form found are kept; later ones are ignored.
+                if not status:
+                    # find_status() turns abbreviations and spelling variants into the
                     # standard name, e.g. "THM" or "theorem" into "Theorem".
-                    status = szs.canonical(match[1])
+                    status = szs.find_status(line)
                 match = _OUTPUT.search(line)
                 if match and not output:
-                    # data_form() does the same for output forms, e.g. "CNFRefutation".
+                    # data_form() does the same for the names of output forms, e.g. "CNFRefutation".
                     output = szs.data_form(match[1])
                 match = _DATA.fullmatch(line.rstrip('\r\n'))
                 if match:

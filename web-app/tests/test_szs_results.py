@@ -19,10 +19,10 @@ class SZSResultTests(unittest.TestCase):
             fields=['']*17;fields[:5]=[str(task),'true','ok','0','1'];fields[15]=value;writer.writerow(fields)
         payload=subprocess.run(['awk','-F,',expression],input=output.getvalue(),capture_output=True,text=True,check=True).stdout
         job=JobSnapshot('job','/jobs/job',0);parse_summary(job,payload)
-        self.assertEqual(job.completed,83)
+        self.assertEqual(job.completed,84)
         for value in values:
             self.assertEqual(job.outcome_counts[(szs.execution_status(value),szs.canonical(value))],1)
-        self.assertEqual(job.wall_sum,83)
+        self.assertEqual(job.wall_sum,84)
 
     def test_names_and_codes_normalize_to_identical_ui_categories(self):
         for name,code in szs.STATUSES.items():

@@ -259,10 +259,10 @@ If the prepared submit script reports a connection loss during batch submission,
 `SLURMY_RESUME_JOB_ID=JOB_ID bash ./submit.sh` resumes its checkpointed batch
 list without rebuilding or re-uploading inputs.
 
-All 53 **Success** and 29 **NoSuccess** values published at
+All 53 **Success** and 30 **NoSuccess** values published at
 [the SZS ontologies](https://szs.tptp.org/) are recognized by full name and
 three-letter mnemonic, case-insensitively. The shared catalog is
-[`szs.py`](szs.py), initially checked on 16 November 2026. Its 53 Success
+[`szs.py`](szs.py), last checked on 25 December 2026. Its 53 Success
 name/code mappings were also checked against the official
 [`SZS_Status.thy`](https://github.com/TPTPWorld/SZSOntologies/blob/master/SZS_Ontologies/SZS_Status.thy)
 on 18 November 2026. Translation is an offline lookup, not a network request or
@@ -783,7 +783,9 @@ assignment to a name wins; later ones are ignored. The regular SZS lines
 (https://szs.tptp.org/) are accepted too: `SZS status VALUE` is the same as
 `SZS data status=VALUE`, `SZS output start VALUE` the same as
 `SZS data output_start=VALUE`, and `SZS output end VALUE` the same as
-`SZS data output_end=VALUE`. Without an explicit `SZS data output=…` line, the
+`SZS data output_end=VALUE`. An `SZS status` line whose value is not an SZS status, such
+as `SZS status Started`, is ignored; custom statuses need the `SZS data status=` form.
+Without an explicit `SZS data output=…` line, the
 output form is taken from `output_end` only: an output is complete only when its
 end line was printed, so a solver stopped by a resource limit part-way through a
 proof records no output form. `status` supplies the solver-problem pair's displayed
@@ -840,6 +842,7 @@ The bundled SZS postprocessor lives at `implementation/postprocessors/SZS.py`. I
 recognizes SZS statuses and output forms (including official three-letter names)
 and emits `SZS data status=Theorem` and, when a complete output was printed (its
 `SZS output end` line is present), `SZS data output=Proof`.
+`SZS status` lines with any other value are ignored, so a later valid status counts.
 Prover-output recognition is implemented there rather than hardcoded in the
 worker. Existing SZS conversions and StarExec downloads remain available.
 

@@ -223,7 +223,9 @@ solver has:
   dedicate whole CPU sockets or a whole node. A limit of 0 means no limit.
 - **Postprocessing**: how each pair's output is turned into a result status.
   The default **SZS postprocessor** reads `SZS status` lines from the solver's
-  output, so solvers that print them (as TPTP solvers do) need nothing else.
+  output, so solvers that print them (as TPTP solvers do) need nothing else. The
+  first valid [SZS status](https://szs.tptp.org/) counts; lines with any other
+  value are ignored.
   `implementation/postprocessors/SMT.py` handles SMT-LIB `sat`/`unsat` output,
   and `implementation/postprocessors/TermComp.py` handles Termination and
   Complexity Competition answers (`YES`, `NO`, `MAYBE`, `WORST_CASE(…)`), with

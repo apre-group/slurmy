@@ -355,7 +355,8 @@ class ArchiveStatusCache:
                     member = archive.extractfile(info)
                     if member is None:
                         continue
-                    found = SZS_STATUS_RE.findall(read_member_edges(member, info.size))
+                    found = [value for value in SZS_STATUS_RE.findall(read_member_edges(member, info.size))
+                             if szs.valid_status(value.decode("ascii", "replace"))]
                     if found:
                         statuses[int(match.group(1))] = found[-1].decode(
                             "ascii", "replace"

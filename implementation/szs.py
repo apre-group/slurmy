@@ -1,4 +1,4 @@
-"""SZS names and mnemonics from https://szs.tptp.org/ (checked 2026-11-16).
+"""SZS names and mnemonics from https://szs.tptp.org/ (checked 2026-12-25).
 
 Success, NoSuccess, and DataForm are separate vocabularies: SAT/Sat and ASS/Ass
 have different meanings. Tables contain names and identifiers, not copied prose.
@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import shlex
 
-REGISTRY_VERSION = '2026-11-16.1'
+REGISTRY_VERSION = '2026-12-25.1'
 
 SUCCESS = {'Success': 'SUC',
  'SemanticSuccess': 'SSU',
@@ -88,6 +88,7 @@ NO_SUCCESS = {'NoSuccess': 'NOS',
  'CPUTimeout': 'CTO',
  'WCTimeout': 'WTO',
  'MemoryOut': 'MMO',
+ 'InstructionsOut': 'INO',
  'Incomplete': 'INC',
  'Inappropriate': 'IAP',
  'Incorrect': 'ICT',
@@ -166,6 +167,16 @@ def mnemonic(value):
     return STATUSES.get(value, '')
 
 
+def valid_status(value):
+    """Is VALUE an SZS status name, mnemonic or Assumed(…,…) form? ("Started" is not.)"""
+    return bool(mnemonic(value))
+
+
+def find_status(line):
+    """The first valid status in an "SZS status VALUE" LINE, as its standard name, or ''."""
+    return next((canonical(match[1]) for match in STATUS_RE.finditer(line) if valid_status(match[1])), '')
+
+
 def ontology(value):
     name = base(value)
     return 'Success' if name in SUCCESS else 'NoSuccess' if name in NO_SUCCESS else ''
@@ -188,7 +199,7 @@ def execution_status(value):
     name = base(value)
     if name in TIMEOUTS: return 'time-limit'
     if name == 'MemoryOut': return 'memory-limit'
-    if name == 'ResourceOut': return 'resource-limit'
+    if name in {'ResourceOut', 'InstructionsOut'}: return 'resource-limit'
     if name in ERRORS: return 'solver-error'
     if name == 'CounterSatisfiable': return 'counter-satisfiable'
     if name in SUCCESS: return 'ok'

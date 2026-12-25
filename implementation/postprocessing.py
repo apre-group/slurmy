@@ -16,7 +16,7 @@ import szs
 
 _DATA = re.compile(r'^\s*%?\s*SZS\s+data\s+([A-Za-z_][A-Za-z0-9_.-]{0,127})\s*=\s*(.*?)\s*$')
 # The regular SZS lines (https://szs.tptp.org/) are accepted too:
-# "SZS status VALUE ..." sets status; "SZS output start VALUE ..." sets output_start and
+# "SZS status VALUE ..." sets status, if VALUE is an SZS status; "SZS output start VALUE ..." sets output_start and
 # "SZS output end VALUE ..." sets output_end.
 _STATUS = re.compile(r'^\s*%?\s*SZS\s+status\s+([A-Za-z][A-Za-z0-9_(),]*)(?:\s.*)?$')
 _OUTPUT = re.compile(r'^\s*%?\s*SZS\s+output\s+(start|end)\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s.*)?$')
@@ -27,7 +27,8 @@ def parse_data(text: str | Iterable[str]) -> dict[str, str]:
 
     Lines are "SZS data NAME=VALUE", or the regular "SZS status VALUE" (NAME status),
     "SZS output start VALUE" (NAME output_start) and "SZS output end VALUE" (NAME
-    output_end). Later lines for a name already seen are ignored. Without an
+    output_end). Later lines for a name already seen are ignored, and so
+    are "SZS status" lines whose VALUE is not an SZS status. Without an
     explicit output, the output form is taken from output_end only: an output is
     complete only when its end line was produced (a solver stopped by a resource
     limit while printing it has a start line but no end line). Surrounding value whitespace is removed. Quotes, commas and
@@ -40,6 +41,8 @@ def parse_data(text: str | Iterable[str]) -> dict[str, str]:
         if match:
             name, value = match[1], match[2]
         elif match := _STATUS.fullmatch(line):
+            if not szs.valid_status(match[1]):
+                continue
             name, value = 'status', match[1]
         elif match := _OUTPUT.fullmatch(line):
             name, value = 'output_' + match[1], match[2]

@@ -10,8 +10,8 @@ from starexec_export import summary_row
 
 class SZSTests(unittest.TestCase):
     def test_complete_official_catalog_and_bidirectional_case_insensitive_identifiers(self):
-        self.assertEqual((len(szs.SUCCESS),len(szs.NO_SUCCESS),len(szs.DATA_FORMS)),(53,29,31))
-        self.assertEqual(len(set(szs.STATUSES.values())),82)
+        self.assertEqual((len(szs.SUCCESS),len(szs.NO_SUCCESS),len(szs.DATA_FORMS)),(53,30,31))
+        self.assertEqual(len(set(szs.STATUSES.values())),83)
         for name,code in szs.STATUSES.items():
             for value in (name,code,name.lower(),code.lower()):
                 with self.subTest(value=value):
@@ -24,6 +24,7 @@ class SZSTests(unittest.TestCase):
             self.assertEqual(szs.execution_status(value),'time-limit')
         self.assertEqual(szs.execution_status('MMO'),'memory-limit')
         self.assertEqual(szs.execution_status('RSO'),'resource-limit')
+        self.assertEqual((szs.canonical('ino'),szs.execution_status('InstructionsOut')),('InstructionsOut','resource-limit'))
         for value in ['GUP','UNK','INC','IAP','INP','NTT','NTY','NOS','FOR','USR','STP','OPN','NVE']:
             self.assertEqual(szs.normalize_execution('ok',value),'no-success')
         for value in ['ERR','OSE','INE','SYE','SEE','TYE','USM','USE','ICT','FVE']:

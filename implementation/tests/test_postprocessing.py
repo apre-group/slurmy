@@ -107,6 +107,20 @@ szs status Wrong
                 self.assertEqual(self.adapter(f'% SZS output start {tla} for p\n% SZS output end {tla} for p'), {'output': name})
                 self.assertEqual(self.adapter(f'% SZS output start {tla} for p'), {})  # never ended: incomplete
 
+    def test_invalid_szs_status_lines_are_ignored(self):
+        started = '% SZS status Started for p\n'
+        for copied in (False, True):
+            self.assertEqual(self.adapter(started + '% SZS status Theorem for p\n', copied=copied), {'status': 'Theorem'})
+        self.assertEqual(self.adapter(started, '% SZS status GaveUp for p\n'), {'status': 'GaveUp'})
+        # With no valid status, Slurmy uses what it knows from running the solver.
+        self.assertEqual(self.adapter(started), {})
+        self.assertEqual(self.adapter(started + '% SZS status Assumed(Nonsense,Theorem) for p\n'), {})
+        self.assertEqual(self.adapter(started, '% Termination reason: Time limit\n'), {'status': 'Timeout'})
+        # The same holds for what any postprocessor prints; a custom status uses SZS data.
+        self.assertEqual(self.helper(started + 'SZS status CSA\n')[1:], ['CounterSatisfiable', '', 'counter-satisfiable', 'CSA'])
+        self.assertEqual(self.helper(started)[1:], ['', '', '', ''])
+        self.assertEqual(parse_data('SZS data status=Started\n'), {'status': 'Started'})
+
     def test_smt_postprocessor(self):
         script = ROOT/'postprocessors/SMT.py'
         def run(stdout, stderr=''):
