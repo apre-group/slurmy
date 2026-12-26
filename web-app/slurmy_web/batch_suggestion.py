@@ -3,7 +3,7 @@ from ssh_transport import connection_options, run_ssh, without_banners
 
 import subprocess
 
-from slurmy import boolean, positive
+from slurmy import boolean, nonnegative, positive
 from slurm_time_limits import query_remote as wall_time_policy
 from . import workflows
 
@@ -96,9 +96,12 @@ def estimate(configurations, total_pairs, maximum_outstanding, nodes, account_su
         raise ValueError('Add at least one solver configuration.')
     hardware = min(capacities)
     ceiling = [account_submit_limit] if account_submit_limit is not None else []
-    parallelism = min(hardware, positive(str(maximum_outstanding), 'maximum submitted SLURM tasks'), *ceiling)
+    # 0 means no maximum: only the hardware and the account's limit count.
+    maximum = nonnegative(str(maximum_outstanding), 'maximum submitted SLURM tasks')
+    ceiling += [maximum] if maximum else []
+    parallelism = min([hardware, *ceiling])
     assumed_hardware = max(1, hardware // 2)
-    assumed_parallelism = min(assumed_hardware, positive(str(maximum_outstanding), 'maximum submitted SLURM tasks'), *ceiling)
+    assumed_parallelism = min([assumed_hardware, *ceiling])
     return dict(batch_size=max(1, (total_pairs + assumed_parallelism - 1) // assumed_parallelism),
                 assumed_hardware_parallelism=assumed_hardware, assumed_parallelism=assumed_parallelism,
                 total_pairs=total_pairs, node_count=len(nodes), hardware_parallelism=hardware,
@@ -153,7 +156,7 @@ def suggest(data):
     result.update(batch_size=selected, balance_batch_size=balance,
                   fit_batch_size=fit['recommended_batch_size'],
                   suggested_batches=suggestion['estimated_batches'],
-                  suggested_fits=suggestion['estimated_batches'] <= suggestion['submission_budget'])
+                  suggested_fits=suggestion['submission_budget'] is None or suggestion['estimated_batches'] <= suggestion['submission_budget'])
     label = 'unlimited' if wall_limit is None else (f'{wall_limit/3600:g} hours' if wall_limit>=3600 else f'{wall_limit/60:g} minutes')
     result.update(wall_limit_seconds=wall_limit, wall_limit_label=label, wall_time_policy=policy, batch_startup_seconds=60,
                   pair_overhead_seconds=overhead, max_pair_wall_seconds=max_wall,
@@ -167,7 +170,7 @@ def suggest(data):
     # One recommendation is used by the field, explanation and submission warning.
     result.update(configuration_count=len(configurations), problem_count=None if mode=='jobpairs' else len(problems),
                   configuration_names=[str(c.get('solver_name') or f'Solver {i+1}') for i,c in enumerate(configurations)],
-                  workflow_submit_limit=int(data.get('max_outstanding', 50)), account=account or 'default')
+                  workflow_submit_limit=int(data.get('max_outstanding', 50)) or None, account=account or 'default')
     result['recommended_batch_size'] = selected if fit['recommended_batch_size'] else None
     result['recommended_batches'] = suggestion['estimated_batches'] if fit['recommended_batch_size'] else None
     return result
@@ -192,13 +195,16 @@ def submission_fit(configurations, counts, batch_size, pair_order, maximum_outst
                       0 if cpus.lower() == 'auto' else int(cpus), dedicated_cpu, dedicated_node)
         groups[allocation] += count
     size = positive(str(batch_size), 'solver-problem pairs per batch')
-    window = positive(str(maximum_outstanding), 'maximum submitted SLURM tasks')
+    window = nonnegative(str(maximum_outstanding), 'maximum submitted SLURM tasks') or None
     free = (max(0, account_submit_limit-active_tasks) if active_tasks is not None else account_submit_limit) if account_submit_limit is not None else None
-    budget = min(free, window) if free is not None else window
+    # None: neither the job nor the account has a limit, so every batch can be submitted at once.
+    budget = min((limit for limit in (free, window) if limit is not None), default=None)
     def count_batches(size): return sum((count+size-1)//size for count in groups.values())
     batches = count_batches(size)
     recommendation = None
-    if len(groups) <= budget:
+    if budget is None:
+        recommendation = 1
+    elif len(groups) <= budget:
         low, high = 1, max(groups.values(), default=1)
         while low < high:
             middle = (low+high)//2

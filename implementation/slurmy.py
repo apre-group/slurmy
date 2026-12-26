@@ -381,7 +381,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
              get_computer_info: bool = True) -> Path:
     tasks = read_pairs(jobpairs, host, partition)
     positive(str(batch_size), 'batch size')
-    positive(str(max_outstanding), 'maximum submitted SLURM tasks')
+    nonnegative(str(max_outstanding), 'maximum submitted SLURM tasks')
     if pair_order is not None and pair_order not in PAIR_ORDERS:
         raise SlurmyError("Invalid solver-problem pair order")
     builds = read_builds(building)
@@ -700,7 +700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--materialize-calls",action="store_true",help="also write individual pair scripts locally for inspection")
     parser.add_argument('--no-computer-info', action='store_true', help='omit computer information from solver output')
     parser.add_argument("--batch-size", type=int, default=1, help="maximum solver-problem pairs owned by one SLURM array task; solver-problem pairs run sequentially (default: 1)")
-    parser.add_argument("--max-outstanding", type=int, default=50, help="maximum pending/running SLURM tasks from one job (default: 50)")
+    parser.add_argument("--max-outstanding", type=int, default=50, help="maximum pending/running SLURM tasks from one job; 0 means no maximum (default: 50)")
     parser.add_argument('--pair-order', choices=PAIR_ORDERS,
                         help='declared input ordering; all orderings pack batches by matching SLURM allocation settings, allowing mixed solvers')
     args = parser.parse_args(argv)

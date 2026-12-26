@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from slurmy import COLUMNS, PAIR_ORDERS, generate, order_jobpairs, path_at, positive, read_builds, read_pairs
+from slurmy import COLUMNS, PAIR_ORDERS, generate, nonnegative, order_jobpairs, path_at, positive, read_builds, read_pairs
 from slurmy_archives import expand_axiom_pattern, expand_axiom_source, expand_problem_pattern, expand_cluster_tptp
 from check_threads import check_requested
 
@@ -49,6 +49,14 @@ def move_folder(source, destination):
             raise
     else:
         source.rename(destination)
+
+
+def workflow_folders(root):
+    """The workflows in ROOT, alphabetically and ignoring letter case, as every list shows them."""
+    if not root.is_dir():
+        return []
+    return sorted((path for path in root.iterdir() if path.is_dir() and (path / 'Makefile').is_file()),
+                  key=lambda path: (path.name.casefold(), path.name))
 
 
 def workflow_name_taken(name, source=None):
@@ -447,7 +455,7 @@ def specification(data, destination_override=None, progress=None):
     account = alias(data['account'].strip()) if data.get('account', '').strip() else ''
     data['account'] = account
     batch_size = positive(str(data.get('batch_size') or 1), 'solver-problem pairs per SLURM task')
-    max_outstanding = positive(str(data.get('max_outstanding', 50)), 'maximum submitted SLURM tasks')
+    max_outstanding = nonnegative(str(data.get('max_outstanding', 50)), 'maximum submitted SLURM tasks')
     pair_order = data.get('pair_order') or 'solver-major'
     if pair_order not in PAIR_ORDERS:
         raise ValueError('Choose Problem Major, Solver Major, or random solver-problem pair order.')

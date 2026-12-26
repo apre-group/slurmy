@@ -26,6 +26,9 @@ LIMIT_ERRORS = (
 )
 LEASE_SECONDS = 45
 OBSERVATION_SECONDS = 300
+# A job without a maximum (0) asks for this many tasks: more than any job has batches. Its
+# account's limit and fair share with the user's other jobs still apply.
+NO_MAXIMUM = 10**9
 
 
 
@@ -165,9 +168,9 @@ def main() -> int:
     if not JOB_ID.fullmatch(job_id):
         raise SystemExit("Invalid Slurmy job ID")
     if action == "attempt":
-        if len(sys.argv) < 6 or not sys.argv[3].isdigit() or int(sys.argv[3]) < 1 or sys.argv[4] != "--":
-            raise SystemExit("attempt requires a positive maximum and sbatch arguments")
-        requested = int(sys.argv[3])
+        if len(sys.argv) < 6 or not sys.argv[3].isdigit() or sys.argv[4] != "--":
+            raise SystemExit("attempt requires a maximum (0 for none) and sbatch arguments")
+        requested = int(sys.argv[3]) or NO_MAXIMUM
         sbatch_args = sys.argv[5:]
     else:
         requested, sbatch_args = 0, []
@@ -223,8 +226,9 @@ def main() -> int:
         available = (ceiling - other - active_without_submitter) if ceiling is not None else sum(demands.values())
         target = fair_targets(demands, available, int(capacity_record.get("turn", 0))).get(job_id, requested)
         current = own.get(job_id, 0)
+        share = 'no maximum' if target >= NO_MAXIMUM else f'fair share {target}'
         if current >= target or (ceiling is not None and total >= ceiling):
-            print(f"WAIT|{current} active for this job; fair share {target}; {total} user jobs; "
+            print(f"WAIT|{current} active for this job; {share}; {total} user jobs; "
                   f"{'reported/observed limit ' + str(ceiling) if ceiling is not None else 'limit not reported'}")
             return 0
         array_option, array_first, array_count = array_request(sbatch_args)
@@ -253,7 +257,7 @@ def main() -> int:
                 return 2
             capacity_record["turn"] = int(capacity_record.get("turn", 0)) + 1
             save_json(capacity_file, capacity_record)
-            print(f"ACCEPTED|{slurm_id}|accepted={accepted_count}; {current + accepted_count}/{target} fair share; {total + accepted_count} user jobs"
+            print(f"ACCEPTED|{slurm_id}|accepted={accepted_count}; {f'{current + accepted_count} submitted, no maximum' if target >= NO_MAXIMUM else f'{current + accepted_count}/{target} fair share'}; {total + accepted_count} user jobs"
                   + (f"; submit limit {ceiling}" if ceiling is not None else ""))
             return 0
         if any(token.casefold() in message.casefold() for token in LIMIT_ERRORS):

@@ -28,7 +28,7 @@ class BuilderUpdateTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertIn(b'type="hidden" name="mode" value="interactive"',response.data)
         self.assertNotIn(b'How do you want to define',response.data)
-        self.assertIn(b'name="max_outstanding" type="number" min="1" step="1" value="50"',response.data)
+        self.assertIn(b'name="max_outstanding" type="number" min="0" step="1" value="50"',response.data)
         self.assertNotIn(b'id="path-go"',response.data)
         self.assertIn(b'id="batch-explanation-dialog"',response.data)
         self.assertNotIn(b'name="axiom_mode"',response.data)

@@ -102,6 +102,12 @@ def job_name_parts(job):
     return workflow_directory, workflow_name, job.metadata.get('job_name') or workflow_name or job.job_name
 
 
+def max_tasks_label(data):
+    """A workflow's maximum submitted SLURM tasks, for display (0 means no maximum)."""
+    value = str(data.get('max_outstanding', '')).strip()
+    return 'No maximum' if value == '0' else value
+
+
 def summary(job):
     workflow_directory, workflow_name, name = job_name_parts(job)
     return dict(id=job.job_id, name=name, state=job.state,
@@ -1031,11 +1037,8 @@ def create_app():
     @app.get('/workflows')
     def workflow_list():
         def entries(root):
-            if not root.exists():
-                return []
             return [dict(name=(path.name.removeprefix('example-') if root == workflows.USER_RUNS else path.name),
-                         directory=str(path.resolve()), created=created_label(path)) for path in sorted(root.iterdir())
-                    if path.is_dir() and (path / 'Makefile').is_file()]
+                         directory=str(path.resolve()), created=created_label(path)) for path in workflows.workflow_folders(root)]
         return page('experiments.html', user_workflows=entries(workflows.USER_RUNS),
                     example_workflows=entries(REPO / 'workflows/example-workflows'))
 
@@ -1108,7 +1111,7 @@ def create_app():
                        problems=[problem_source(index, source) for index, source in enumerate(globs[:6])], more_problems=max(0, len(globs) - 6),
                        explicit_pairs=data.get('mode') == 'jobpairs',
                        axioms=list(data.get('axiom_globs') or [])[:4],
-                       limiter=limiter_name, partition=data.get('partition') or '', max_tasks=data.get('max_outstanding') or '',
+                       limiter=limiter_name, partition=data.get('partition') or '', max_tasks=max_tasks_label(data),
                        account=data.get('account') or '', reservation=data.get('reservation') or '',
                        batch_size=data.get('batch_size') or '', pair_order=data.get('pair_order') or '',
                        jobs_known=value is not None, job_count=len(jobs), latest_job=jobs[0] if jobs else None,
@@ -1141,7 +1144,7 @@ def create_app():
         # The SLURM settings, summarised under Prepare & dispatch job.
         try:
             data = workflows.decisions(path, check_paths=False)
-            slurm = dict(partition=data.get('partition') or '', max_tasks=data.get('max_outstanding') or '',
+            slurm = dict(partition=data.get('partition') or '', max_tasks=max_tasks_label(data),
                          account=data.get('account') or '', reservation=data.get('reservation') or '')
         except Exception:
             slurm = None
@@ -1165,11 +1168,11 @@ def create_app():
         if 'directory' in request.args:
             path = directory()
             return jsonify(configurations=workflows.copyable_solver_configurations(path))
-        roots = (('Example workflows', REPO / 'workflows/example-workflows'),
-                 ('My workflows', workflows.USER_RUNS))
+        # In the order of the Workflows page: your workflows, then the examples.
+        roots = (('My workflows', workflows.USER_RUNS),
+                 ('Example workflows', REPO / 'workflows/example-workflows'))
         items = [dict(group=group, name=path.name, directory=str(path.resolve()))
-                 for group, root in roots if root.is_dir()
-                 for path in sorted(root.iterdir()) if path.is_dir() and (path / 'Makefile').is_file()]
+                 for group, root in roots for path in workflows.workflow_folders(root)]
         return jsonify(workflows=items)
 
     @app.get('/api/problem-sources')

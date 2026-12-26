@@ -147,7 +147,7 @@ Examples cannot be edited; use **Copy** to make your own editable copy.
 
 **Your Workflows** lists the workflows you created, copied or uploaded; they are
 saved in `workflows/my-workflows/`. **Example Workflows** lists the supplied
-examples. Open a workflow by its name. Hovering over a name for a moment shows an
+examples. Both are in alphabetical order. Open a workflow by its name. Hovering over a name for a moment shows an
 overview of the workflow: its solvers and their limits, problem and axiom
 sources (and any selection of problem names), limiter, SLURM and batch settings, and its latest job (once the Jobs page
 has loaded the job list). **Enter** opens the workflow; **Dismiss**, Escape or a
@@ -282,7 +282,9 @@ output.
   suggested batch size** applies it.
 - **Maximum submitted SLURM tasks for this job** (default 50): at most this many
   batches of the job are pending or running at once; Slurmy submits more as
-  they finish. It is not a limit on the total number of batches. Jobs submitted
+  they finish. It is not a limit on the total number of batches. 0 means no
+  maximum: all the batches that the batch size creates are submitted as soon as
+  the cluster's own limits allow. Jobs submitted
   under the same cluster account share the cluster's limit on submitted tasks.
 
 **6 · Save.** **Save workflow →** writes the workflow to

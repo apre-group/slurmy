@@ -93,6 +93,20 @@ class ArrayCoordinatorTests(unittest.TestCase):
                 self.assertTrue(output.startswith(f'ACCEPTED|12345|accepted={accepted}; '), output)
                 self.assertEqual(self.submitted_arrays(), [f'--array=0-{accepted-1}'])
 
+    def test_no_maximum_submits_everything_within_the_account_limit_and_fair_share(self):
+        self.limit = None
+        self.queue = self.queued('current', 2000)
+        code, output = self.attempt(0, '2000-2999')
+        self.assertEqual((code, self.submitted_arrays()), (0, ['--array=2000-2999']))
+        self.assertIn('accepted=1000; 3000 submitted, no maximum; 3000 user jobs', output)
+        # The account's reported limit and other jobs' fair shares still apply.
+        for path in (self.home / 'slurmy').glob('submit-capacity-*.json'):
+            path.unlink()
+        self.calls.clear(); self.limit = 12; self.queue = []; self.lease('peer', 10)
+        code, output = self.attempt(0)
+        self.assertEqual((code, self.submitted_arrays()), (0, ['--array=0-5']))
+        self.assertIn('6/6 fair share', output)
+
     def test_other_own_jobs_without_submitter_reserve_account_capacity(self):
         self.limit = 12
         self.queue = self.queued('current', 2) + self.queued('parked', 7, 20)

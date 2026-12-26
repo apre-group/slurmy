@@ -557,7 +557,8 @@ limits to the selected account. Other SLURM/QOS policies still apply. If no limi
 is reported for a custom account, Slurmy uses the workflow submission window
 without imposing a fictitious 50-task account cap. The window still defaults to
 50: increase **Maximum submitted SLURM tasks for this job** to submit more batches
-at once. Suggestions and the submission warning use the same account-specific
+at once, or set it to 0 for no maximum (`SLURMY_MAX_OUTSTANDING := 0`), which leaves
+only the account's and SLURM's own limits. Suggestions and the submission warning use the same account-specific
 policy; cached/unknown policy is an estimate, not permission to bypass SLURM.
 
 

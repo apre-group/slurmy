@@ -381,7 +381,7 @@ def import_bundle(stream, name, selected_host=None):
         if not isinstance(computer_info, bool):
             raise ValueError('Invalid computer information setting in workflow archive.')
         batch = workflows.positive(str(settings.get('batch_size', 1)), 'batch size')
-        maximum = workflows.positive(str(settings.get('max_outstanding', 50)), 'submitted tasks')
+        maximum = workflows.nonnegative(str(settings.get('max_outstanding', 50)), 'submitted tasks')
         pair_order = payload.get('pair_order') or 'solver-major'
         if pair_order not in workflows.PAIR_ORDERS:
             raise ValueError('Invalid solver-problem pair order in workflow archive.')

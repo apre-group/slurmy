@@ -63,10 +63,19 @@ class BatchSuggestionTests(unittest.TestCase):
 
     def test_no_pairs_impossible_configuration_and_rounding(self):
         for configurations, count, outstanding in (([config()], 0, 32), ([config(65)], 100, 32),
-                                                    ([config()], 100, 0), ([], 100, 32)):
+                                                    ([config()], 100, -1), ([], 100, 32)):
             with self.assertRaises(ValueError):
                 batch.estimate(configurations, count, outstanding, self.nodes)
         self.assertEqual(batch.estimate([config()], 1, 32, self.nodes)['batch_size'], 1)
+
+    def test_zero_means_no_maximum(self):
+        free = batch.estimate([config()], 1001, 0, self.nodes, None)
+        self.assertEqual((free['maximum_parallelism'], free['assumed_parallelism']), (80, 40))
+        self.assertEqual(batch.estimate([config()], 1001, 0, self.nodes, 10)['maximum_parallelism'], 10)
+        fit = batch.submission_fit([config()], [5000], 1, 'solver-major', 0, self.nodes, 3, account_submit_limit=None)
+        self.assertEqual((fit['estimated_batches'], fit['submission_budget'], fit['recommended_batch_size']), (5000, None, 1))
+        fit = batch.submission_fit([config()], [5000], 1, 'solver-major', 0, self.nodes, 3, account_submit_limit=50)
+        self.assertEqual((fit['submission_budget'], fit['recommended_batches'] <= 47), (47, True))
 
     @patch("slurm_api.enabled", return_value=False)
     def test_live_topology_deduplicates_nodes_and_rejects_errors(self, enabled):
