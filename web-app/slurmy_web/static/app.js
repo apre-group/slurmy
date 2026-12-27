@@ -56,7 +56,7 @@ function szsCode(value){if(value==='Not finished')value='InProgress';const parts
 
 const otherOutcomeColors=['#6d70b7','#a66b8b','#628b51','#ac7650','#568d9c','#a5a047'];
 let selectedOutcomes=[];
-// Solvers chosen in the Solver Results Summary table; they limit the Solver-Problem Pairs Table's columns.
+// Solvers chosen in the Solver Results Summary table; they limit the Solver-Problem Pairs table's columns.
 let selectedSolvers=[];
 function isSolverSelected(name){return selectedSolvers.includes(name);}
 function chooseSolver(name){selectedSolvers=isSolverSelected(name)?selectedSolvers.filter(item=>item!==name):[...selectedSolvers,name];window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(selectedSolvers.length>0);}
@@ -79,8 +79,9 @@ function outcomeSource(source){return source==='resource limiter'?'limiter':sour
 // Limits found by the limiter are shown under their SZS names, as in the Solver Results tables.
 function outcomeName(item){return szsLabel(item.source==='resource limiter'?({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label]||item.label):item.label);}
 // One-row summary: Success, NoSuccess and InProgress (unfinished) pairs, and all solver-problem pairs.
-// Each number selects those pairs in the Solver-Problem Pairs table (Total clears the selection).
-function summaryTable(items,total){
+// Each number selects those pairs in the Solver-Problem Pairs table (Total clears the selection),
+// or, in the Jobs page's overview, opens the job with them selected.
+function summaryTable(items,total,open){
  const unfinished=item=>item.label==='Not finished';
  const groups=[['Success',items.filter(successOutcome)],['NoSuccess',items.filter(item=>!successOutcome(item)&&!unfinished(item))],['InProgress',items.filter(unfinished)],['Total',null]];
  const wrap=el('div',undefined,'outcome-summary');wrap.append(el('div','Summary','outcome-group-heading'));
@@ -93,7 +94,7 @@ function summaryTable(items,total){
   pick.setAttribute('aria-pressed',String(active));pick.classList.toggle('selected',active);
   pick.setAttribute('aria-label',members?`Show ${title} solver-problem pairs`:'Show all solver-problem pairs');
   pick.disabled=Boolean(members)&&!members.length;
-  pick.addEventListener('click',()=>selectOutcomes(!members||sameSelection(members)?[]:members));
+  pick.addEventListener('click',()=>(open||selectOutcomes)(!members||sameSelection(members)?[]:members));
   const value=el('td');value.append(pick);values.append(value);
  }
  const thead=el('thead'),tbody=el('tbody');thead.append(head);tbody.append(values);table.append(thead,tbody);wrap.append(table);return wrap;
@@ -113,8 +114,10 @@ function orderOutcomeStatuses(items){
  return ordered;
 }
 window.refreshOutcomeList=()=>renderOutcomes(jobData?.outcomes);
-function renderOutcomes(outcomes){
- const chart=$('#outcome-chart'),breakdown=$('#outcome-breakdown');if(!chart||!breakdown)return;
+// The job page's Results Overview; the Jobs page's overview of a job draws the same in OVERVIEW:
+// {chart, breakdown, open}, where choosing statuses calls open(statuses).
+function renderOutcomes(outcomes,overview){
+ const chart=overview?.chart||$('#outcome-chart'),breakdown=overview?.breakdown||$('#outcome-breakdown');if(!chart||!breakdown)return;
  const counted=(outcomes||[]).filter(item=>Number.isFinite(item.count)&&item.count>0);
  // Same order and split as the exact-counts tables: Success statuses first, then the saved status order
  // (dragged in the 3D view), split after the last Success status.
@@ -124,7 +127,7 @@ function renderOutcomes(outcomes){
  const total=items.reduce((sum,item)=>sum+item.count,0);
  window.SlurmyPie.setSegments(chart,[]);
  chart.replaceChildren();breakdown.replaceChildren();chart.classList.toggle('is-empty',total===0);
- if(!total){chart.style.background='';chart.setAttribute('aria-label','No solver-problem pair outcomes yet');breakdown.append(el('p','No solver-problem pair outcomes yet.','muted'));window.outcomeCubeData=[];window.renderOutcomeCube?.([]);return;}
+ if(!total){chart.style.background='';chart.setAttribute('aria-label','No solver-problem pair outcomes yet');breakdown.append(el('p','No solver-problem pair outcomes yet.','muted'));if(!overview){window.outcomeCubeData=[];window.renderOutcomeCube?.([]);}return;}
  let start=0,other=0;const segments=[];const labels=[];
  // Colours and pie slices for every status, unfinished pairs included.
  for(const item of items){
@@ -139,7 +142,7 @@ function renderOutcomes(outcomes){
  const split=true; // both lists always shown, side by side
  breakdown.classList.toggle('outcome-breakdown-split',split);
  // The Summary sits on its own line; the two lists below share the width equally.
- breakdown.append(summaryTable(items,total));
+ breakdown.append(summaryTable(items,total,overview?.open));
  const lists=el('div',undefined,'outcome-lists');breakdown.append(lists);
  // An empty list still gets its heading, with no rows.
  const groups=[['Success statuses','Success',successList],['NoSuccess statuses','NoSuccess',noSuccessList]];
@@ -148,7 +151,7 @@ function renderOutcomes(outcomes){
   if(heading)group.append(el('div',heading,'outcome-group-heading'));
   for(const item of members){
    const source=item.source?` (${outcomeSource(item.source)})`:'';
-   const percent=item.count/total*100;const row=el('button',undefined,'outcome-row outcome-row-button');row.type='button';row.setAttribute('aria-label',`Toggle solver-problem pairs with ${item.label}${source}`);const active=outcomeSelected(item);row.setAttribute('aria-pressed',String(active));row.classList.toggle('selected',active);row.addEventListener('click',()=>chooseOutcome(item));
+   const percent=item.count/total*100;const row=el('button',undefined,'outcome-row outcome-row-button');row.type='button';row.setAttribute('aria-label',`${overview?'Show':'Toggle'} solver-problem pairs with ${item.label}${source}`);const active=outcomeSelected(item);row.setAttribute('aria-pressed',String(active));row.classList.toggle('selected',active);row.addEventListener('click',()=>overview?overview.open([item]):chooseOutcome(item));
    const name=el('span',undefined,'outcome-name');const swatch=el('span',undefined,'outcome-swatch');swatch.style.backgroundColor=item.color;swatch.setAttribute('aria-hidden','true');name.append(swatch,el('span',outcomeName(item)));if(item.source)name.append(el('small',`(${outcomeSource(item.source)})`,'outcome-source'));
    row.append(name,el('span',item.count.toLocaleString(),'outcome-count'),el('strong',`${percent.toFixed(1)}%`,'outcome-percent'));group.append(row);
   }
@@ -158,6 +161,7 @@ function renderOutcomes(outcomes){
  chart.style.background=`conic-gradient(${segments.join(',')})`;
  chart.setAttribute('aria-label',`Solver-problem pair outcomes for ${total} solver-problem pairs. ${labels.join('; ')}`);
  window.SlurmyPie.setSegments(chart,items.map((item,index)=>({fraction:item.count/total,label:labels[index]})));
+ if(overview)return;
  window.outcomeCubeData=items;window.renderOutcomeCube?.(items);
  updateOutcomeFilter();
 }
@@ -409,8 +413,7 @@ function etaDuration(seconds){
  const minutes=Math.max(1,Math.ceil(seconds/60)),days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),remaining=minutes%60;
  return [days?`${days}d`:'',hours?`${hours}h`:'',remaining?`${remaining}m`:''].filter(Boolean).join(' ');
 }
-function renderJobCompletion(data){
- const node=$('#job-completion');
+function renderJobCompletion(data,node=$('#job-completion')){
  node.replaceChildren(document.createTextNode(`${data.refresh?.stale?'Saved status: ':''}${jobCompletionLabel(data)}`));
  if(data.state!=='RUNNING'||data.completed>=data.total)return;
  const saved=data.refresh?.stale?'Saved ETA':'ETA';
@@ -896,7 +899,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
  const restarted=()=>{if(document.body.dataset.page!=='new'){location.reload();return;}if(asked)return;asked=true;const node=$('#notice');if(!node)return;node.replaceChildren(document.createTextNode('Slurmy restarted. Copy any unsaved values, then '),Object.assign(el('a','reload this page'),{href:location.href}),document.createTextNode(' to keep working.'));node.hidden=false;};
  const check=async()=>{let down=false;try{const response=await fetch('/health?tab=1',{cache:'no-store'});const data=await response.json();if(boot&&data.boot&&data.boot!==boot){restarted();}else if(!boot)boot=data.boot;}catch{down=true;}setTimeout(check,down?1000:4000);};
  check();})();
-// Solver-Problem Pairs Table: problems × solvers (status, CPU and WC time per pair), loaded only while open.
+// Solver-Problem Pairs table: problems × solvers (status, CPU and WC time per pair), loaded only while open.
 (()=>{const pane=$('#pairs-matrix');if(!pane)return;
  // Columns with equal Success counts are ordered by average CPU or WC time (faster first), as chosen.
  // Solver columns are sorted by successes (with the tie-break) or by name.

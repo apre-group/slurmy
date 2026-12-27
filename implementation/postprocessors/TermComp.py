@@ -22,7 +22,7 @@ The answer is the first line that is exactly one of
 KoAT3 prints it with ``-r termcomp`` or ``-r termcompLog`` in complexity mode,
 and in the termination modes. The answer is kept as ``SZS data answer=...``, the
 bounds as ``SZS data lower=...`` and ``SZS data upper=...``, and a short text for
-the Solver-Problem Pairs Table as ``SZS data display=...``: the upper bound
+the Solver-Problem Pairs table as ``SZS data display=...``: the upper bound
 (with the lower one if known), YES, NO, or MAYBE when nothing was proved.
 
 A certificate counts as checked when the output contains the lines

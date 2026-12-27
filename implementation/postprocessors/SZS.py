@@ -43,7 +43,7 @@ ignored. Three names have a special meaning:
              This is what the job's results tables count.
     output   The kind of output the solver produced, as an SZS output form
              such as Proof, Refutation or Model.
-    display  A short text (at most 60 characters are shown) that the Solver-Problem Pairs Table shows next to the status.
+    display  A short text (at most 60 characters are shown) that the Solver-Problem Pairs table shows next to the status.
 
 Any other name (e.g. ``SZS data answer=sat``) is kept with the pair's results
 as extra data. If no status is printed, Slurmy falls back to what it knows

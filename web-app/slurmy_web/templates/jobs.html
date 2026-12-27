@@ -13,4 +13,4 @@
   <p id="job-archive-message" role="status"></p><div id="job-archive-entries"></div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='job-archive.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='job-archive.js') }}" defer></script><script src="{{ url_for('static', filename='workflow-summary.js') }}" defer></script>{% endblock %}

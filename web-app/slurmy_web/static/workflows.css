@@ -446,7 +446,7 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 
 .pie-tooltip {
   position: fixed;
-  z-index: 30;
+  z-index: 60;
   max-width: min(320px, calc(100vw - 16px));
   padding: 9px 12px;
   border: 1px solid var(--line);
@@ -514,6 +514,10 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 #app-dialog-number-help { display: block; margin-top: 6px; }
 .app-dialog-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 #app-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-left: auto; }
+.app-dialog.several-choices { width: min(680px,calc(100vw - 32px)); }
+.several-choices :is(#app-dialog-actions, .app-dialog-footer) button { white-space: nowrap; }
+.app-dialog.many-choices { width: min(1120px,calc(100vw - 32px)); }
+@media(max-width:520px) { .several-choices :is(#app-dialog-actions, .app-dialog-footer) button { white-space: normal; } }
 @media(max-width:520px) { .app-dialog { padding: 22px; } .app-dialog-footer,#app-dialog-actions { flex-direction: column-reverse; align-items: stretch; width: 100%; } .app-dialog-footer > button { width: 100%; } }
 
 
@@ -743,7 +747,7 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 
 .shell-editor.one-line textarea, .shell-editor.one-line .shell-overlay { white-space: pre; overflow: hidden; }
 .shell-editor.one-line textarea { resize: none; }
-/* Solver-Problem Pairs Table: compact problems × solvers matrix, one line per entry. */
+/* Solver-Problem Pairs table: compact problems × solvers matrix, one line per entry. */
 .matrix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 14px 0 6px; }
 .matrix-tools .page-size-control { margin: 0; }
 .section-heading .tools .page-size-control { margin: 0; }
@@ -778,7 +782,7 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .problem-name, #problem-name, #problem-path, textarea[name="problem_selection"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0; }
 #pairs-matrix-table td.matrix-dimmed { opacity: .4; }
 #matrix-filter { margin: 8px 0; }
-/* Solver names in the Solver Results Summary table toggle the Solver-Problem Pairs Table's columns. */
+/* Solver names in the Solver Results Summary table toggle the Solver-Problem Pairs table's columns. */
 .solver-pick { border: 0; border-radius: 4px; padding: 3px 6px; margin: -3px -6px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .solver-pick:hover, .solver-pick:focus-visible { background: color-mix(in srgb, #2f9e62 10%, var(--white)); }
 .solver-pick.selected { background: color-mix(in srgb, #2f9e62 18%, var(--white)); box-shadow: inset 3px 0 #2f9e62; }
@@ -855,3 +859,12 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .path-info-text code { color: inherit; background: #ffffff1f; word-break: break-all; }
 /* Order of the solvers in the workflow editor, on the Configure Solvers line. */
 .collapsed > .section-heading > .solver-sort { display: none; }
+/* Jobs page: a job's overview, shown when hovering over its name (its Results Overview). */
+.job-summary-title { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-top: 12px; }
+.workflow-summary .job-summary-title h4 { margin: 0; }
+.workflow-summary .outcome-layout { grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); gap: 26px; margin-top: 12px; }
+.workflow-summary .outcome-summary { margin-bottom: 14px; }
+.workflow-summary .outcome-row { grid-template-columns: minmax(0, 1fr) auto 54px; gap: 10px; padding: 6px 8px; }
+.workflow-summary .outcome-name { column-gap: 7px; }
+.workflow-summary :is(.outcome-summary-table th, .outcome-summary-table td) { padding: 4px 6px; text-align: right; }
+.workflow-summary .outcome-summary-table th { font-weight: 650; }

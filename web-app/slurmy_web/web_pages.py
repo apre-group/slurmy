@@ -69,7 +69,7 @@ def summary_data(outcomes):
 
 
 def matrix_data(matrix, problem_name):
-    """The Solver-Problem Pairs Table: every problem and solver, with cells as [kind index, CPU, WC], followed by
+    """The Solver-Problem Pairs table: every problem and solver, with cells as [kind index, CPU, WC], followed by
     the postprocessor's display text if it reported one."""
     kinds, index = [], {}
     rows = []

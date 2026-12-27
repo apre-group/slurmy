@@ -1,4 +1,4 @@
-"""The Solver-Problem Pairs Table: problems × solvers with status, CPU and wall time."""
+"""The Solver-Problem Pairs table: problems × solvers with status, CPU and wall time."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -44,7 +44,7 @@ class PairsMatrixTests(unittest.TestCase):
         with patch.object(web.workflows, 'migrate_user_runs'):
             app = web.create_app()
         html = app.test_client().get('/jobs/example?host=local').text
-        self.assertIn('<details id="pairs-matrix" class="panel"><summary>Solver-Problem Pairs Table</summary>', html)
+        self.assertIn('<details id="pairs-matrix" class="panel"><summary>Solver-Problem Pairs</summary>', html)
         self.assertLess(html.index('id="pairs-matrix"'), html.index('id="remote-data"'))
         self.assertIn('>Sort problems by name</button>', html)
 

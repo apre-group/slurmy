@@ -29,6 +29,9 @@ window.SlurmyDialog = (() => {
       message.textContent = options.message || '';
       message.hidden = !options.message;
       dialog.classList.toggle('destructive', Boolean(options.danger));
+      // Wider when there are several choices, so that they fit in one row with Cancel.
+      dialog.classList.toggle('several-choices', options.choices.length > 1);
+      dialog.classList.toggle('many-choices', options.choices.length > 2);
       field.hidden = !options.input;
       input.value = options.input?.value || '';
       input.maxLength = options.input?.maxLength || 100;

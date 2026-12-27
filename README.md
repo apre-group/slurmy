@@ -147,10 +147,11 @@ Examples cannot be edited; use **Copy** to make your own editable copy.
 
 **Your Workflows** lists the workflows you created, copied or uploaded; they are
 saved in `workflows/my-workflows/`. **Example Workflows** lists the supplied
-examples. Both are in alphabetical order. Open a workflow by its name. Hovering over a name for a moment shows an
-overview of the workflow: its solvers and their limits, problem and axiom
-sources (and any selection of problem names), limiter, SLURM and batch settings, and its latest job (once the Jobs page
-has loaded the job list). **Enter** opens the workflow; **Dismiss**, Escape or a
+examples. Both are in alphabetical order. Open a workflow by its name. Hovering
+over a name for a moment shows an overview of the workflow: its solvers and their
+limits, problem and axiom sources (and any selection of problem names), limiter,
+SLURM and batch settings, and its latest job (once the Jobs page has loaded the
+job list). **Enter** opens the workflow; **Dismiss**, Escape or a
 click elsewhere closes the overview.
 
 - **New workflow** asks for the new workflow's name, then opens the workflow
@@ -321,7 +322,11 @@ until all batches are accepted.** After that, the job runs on the cluster withou
 your computer.
 
 Jobs are listed on the **Jobs** page, with their status and a progress bar; hover
-over a segment for its outcome, count and percentage. On a job's page:
+over a segment for its outcome, count and percentage. Hovering over a job's name
+for a moment shows its Results Overview; selecting a status there opens the job
+with that status selected. Hovering over the workflow's name below it shows the
+workflow's overview, as on the Workflows page. A workflow's own **1 · Jobs** tab
+shows the same overview of its jobs. On a job's page:
 - **Stop** cancels the job's remaining SLURM tasks and keeps finished results.
 - **Resume** runs only the unfinished solver-problem pairs of a stopped job.
 - **Delete** always asks first, and offers two choices. **Move to recovery
@@ -353,14 +358,12 @@ A job's page updates while the job runs.
 - **Solver Results Summary** compares the solvers: counts per status, with the
   average CPU/WC times of successful pairs in brackets. **Show 3D plot** shows
   the same counts as bars.
-- **Solver-Problem Pairs Table** has one row per problem and one column per
+- **Solver-Problem Pairs** has one row per problem and one column per
   solver, each entry giving the status and CPU/WC time, and a postprocessor's
   short display text if it reports one (e.g. `O(n^2), certified`). Solvers are
   ordered by decreasing Success count, ties by average time. It can be sorted,
   filtered and paged, and downloaded with **Download as CSV**. Unfinished pairs show as `INP`
   with their queued, pending or running state.
-- **Solver-Problem Pairs** lists every pair with its status, node, CPU and WC
-  time, memory and output. Hover over a status for details.
 - **Solver-Problem Pair Output** shows a pair's output streams: the solver's
   stdout and stderr, the postprocessor's output, the limiter's output and
   measurements, and Slurmy's diagnostics.
@@ -368,7 +371,7 @@ A job's page updates while the job runs.
 
 Select a problem's name to see its text and the results of all solvers on it.
 
-How the Solver Results Summary and the Solver-Problem Pairs Table are sorted is
+How the Solver Results Summary and the Solver-Problem Pairs table are sorted is
 remembered per workflow: the workflow's next jobs open sorted the same way, and
 so do their saved web pages.
 
@@ -419,7 +422,7 @@ The arrow menu offers:
 - **Download only new results, in StarExec format**: the same, with only the
   results completed (or changed) since the previous StarExec-format download.
 - **Download web pages**: standalone copies of the Solver Results Summary and the
-  Solver-Problem Pairs Table, with the job's data embedded (`index.html` links
+  Solver-Problem Pairs table, with the job's data embedded (`index.html` links
   them). They open in any browser without Slurmy and keep sorting, filtering,
   paging and CSV export. The 3D plot and pair outputs are not included.
 - **Download details for debugging**: everything, including diagnostics, SLURM

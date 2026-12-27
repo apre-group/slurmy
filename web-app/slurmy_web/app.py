@@ -110,11 +110,15 @@ def max_tasks_label(data):
 
 def summary(job):
     workflow_directory, workflow_name, name = job_name_parts(job)
+    outcomes = history_outcomes(job)
     return dict(id=job.job_id, name=name, state=job.state,
                 total=job.task_count, completed=job.effective_completed,
                 percent=job.percent, issues=job.issue_count, created=job.created_epoch,
                 directory=workflow_directory, workflow_name=workflow_name,
-                outcomes=history_outcomes(job), attention=job.attention, can_resume=job.can_resume,
+                outcomes=outcomes,
+                # Their order in the job's overview, as in its Results Overview.
+                outcome_order=sorted(range(len(outcomes)), key=lambda index: outcome_rank(outcomes[index]['label'], outcomes[index]['source'])),
+                attention=job.attention, can_resume=job.can_resume,
                 controller_log=job.controller_log,
                 submission_state=job.submission_state, submitted_batches=job.submission_count,
                 batch_count=job.batch_count, eta_seconds=naive_eta_seconds(job),
@@ -343,6 +347,24 @@ def problem_name(path):
     return PurePosixPath(str(path).removeprefix('tptp:')).name or str(path)
 
 
+# The order of the statuses in a job's Results Overview, and in its overview on the Jobs page.
+OUTCOME_PRIORITY = {('theorem', 'solver'): 0,
+                    ('contradictoryaxioms', 'solver'): 1,
+                    ('countersatisfiable', 'solver'): 2,
+                    ('unsatisfiable', 'solver'): 3,
+                    ('satisfiable', 'solver'): 4,
+                    ('timeout', 'solver'): 5,
+                    ('solver error', 'execution'): 6,
+                    ('time limit', 'resource limiter'): 7,
+                    ('memory limit', 'resource limiter'): 8,
+                    ('resource limiter error', 'resource limiter'): 9,
+                    ('not finished', ''): 11}
+
+
+def outcome_rank(label, source):
+    return OUTCOME_PRIORITY.get((label.casefold(), source), 10), label.casefold(), source
+
+
 def history_outcomes(job):
     """Use compact final-result counts; live progress has no published answer yet."""
     counts = Counter()
@@ -399,25 +421,13 @@ def outcome_breakdown(job):
         untracked = unfinished - sum(count for (label, source, _), count in by_solver.items() if label == 'Not finished')
         if untracked > 0:
             by_solver[('Not finished', '', 'Unknown solver')] += untracked
-    priority = {('theorem', 'solver'): 0,
-                ('contradictoryaxioms', 'solver'): 1,
-                ('countersatisfiable', 'solver'): 2,
-                ('unsatisfiable', 'solver'): 3,
-                ('satisfiable', 'solver'): 4,
-                ('timeout', 'solver'): 5,
-                ('solver error', 'execution'): 6,
-                ('time limit', 'resource limiter'): 7,
-                ('memory limit', 'resource limiter'): 8,
-                ('resource limiter error', 'resource limiter'): 9,
-                ('not finished', ''): 11}
     return [{'label': label, 'source': source, 'count': count,
              'solvers': [{'name': name, 'count': by_solver[(label, source, name)],
                           **dict(zip(('cpu_sum', 'cpu_count', 'wall_sum', 'wall_count'), times.get((label, source, name), (0.0, 0, 0.0, 0))))}
                          for name in sorted(solver_names | {name for (outcome, origin, name) in by_solver
                                                            if (outcome, origin) == (label, source)}, key=str.casefold)]}
             for (label, source), count in sorted(
-                counts.items(), key=lambda item: (priority.get((item[0][0].casefold(), item[0][1]), 10),
-                                                  item[0][0].casefold(), item[0][1]))]
+                counts.items(), key=lambda item: outcome_rank(*item[0]))]
 
 
 def submission_phase(log):
@@ -1664,7 +1674,7 @@ def create_app():
 
     @app.post('/api/jobs/<job_id>/web-pages')
     def job_web_pages(job_id):
-        # Standalone copies of the Solver Results Summary and the Solver-Problem Pairs Table.
+        # Standalone copies of the Solver Results Summary and the Solver-Problem Pairs table.
         job = job_snapshot(job_id)
         directory, written = export_web_pages(job, job_id)
         command, repeat = saved_publish_settings(job)
@@ -1673,7 +1683,7 @@ def create_app():
 
     @app.get('/api/jobs/<job_id>/matrix.csv')
     def job_matrix_csv(job_id):
-        # The whole Solver-Problem Pairs Table (every problem, in the chosen order) as CSV.
+        # The whole Solver-Problem Pairs table (every problem, in the chosen order) as CSV.
         job = job_snapshot(job_id)
         order = request.args.get('order', 'workflow')
         if order not in {'workflow', 'name'}:

@@ -1,23 +1,28 @@
 'use strict';
-// Workflows page: hovering over a workflow's name for a moment shows an overview of it.
-// The overview stays until a click outside it (or Escape, or Dismiss); Enter opens the workflow.
+// Overview panes: hovering over a name for a moment shows an overview of it.
+// Workflows page: of the workflow. Jobs page: of the job, or of the workflow it came from.
+// A workflow's own page (1 · Jobs): of its jobs.
+// The pane stays until a click outside it (or Escape, or Dismiss); Enter opens the workflow or job.
 (() => {
-  const links = [...document.querySelectorAll('.experiment-card h2 a')];
-  if (!links.length) return;
-  const HOVER_MS = 700;
+  const NAMES = '.experiment-card h2 a, body[data-page="jobs"] #jobs-body :is(a.job-link, a.job-history-workflow), body[data-page="workflow"] #jobs-body a.job-link';
+  const HOVER_MS = 700, FRESH_MS = 30000;
   const node = (tag, text, cls) => { const item = document.createElement(tag); if (text !== undefined) item.textContent = text; if (cls) item.className = cls; return item; };
   const pane = node('div', undefined, 'workflow-summary panel');
-  pane.setAttribute('role', 'dialog'); pane.setAttribute('aria-label', 'Workflow overview'); pane.hidden = true;
+  pane.setAttribute('role', 'dialog'); pane.hidden = true;
   document.body.append(pane);
-  let timer = null, shownFor = null, request = 0;
+  let timer = null, waitingFor = null, shownFor = null, request = 0;
   const cache = new Map();
+  const outcomeChart = node('div', undefined, 'outcome-pie'); outcomeChart.setAttribute('role', 'img');
 
   function close() { pane.hidden = true; shownFor = null; ++request; }
-  function place(link) {
-    const box = link.getBoundingClientRect(), width = Math.min(820, window.innerWidth - 24);
+  // Below the name, or above it when only that fits in the window; never outside the window.
+  function place(link, wide) {
+    const box = link.getBoundingClientRect(), width = Math.min(wide ? 1080 : 820, window.innerWidth - 24);
     pane.style.width = width + 'px';
-    pane.style.left = Math.max(12, Math.min(box.left + window.scrollX, window.scrollX + window.innerWidth - width - 12)) + 'px';
-    pane.style.top = (box.bottom + window.scrollY + 8) + 'px';
+    pane.style.left = Math.max(12, Math.min(box.left, window.innerWidth - width - 12)) + window.scrollX + 'px';
+    const height = pane.offsetHeight, below = box.bottom + 8, above = box.top - 8 - height;
+    const top = below + height <= window.innerHeight - 8 ? below : above >= 8 ? above : Math.max(8, window.innerHeight - 8 - height);
+    pane.style.top = top + window.scrollY + 'px';
   }
   function row(table, label, value) {
     if (value === '' || value === null || value === undefined) return;
@@ -70,32 +75,69 @@
       : `${plural(data.job_count, 'job')}; latest: ${latest.name} (${latest.created}), ${latest.state.toLowerCase()}, ${latest.percent}% complete.`);
     pane.append(jobs);
 
-    const actions = node('div', undefined, 'workflow-summary-actions');
+    pane.append(actions(link.href));
+  }
+  function actions(href) {
+    const box = node('div', undefined, 'workflow-summary-actions');
     const dismiss = node('button', 'Dismiss', 'secondary'); dismiss.type = 'button'; dismiss.addEventListener('click', close);
-    const enter = node('a', 'Enter', 'button'); enter.href = link.href;
-    actions.append(dismiss, enter); pane.append(actions);
+    const enter = node('a', 'Enter', 'button'); enter.href = href;
+    box.append(dismiss, enter); return box;
+  }
+  // The job page's Results Overview, from the list of jobs already on the page.
+  function renderJob(job, link) {
+    const href = link.href;
+    const head = node('div', undefined, 'workflow-summary-head');
+    head.append(node('h3', job.name), node('small', (job.workflow_name ? `From workflow ${job.workflow_name} · ` : '') + 'Created ' + new Date(job.created * 1000).toLocaleString(), 'muted'));
+    const title = node('div', undefined, 'job-summary-title'), completion = node('p', undefined, 'job-completion');
+    title.append(node('h4', 'Results Overview'), completion);
+    renderJobCompletion({...job, refresh: {stale: job.snapshot_stale}}, completion);
+    const help = node('p', 'Percentages are of all solver-problem pairs in this job. “solver” means a status supplied by the solver or postprocessing; “limiter” means a limit detected by the limiter. Select a status to open the job with its solver-problem pairs shown.', 'muted');
+    const layout = node('div', undefined, 'outcome-layout'), breakdown = node('div', undefined, 'outcome-breakdown');
+    layout.append(outcomeChart, breakdown);
+    const outcomes = job.outcomes || [];
+    renderOutcomes(job.outcome_order ? job.outcome_order.map(index => outcomes[index]) : outcomes, {chart: outcomeChart, breakdown, open: statuses => {
+      const url = new URL(href);
+      for (const item of statuses) { url.searchParams.append('outcome', item.label); url.searchParams.append('origin', item.source || ''); }
+      location.href = url;
+    }});
+    pane.replaceChildren(head, title, help, layout, actions(href));
   }
   async function show(link) {
+    if (link.matches('.job-link')) {
+      const job = jobs.find(item => new URL(link.href).pathname === '/jobs/' + encodeURIComponent(item.id));
+      if (!job) return;
+      ++request; shownFor = link.href; pane.setAttribute('aria-label', 'Job overview'); pane.hidden = false;
+      renderJob(job, link); place(link, true); return;
+    }
     const directory = new URL(link.href, location.href).searchParams.get('directory');
     if (!directory) return;
-    const mine = ++request; shownFor = link;
-    place(link); pane.replaceChildren(node('p', 'Loading the overview…', 'muted')); pane.hidden = false;
+    const mine = ++request; shownFor = link.href; pane.setAttribute('aria-label', 'Workflow overview');
+    pane.replaceChildren(node('p', 'Loading the overview…', 'muted')); pane.hidden = false; place(link);
     try {
-      let data = cache.get(directory);
-      if (!data) {
+      let saved = cache.get(directory);
+      if (!saved || Date.now() - saved.time > FRESH_MS) {
         const response = await fetch('/api/workflows/summary?' + new URLSearchParams({directory, host: document.body.dataset.host || ''}));
-        data = await response.json();
+        const data = await response.json();
         if (!response.ok) throw Error(data.error || 'Could not load the overview.');
-        cache.set(directory, data);
+        saved = {data, time: Date.now()}; cache.set(directory, saved);
       }
       if (mine !== request) return;
-      render(data, link); place(link);
+      render(saved.data, link); place(connected(link));
     } catch (error) { if (mine === request) pane.replaceChildren(node('p', error.message, 'error')); }
   }
-  for (const link of links) {
-    link.addEventListener('mouseenter', () => { clearTimeout(timer); timer = setTimeout(() => show(link), HOVER_MS); });
-    link.addEventListener('mouseleave', () => clearTimeout(timer));
-  }
-  document.addEventListener('click', event => { if (!pane.hidden && !pane.contains(event.target) && event.target !== shownFor) close(); });
+  // The Jobs page redraws its rows as it refreshes: find the same name again.
+  const identity = link => { const text = link.dataset.overview || link.className + ' ' + link.href + ' ' + (link.closest('tr')?.querySelector('.job-link')?.href || ''); link.dataset.overview = text; return text; };
+  function connected(link) { return link.isConnected ? link : [...document.querySelectorAll(NAMES)].find(item => identity(item) === identity(link)) || link; }
+  document.addEventListener('mouseover', event => {
+    const link = event.target.closest?.(NAMES);
+    if (link && waitingFor && identity(link) === identity(waitingFor)) return;
+    clearTimeout(timer); waitingFor = link || null;
+    if (link) timer = setTimeout(() => { const current = connected(link); if (current.isConnected && !document.querySelector('dialog[open]')) show(current); }, HOVER_MS);
+  });
+  document.addEventListener('mouseleave', () => { clearTimeout(timer); waitingFor = null; });
+  document.addEventListener('click', event => {
+    clearTimeout(timer);
+    if (!pane.hidden && !pane.contains(event.target) && event.target.closest?.('a')?.href !== shownFor) close();
+  });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !pane.hidden) close(); });
 })();

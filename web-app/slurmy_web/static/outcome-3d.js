@@ -129,10 +129,10 @@ function fillCountTable(target, columns, rows, caption, selectable = false) {
   rows.forEach(x => {
     const row = make('tr'), name = make('th'); name.scope = 'row';
     if (selectable && window.chooseSolver) {
-      // Choosing solvers here limits the Solver-Problem Pairs Table to their columns.
+      // Choosing solvers here limits the Solver-Problem Pairs table to their columns.
       const pick = make('button', solvers[x]), chosen = window.isSolverSelected?.(solvers[x]) || false;
       pick.type = 'button'; pick.className = 'solver-pick' + (chosen ? ' selected' : '');
-      pick.setAttribute('aria-pressed', String(chosen)); pick.title = 'Show this solver in the Solver-Problem Pairs Table (select again to remove)';
+      pick.setAttribute('aria-pressed', String(chosen)); pick.title = 'Show this solver in the Solver-Problem Pairs table (select again to remove)';
       pick.addEventListener('click', () => window.chooseSolver(solvers[x]));
       name.append(pick);
     } else name.textContent = solvers[x];
