@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create the four-file, user-facing export inside a remote Slurmy job."""
+"""Create the user-facing export inside a remote Slurmy job: four files, or StarExec's two ZIPs."""
 from __future__ import annotations
 
 import csv
@@ -28,7 +28,6 @@ EXPORT_FIELDS = ('task_id', 'solver', 'problem', 'command', 'cores', 'threads_pe
                  'szs_output', 'has_solver_stdout', 'has_solver_stderr', 'szs_status_code', 'szs_output_code', 'execution_status',
                  'postprocess_return_code', 'postprocess_error', 'node', 'slurm_id')
 JOB_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
-STAREXEC_FIELDS = (*EXPORT_FIELDS, 'has_combined_solver_output')
 ARCHIVE = re.compile(r'^[A-Za-z0-9._-]+\.tar\.gz$')
 # What the previous download in the destination folder delivered ({task ID: fingerprint}),
 # as JSON. The downloader replaces this line in the program it runs on the cluster.
@@ -66,7 +65,7 @@ def postprocess_data(row: dict) -> dict:
 def custom_columns(results: dict, fields: tuple) -> dict[str, str]:
     keys = sorted({key for row in results.values() for key in postprocess_data(row)} - {'status'})
     # Reserve original custom names before allocating prefixed collision names.
-    reserved = set(fields) | set(RESULT_FIELDS) | set(STAREXEC_FIELDS)
+    reserved = set(fields) | set(RESULT_FIELDS)
     used = reserved | set(keys)
     columns = {}
     for key in keys:
@@ -96,34 +95,96 @@ def records(root: Path) -> dict[int, dict[str, str]]:
     return found
 
 
-def export(root: Path, combined: bool = False, task_ids: set[int] | None = None) -> None:
-    # StarExec staging must not replace the standard four-file download.
-    directory = root / 'exports' / 'starexec' if combined else root / 'exports'
+def load(root: Path):
+    """A job's metadata, its solver-problem pairs' definitions and results, and their number."""
+    metadata = json.loads((root / 'metadata.json').read_text(encoding='utf-8'))
+    definitions = {}
+    with (root / 'manifest.jsonl').open(encoding='utf-8') as stream:
+        for line in stream:
+            item = json.loads(line)
+            definitions[int(item['task_id'])] = item
+    results = records(root)
+    count = max(int(metadata.get('task_count', 0)), max(definitions, default=-1) + 1)
+    return metadata, definitions, results, count
+
+
+def signature(root: Path, version: str, task_ids: set[int] | None) -> str:
+    """Identifies an export's inputs, so that an unchanged one is not made again."""
+    source_files = [root / 'metadata.json', root / 'manifest.jsonl',
+                    *sorted((root / 'results').glob('batch_*_task_*.csv')),
+                    *sorted((root / 'results').glob('*.tar.gz'))]
+    return hashlib.sha256((version + repr(sorted(task_ids) if task_ids is not None else None) + szs.REGISTRY_VERSION + repr(
+        [(path.name, path.stat().st_size, path.stat().st_mtime_ns) for path in source_files if path.is_file()])).encode()).hexdigest()
+
+
+def reusable(directory: Path, names, wanted: str) -> bool:
+    signature_file = directory / '.signature'
+    if not (all((directory / name).is_file() for name in names) and signature_file.is_file()
+            and signature_file.read_text(encoding='ascii').strip() == wanted):
+        return False
+    print('Export unchanged; reusing the existing files.', flush=True)
+    print('EXPORT_FILES|' + '|'.join(names), flush=True)
+    return True
+
+
+def publish(staging: Path, directory: Path, names, wanted: str) -> None:
+    for name in names:
+        os.replace(staging / name, directory / name)
+    (staging / '.signature').write_text(wanted + '\n', encoding='ascii')
+    os.replace(staging / '.signature', directory / '.signature')
+
+
+def report(names, results: dict, count: int, task_ids: set[int] | None) -> None:
+    if task_ids is None:
+        completed = sum(str(result.get('complete', '')).lower() == 'true' for result in results.values())
+        print(f'Export ready: {completed}/{count} solver-problem pairs finished'
+              + ('; summary includes unfinished pairs' if completed < count else ''), flush=True)
+    else:
+        print(f'Incremental export ready: {len(task_ids)} newly completed or updated solver-problem pairs; no unfinished rows', flush=True)
+    print('EXPORT_FILES|' + '|'.join(names), flush=True)
+
+
+def progress(done: int, total: int) -> None:
+    if done % 1000 == 0 or done == total:
+        print(f'Exporting solver-problem pairs and logs: {done}/{total}', flush=True)
+
+
+def summary_row(task_id: int, definition: dict, result: dict, columns: dict[str, str]) -> dict:
+    """A pair's row of the results summary, before its logs have been looked at."""
+    row = {field: result.get(field, '') for field in RESULT_FIELDS}
+    data = postprocess_data(result)
+    row['execution_status'] = result.get('status', '')
+    row['status'] = custom_value(data.get('status', result.get('postprocess_status') or result.get('status', '')))
+    row.update({name: custom_value(data.get(key, '')) for key, name in columns.items()})
+    row.update(task_id=task_id, solver=definition.get('solver', ''),
+               problem=definition.get('problem', ''),
+               command=definition.get('command', ''),
+               cores=definition.get('cores', ''),
+               threads_per_core=definition.get('threads_per_core', 1),
+               wc_limit=definition.get('wc_limit', ''),
+               cpu_limit=definition.get('cpu_limit', ''),
+               mem_limit=definition.get('mem_limit', ''),
+               has_solver_stdout='false', has_solver_stderr='false',
+               szs_status_code=szs.mnemonic(result.get('szs_status')),
+               szs_output_code=szs.data_mnemonic(result.get('szs_output')))
+    return row
+
+
+def export(root: Path, task_ids: set[int] | None = None):
+    """The standard download: a results summary and three archives of logs. (StarExec's ZIP
+    files are made by starexec_export.py.) Returns their directory and names."""
+    directory = root / 'exports'
     if task_ids is not None:
         directory = directory / 'incremental'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / '.lock').open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        source_files = [root / 'metadata.json', root / 'manifest.jsonl',
-                        *sorted((root / 'results').glob('batch_*_task_*.csv')),
-                        *sorted((root / 'results').glob('*.tar.gz'))]
-        signature = hashlib.sha256(('streams-v4-execution-provenance' + str(combined) + repr(sorted(task_ids) if task_ids is not None else None) + szs.REGISTRY_VERSION + repr([(path.name, path.stat().st_size, path.stat().st_mtime_ns)
-                                         for path in source_files if path.is_file()])).encode()).hexdigest()
-        signature_file = directory / '.signature'
-        metadata = json.loads((root / 'metadata.json').read_text(encoding='utf-8'))
-        names = export_names(metadata)
-        if all((directory / name).is_file() for name in names) and signature_file.is_file():
-            if signature_file.read_text(encoding='ascii').strip() == signature:
-                print('Export unchanged; reusing the four existing files.', flush=True)
-                print('EXPORT_FILES|' + '|'.join(names), flush=True)
-                return directory, names
-        definitions = {}
-        with (root / 'manifest.jsonl').open(encoding='utf-8') as stream:
-            for line in stream:
-                item = json.loads(line)
-                definitions[int(item['task_id'])] = item
-        results = records(root)
-        count = max(int(metadata.get('task_count', 0)), max(definitions, default=-1) + 1)
+        wanted = signature(root, 'streams-v5', task_ids)
+        names = export_names(json.loads((root / 'metadata.json').read_text(encoding='utf-8')))
+        if reusable(directory, names, wanted):
+            return directory, names
+        _, definitions, results, count = load(root)
+        selected = range(count) if task_ids is None else sorted(task_ids)
         with tempfile.TemporaryDirectory(prefix='.export-', dir=directory) as staging_name:
             staging = Path(staging_name)
             with tarfile.open(staging / names[1], 'w:gz') as stdout_tar, \
@@ -135,49 +196,22 @@ def export(root: Path, combined: bool = False, task_ids: set[int] | None = None)
                     directory_info.type = tarfile.DIRTYPE
                     directory_info.mode = 0o700
                     archive.addfile(directory_info)
-                base_fields = STAREXEC_FIELDS if combined else EXPORT_FIELDS
-                columns = custom_columns(results, base_fields)
-                fields = (*base_fields, *columns.values())
+                columns = custom_columns(results, EXPORT_FIELDS)
+                fields = (*EXPORT_FIELDS, *columns.values())
                 writer = csv.DictWriter(csv_file, fieldnames=fields)
                 writer.writeheader()
-                for task_id in (range(count) if task_ids is None else sorted(task_ids)):
-                    definition = definitions.get(task_id, {})
-                    result = results.get(task_id, {})
-                    row = {field: result.get(field, '') for field in RESULT_FIELDS}
-                    data = postprocess_data(result)
-                    row['execution_status'] = result.get('status', '')
-                    row['status'] = custom_value(data.get('status', result.get('postprocess_status') or result.get('status', '')))
-                    row.update({name: custom_value(data.get(key, '')) for key, name in columns.items()})
-                    row.update(task_id=task_id, solver=definition.get('solver', ''),
-                               problem=definition.get('problem', ''),
-                               command=definition.get('command', ''),
-                               cores=definition.get('cores', ''),
-                               threads_per_core=definition.get('threads_per_core', 1),
-                               wc_limit=definition.get('wc_limit', ''),
-                               cpu_limit=definition.get('cpu_limit', ''),
-                               mem_limit=definition.get('mem_limit', ''),
-                               has_solver_stdout='false', has_solver_stderr='false',
-                               has_combined_solver_output='false',
-                               szs_status_code=szs.mnemonic(result.get('szs_status')),
-                               szs_output_code=szs.data_mnemonic(result.get('szs_output')))
+                for done, task_id in enumerate(selected, 1):
+                    definition, result = definitions.get(task_id, {}), results.get(task_id, {})
+                    row = summary_row(task_id, definition, result, columns)
                     name = result.get('archive', '')
                     if ARCHIVE.fullmatch(name) and (root / 'results' / name).is_file():
                         with tarfile.open(root / 'results' / name, 'r:gz') as source:
-                            members = source.getmembers() if combined else source
-                            combined_member = (next((member for member in members if member.isfile()
-                                                     and member.name.endswith('.solver-combined.log')), None)
-                                               if combined else None)
-                            for member in members:
+                            for member in source:
                                 if not member.isfile():
                                     continue
-                                if combined_member is not None and member is combined_member:
-                                    target, field = stdout_tar, 'has_solver_stdout'
-                                    row['has_combined_solver_output'] = 'true'
-                                elif member.name.endswith(('.postprocessor.log', '.postprocessor-stderr.log')):
+                                if member.name.endswith(('.postprocessor.log', '.postprocessor-stderr.log')):
                                     target, field = postprocess_tar, None
                                 elif member.name.endswith('.solver.log'):
-                                    if combined_member is not None:
-                                        continue
                                     target, field = stdout_tar, 'has_solver_stdout'
                                 elif member.name.endswith('.solver-stderr.log'):
                                     target, field = stderr_tar, 'has_solver_stderr'
@@ -196,18 +230,9 @@ def export(root: Path, combined: bool = False, task_ids: set[int] | None = None)
                                 if field is not None:
                                     row[field] = 'true'
                     writer.writerow({field: row.get(field, '') for field in fields})
-                    if (task_id + 1) % 1000 == 0 or task_id + 1 == count:
-                        print(f'Exporting solver-problem pairs and logs: {task_id + 1}/{count}', flush=True)
-            for name in names:
-                os.replace(staging / name, directory / name)
-            (staging / '.signature').write_text(signature + '\n', encoding='ascii')
-            os.replace(staging / '.signature', signature_file)
-        completed = sum(str(result.get('complete', '')).lower() == 'true' for result in results.values())
-        if task_ids is None:
-            print(f'Export ready: {completed}/{count} solver-problem pairs finished; summary includes unfinished pairs', flush=True)
-        else:
-            print(f'Incremental export ready: {len(task_ids)} newly completed or updated solver-problem pairs; no unfinished rows', flush=True)
-        print('EXPORT_FILES|' + '|'.join(names), flush=True)
+                    progress(done, len(selected))
+            publish(staging, directory, names, wanted)
+        report(names, results, count, task_ids)
         return directory, names
 
 
@@ -224,7 +249,7 @@ def fingerprints(root: Path, results: dict | None = None) -> dict[str, str]:
     return found
 
 
-def run(root: Path, combined: bool = False, incremental: bool = False, delivered: dict | None = None,
+def run(root: Path, starexec: bool = False, incremental: bool = False, delivered: dict | None = None,
         skip_unchanged: bool = False):
     """Export for a download: with incremental, only pairs that are new or changed since DELIVERED;
     with skip_unchanged, nothing when nothing changed. Returns (directory, names, fingerprints),
@@ -238,7 +263,11 @@ def run(root: Path, combined: bool = False, incremental: bool = False, delivered
             return None
     elif skip_unchanged and current == delivered:
         return None
-    directory, names = export(root, combined=combined, task_ids=selected)
+    if starexec:
+        from starexec_export import export as export_starexec
+        directory, names = export_starexec(root, selected)
+    else:
+        directory, names = export(root, selected)
     temporary = directory / (FINGERPRINTS + '.tmp')
     temporary.write_text(json.dumps(current), encoding='utf-8')
     os.replace(temporary, directory / FINGERPRINTS)
@@ -247,12 +276,12 @@ def run(root: Path, combined: bool = False, incremental: bool = False, delivered
 
 def main() -> int:
     options = sys.argv[2:]
-    if len(sys.argv) < 2 or not JOB_ID.fullmatch(sys.argv[1]) or not set(options) <= {'--combined', '--incremental', '--skip-unchanged'}:
+    if len(sys.argv) < 2 or not JOB_ID.fullmatch(sys.argv[1]) or not set(options) <= {'--starexec', '--incremental', '--skip-unchanged'}:
         raise SystemExit('Expected a Slurmy job ID.')
     root = Path.home() / 'slurmy' / 'jobs' / sys.argv[1]
     if not root.is_dir() or root.is_symlink():
         raise SystemExit('Job directory not found or is a symlink.')
-    result = run(root, combined='--combined' in options, incremental='--incremental' in options,
+    result = run(root, starexec='--starexec' in options, incremental='--incremental' in options,
                  delivered=json.loads(DELIVERED) if DELIVERED else {}, skip_unchanged='--skip-unchanged' in options)
     if result is None:
         print('NOTHING_NEW', flush=True)

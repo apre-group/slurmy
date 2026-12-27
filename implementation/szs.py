@@ -282,9 +282,11 @@ function protect_csv(line, quoted, output, i, char) {
 
 
 def remote_program(source):
-    """Bundle this module for a remote Python process reading its program on stdin."""
+    """Bundle remote_export.py (SOURCE), with the modules it uses, for a remote Python process
+    reading its program on stdin."""
     from pathlib import Path
-    registry = Path(__file__).read_text()
-    return ('import sys,types\n_szs=types.ModuleType("szs")\nsys.modules["szs"]=_szs\n'
-            +f'exec(compile({registry!r},"szs.py","exec"),_szs.__dict__)\n'
-            +f'exec(compile({source!r},"remote_export.py","exec"))\n').encode()
+    modules = (('szs', Path(__file__).read_text(encoding='utf-8')), ('remote_export', source),
+               ('starexec_export', Path(__file__).with_name('starexec_export.py').read_text(encoding='utf-8')))
+    load = ''.join(f'_m=types.ModuleType({name!r})\nsys.modules[{name!r}]=_m\n'
+                   f'exec(compile({text!r},{name + ".py"!r},"exec"),_m.__dict__)\n' for name, text in modules)
+    return ('import sys,types\n' + load + 'raise SystemExit(sys.modules["remote_export"].main())\n').encode()

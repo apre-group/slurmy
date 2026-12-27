@@ -1,27 +1,32 @@
-"""Convert a compact Slurmy download to StarExec's info/output ZIP layout.
+"""Write a job's results as StarExec's info and output ZIP files, directly where the job ran.
 
 SZS mnemonics: https://szs.tptp.org/ and https://tptp-manual.tptp.org/ .
 The CSV/layout are matched to the user's Job7575_info.zip and output.zip.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
 import csv
 from decimal import Decimal, InvalidOperation
+import fcntl
 import hashlib
 import io
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import tarfile
 import tempfile
 import zipfile
+
+import remote_export
 import szs
 
 FIELDS = ('benchmark', 'solver', 'configuration', 'status', 'cpu time', 'wallclock time',
           'memory usage', 'result', 'expected', 'SZSResult', 'SZSOutput', 'SZSStatus')
 STATUS = {alias.casefold():code for name,code in szs.STATUSES.items() for alias in (name,code)}
 OUTPUT = {alias.casefold():code for name,code in szs.DATA_FORMS.items() for alias in (name,code)}
-PAIR_ID = re.compile(r'___([0-9]+)(?:\.stderr)?\.log$')
+# Logs in a pair's results: everything as it was printed, or stdout and stderr separately.
+STREAMS = ('.solver-combined.log', '.solver.log', '.solver-stderr.log')
+IN_MEMORY = 16 * 2**20
 TIMESTAMP = re.compile(rb'^\d+(?:\.\d+)?/\d+(?:\.\d+)?[ \t]+')
 
 
@@ -79,14 +84,6 @@ def summary_row(row, benchmark):
                 row.get('expected') or '--', f'{mnemonic}-{output}' if complete else '-', output, mnemonic)))
 
 
-def streams(archive):
-    for member in archive:
-        if not member.isfile(): continue
-        match = PAIR_ID.search(member.name)
-        if match:
-            yield int(match[1]), archive.extractfile(member)
-
-
 def copy_output(source, output, prefix, defer_eof=False):
     # Keep native per-line measurements verbatim. Older untimestamped logs use
     # pair totals as a compatibility fallback, documented outside solver output.
@@ -104,67 +101,92 @@ def copy_output(source, output, prefix, defer_eof=False):
     return None
 
 
-def export(compact: Path, destination: Path, job_id: str, *, csv_suffix: str = ""):
-    summaries = list(compact.glob('*_results-summary.csv'))
-    if len(summaries) != 1: raise ValueError('Expected one downloaded results summary.')
-    with summaries[0].open(newline='', encoding='utf-8') as stream:
-        rows = list(csv.DictReader(stream))
-    ids = [int(row['task_id']) for row in rows]
-    if len(set(ids)) != len(ids): raise ValueError('Duplicate solver-problem pair IDs in summary.')
-    rows.sort(key=lambda row: int(row['task_id']))
-    legacy = sum(row.get('has_combined_solver_output') != 'true' and
-                 row.get('has_solver_stderr') == 'true' for row in rows)
-    if legacy:
-        print(f'Warning: {legacy} solver-problem pairs have legacy separate logs; '
-              'original stderr timing/order was not recorded. Untimestamped lines '
-              'use final pair totals in the StarExec compatibility fallback.', flush=True)
-    benchmarks = benchmark_paths(rows)
-    name = f'Job{job_number(job_id)}'
+def solver_output(archive: Path):
+    """A pair's solver output, from its results: the one stream with every line timestamped as it
+    was printed, or stdout and then stderr when the limiter did not record that. Returns the
+    streams in order, and whether they are separate with some stderr."""
+    found = {}
+    with tarfile.open(archive, 'r:gz') as source:
+        for member in source:
+            kind = next((kind for kind in STREAMS if member.name.endswith(kind)), None)
+            if kind is None or kind in found or not member.isfile():
+                continue
+            content = source.extractfile(member)
+            if member.size <= IN_MEMORY:
+                found[kind] = io.BytesIO(content.read())
+            else:
+                spool = tempfile.TemporaryFile()
+                shutil.copyfileobj(content, spool, 1 << 20)
+                spool.seek(0)
+                found[kind] = spool
+    combined, stdout, stderr = (found.get(kind) for kind in STREAMS)
+    if combined is not None:
+        return [combined], False
+    return [stream for stream in (stdout, stderr) if stream is not None], stderr is not None
+
+
+def export(root: Path, task_ids: set[int] | None = None):
+    """Write the job's two ZIP files directly from its results, where the job ran. TASK_IDS
+    limits them to those pairs. Returns their directory and names."""
+    directory = root / 'exports' / 'starexec'
+    if task_ids is not None:
+        directory = directory / 'incremental'
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    name = f'Job{job_number(root.name)}'
     names = (name + '_info.zip', name + '_output.zip')
-    destination.mkdir(parents=True, exist_ok=True)
-    if destination.is_symlink(): raise ValueError('StarExec output directory cannot be a symbolic link.')
-    with tempfile.TemporaryDirectory(prefix='.starexec-', dir=destination) as folder:
-        stage = Path(folder)
-        with zipfile.ZipFile(stage / names[0], 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-            with archive.open(f'{name}/{name}_info{csv_suffix}.csv', 'w', force_zip64=True) as member:
-                with io.TextIOWrapper(member, encoding='utf-8', newline='') as text:
-                    writer = csv.DictWriter(text, fieldnames=FIELDS); writer.writeheader()
-                    writer.writerows(summary_row(row, benchmarks[row['problem']]) for row in rows)
-        with ExitStack() as stack:
-            archives = []
-            for suffix in ('solver-stdout.tgz', 'solver-stderr.tgz'):
-                paths = list(compact.glob('*_' + suffix))
-                if len(paths) != 1: raise ValueError('Expected downloaded stdout and stderr archives.')
-                archive = stack.enter_context(tarfile.open(paths[0], 'r|gz'))
-                archives.append(iter(streams(archive)))
-            current = [next(iterator, None) for iterator in archives]
-            output_zip = stack.enter_context(zipfile.ZipFile(stage / names[1], 'w', zipfile.ZIP_DEFLATED, allowZip64=True))
-            for row in rows:
-                task_id = int(row['task_id'])
-                for i, iterator in enumerate(archives):
-                    while current[i] is not None and current[i][0] < task_id:
-                        current[i] = next(iterator, None)
-                present = [i for i in range(2) if current[i] is not None and current[i][0] == task_id]
-                if not present: continue
-                benchmark = PurePosixPath(benchmarks[row['problem']])
-                solver = component(row.get('solver') or 'solver')
-                path = f'{name}_output/{benchmark.parent}/{solver}___{solver}/{benchmark.name}/{task_id}.txt'
-                prefix = f"{number(row.get('cpu_seconds'))}/{number(row.get('wall_seconds'))}\t".encode()
-                with output_zip.open(path, 'w', force_zip64=True) as output:
-                    native_eof = None
-                    combined = row.get('has_combined_solver_output') == 'true'
-                    if combined and 0 not in present:
-                        raise ValueError(f'Missing combined output for solver-problem pair {task_id}.')
-                    for i in present:
-                        if combined and i == 1:
-                            # Already present, genuinely timestamped, in solver-data.
-                            current[i] = next(archives[i], None)
-                            continue
-                        eof = copy_output(current[i][1], output, prefix, defer_eof=(i == 0))
-                        if eof is not None: native_eof = eof
-                        current[i] = next(archives[i], None)
-                    if native_eof is not None: output.write(native_eof)
-        # Both archives must be complete before replacing any previous download.
-        for filename in names:
-            (stage / filename).replace(destination / filename)
-    return names, sum(row.get('complete', '').lower() == 'true' for row in rows), len(rows)
+    with (directory / '.lock').open('a+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        wanted = remote_export.signature(root, 'starexec-zip-v1', task_ids)
+        if remote_export.reusable(directory, names, wanted):
+            return directory, names
+        metadata, definitions, results, count = remote_export.load(root)
+        selected = range(count) if task_ids is None else sorted(task_ids)
+        rows = [remote_export.summary_row(task_id, definitions.get(task_id, {}), results.get(task_id, {}), {}) for task_id in selected]
+        benchmarks = benchmark_paths(rows)
+        separate = 0
+        with tempfile.TemporaryDirectory(prefix='.export-', dir=directory) as folder:
+            stage = Path(folder)
+            with zipfile.ZipFile(stage / names[0], 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+                with archive.open(f'{name}/{name}_info.csv', 'w', force_zip64=True) as member:
+                    with io.TextIOWrapper(member, encoding='utf-8', newline='') as text:
+                        writer = csv.DictWriter(text, fieldnames=FIELDS); writer.writeheader()
+                        writer.writerows(summary_row(row, benchmarks[row['problem']]) for row in rows)
+            with zipfile.ZipFile(stage / names[1], 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as output_zip:
+                for done, row in enumerate(rows, 1):
+                    archive = root / 'results' / row['archive']
+                    if remote_export.ARCHIVE.fullmatch(row['archive']) and archive.is_file():
+                        streams, has_stderr = solver_output(archive)
+                        separate += has_stderr
+                        if streams:
+                            benchmark = PurePosixPath(benchmarks[row['problem']])
+                            solver = component(row.get('solver') or 'solver')
+                            path = f"{name}_output/{benchmark.parent}/{solver}___{solver}/{benchmark.name}/{row['task_id']}.txt"
+                            prefix = f"{number(row.get('cpu_seconds'))}/{number(row.get('wall_seconds'))}\t".encode()
+                            # Compressing larger pieces at a time is much faster than line by line.
+                            with io.BufferedWriter(output_zip.open(path, 'w', force_zip64=True), 1 << 20) as output:
+                                native_eof = None
+                                for index, stream in enumerate(streams):
+                                    with stream:
+                                        eof = copy_output(stream, output, prefix, defer_eof=len(streams) > 1 and index == 0)
+                                    native_eof = eof if eof is not None else native_eof
+                                if native_eof is not None: output.write(native_eof)
+                    remote_export.progress(done, len(rows))
+            # Both ZIPs must be complete before replacing any previous ones.
+            remote_export.publish(stage, directory, names, wanted)
+        # Files of the earlier two-step export, which the download then converted.
+        for old in remote_export.export_names(metadata):
+            (directory / old).unlink(missing_ok=True)
+        if separate:
+            print(f'Warning: {separate} solver-problem pairs have separate stdout and stderr logs; '
+                  'the original timing/order of stderr was not recorded. Untimestamped lines '
+                  'use final pair totals in the StarExec compatibility fallback.', flush=True)
+        remote_export.report(names, results, count, task_ids)
+        return directory, names
+
+
+def counts(info_zip: Path):
+    """How many pairs an info ZIP lists as completed, and in all."""
+    with zipfile.ZipFile(info_zip) as archive:
+        with archive.open(archive.namelist()[0]) as member, io.TextIOWrapper(member, encoding='utf-8', newline='') as text:
+            statuses = [row['SZSStatus'] for row in csv.DictReader(text)]
+    return sum(status != '-' for status in statuses), len(statuses)

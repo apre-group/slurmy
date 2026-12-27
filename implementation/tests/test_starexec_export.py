@@ -6,6 +6,7 @@ import contextlib
 import shutil
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tarfile
 import tempfile
@@ -13,39 +14,45 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from starexec_export import FIELDS, export, job_number, summary_row
-from remote_export import EXPORT_FIELDS, STAREXEC_FIELDS, stream_name
+from starexec_export import FIELDS, counts, export, job_number, summary_row
+from remote_export import RESULT_FIELDS
 
 
 class StarExecExportTests(unittest.TestCase):
-    def fixture(self, root, stdout=None):
-        source=root/'compact';source.mkdir()
-        rows=[]
-        for task,problem,status,szs in [(0,'/shared/old-TPTP/TPTP-v9.2.1/Problems/SET/SET002+3.p','ok','Theorem'),
-                                       (1,'/shared/old-TPTP/TPTP-v9.2.1/Problems/SET/SET002^3.p','time-limit',''),
-                                       (2,'/local/a/local_name.p','',''),(3,'/local/b/local_name.p','solver-error','Error')]:
-            row={key:'' for key in EXPORT_FIELDS}
-            row.update(task_id=str(task),problem=problem,solver='Vampire_config',complete='false' if task==2 else 'true',status=status,
-                       szs_status=szs,szs_output='Proof' if task==0 else '',cpu_seconds='1.25',wall_seconds='2.5',cpu_limit='1',max_memory_kib='2048')
-            rows.append(row)
-        with (source/'test_results-summary.csv').open('w',newline='') as output:
-            writer=csv.DictWriter(output,fieldnames=EXPORT_FIELDS);writer.writeheader();writer.writerows(rows)
-        for error in [False,True]:
-            suffix='stderr' if error else 'stdout'
-            with tarfile.open(source/f'test_solver-{suffix}.tgz','w:gz') as archive:
-                for row in rows:
-                    task=int(row['task_id'])
-                    if task==2:continue
-                    content=(b'error diagnostic\n' if error else stdout if stdout is not None else b'% SZS status Theorem\n0.10/0.20\tpre-timestamped\nproof\n')
-                    member=tarfile.TarInfo('test/'+stream_name(row,task,error));member.size=len(content)
-                    archive.addfile(member,io.BytesIO(content))
-        return source
+    def fixture(self, root, stdout=None, combined=None):
+        """A job's folder on the cluster: four pairs, one of them unfinished."""
+        job=root/'test-job';(job/'results').mkdir(parents=True)
+        (job/'metadata.json').write_text(json.dumps(dict(job_name='test',task_count=4)))
+        with (job/'manifest.jsonl').open('w') as manifest:
+            for task,problem,status,szs in [(0,'/shared/old-TPTP/TPTP-v9.2.1/Problems/SET/SET002+3.p','ok','Theorem'),
+                                            (1,'/shared/old-TPTP/TPTP-v9.2.1/Problems/SET/SET002^3.p','time-limit',''),
+                                            (2,'/local/a/local_name.p','',''),(3,'/local/b/local_name.p','solver-error','Error')]:
+                manifest.write(json.dumps(dict(task_id=task,problem=problem,solver='Vampire_config',cpu_limit=1))+'\n')
+                if task==2:continue
+                archive=f'batch_0_task_{task:09d}_ab.tar.gz'
+                row={**dict.fromkeys(RESULT_FIELDS,''),**dict(task_id=str(task),complete='true',status=status,szs_status=szs,szs_output='Proof' if task==0 else '',
+                     cpu_seconds='1.25',wall_seconds='2.5',max_memory_kib='2048',archive=archive)}
+                with (job/f'results/batch_000000_task_{task:09d}.csv').open('w',newline='') as stream:
+                    writer=csv.DictWriter(stream,fieldnames=RESULT_FIELDS);writer.writeheader();writer.writerow(row)
+                logs={'solver':stdout if stdout is not None else b'% SZS status Theorem\n0.10/0.20\tpre-timestamped\nproof\n',
+                      'solver-stderr':b'error diagnostic\n','postprocessor':b'SZS data status=Theorem\n'}
+                if combined is not None:logs['solver-combined']=combined
+                with tarfile.open(job/'results'/archive,'w:gz') as target:
+                    for kind,content in logs.items():
+                        member=tarfile.TarInfo(f'task_{task:09d}_ab.{kind}.log');member.size=len(content);target.addfile(member,io.BytesIO(content))
+        return job
+
+    def export(self, job, task_ids=None):
+        """(folder, names) of the ZIPs written in the job's folder."""
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            result=export(job,task_ids)
+        self.output=output.getvalue()
+        return result
 
     def test_schema_units_filenames_and_outputs_match_reference_layout(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=self.fixture(root);target=root/'starexec'
-            names,done,total=export(source,target,'test-job')
-            self.assertEqual((done,total),(3,4))
+            job=self.fixture(Path(folder));target,names=self.export(job)
+            self.assertEqual(counts(target/names[0]),(3,4))
             prefix='Job'+str(job_number('test-job'))
             self.assertEqual(names,(prefix+'_info.zip',prefix+'_output.zip'))
             with zipfile.ZipFile(target/names[0]) as z:
@@ -69,27 +76,25 @@ class StarExecExportTests(unittest.TestCase):
                 self.assertNotIn('stderr follows stdout',text);self.assertIn('error diagnostic',text)
                 self.assertNotIn('Slurmy export:',text)
                 self.assertFalse(text.endswith('EOF\n'))
-            # Repeat uses stable job/pair IDs and leaves standard downloads intact.
-            self.assertEqual(export(source,target,'test-job')[0],names)
-            self.assertEqual(len(list(source.iterdir())),3)
+            self.assertIn('Warning: 3 solver-problem pairs have separate stdout and stderr logs',self.output)
+            # Only the two ZIPs are made, none of the standard download's files.
+            self.assertEqual(sorted(p.name for p in target.iterdir() if not p.name.startswith('.')),sorted(names))
+            self.assertEqual([p.name for p in (job/'exports').iterdir()],['starexec'])
+            # Repeating reuses them; asking for some pairs makes ZIPs of those only.
+            self.assertEqual(self.export(job),(target,names));self.assertIn('reusing the existing files',self.output)
+            part,_=self.export(job,{3,1})
+            self.assertEqual((part.name,counts(part/names[0])),('incremental',(2,2)))
+            with zipfile.ZipFile(part/names[1]) as z:self.assertEqual([Path(n).name for n in z.namelist()],['1.txt','3.txt'])
+            self.assertEqual(counts(target/names[0]),(3,4))
 
-    def test_custom_status_and_fourth_archive_preserve_starexec_semantics(self):
+    def test_custom_status_preserves_starexec_semantics(self):
         row = summary_row(dict(complete='true', status='custom status', execution_status='memory-limit'), 'problem')
         self.assertEqual(row['status'], 'memout')
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            source = self.fixture(root)
-            with tarfile.open(source / 'test_postprocessing.tgz', 'w:gz'):
-                pass
-            names, done, total = export(source, root / 'out', 'four-files')
-            self.assertEqual((done, total), (3, 4))
-            self.assertEqual(len(names), 2)
 
     def test_native_eof_and_space_separated_timestamps_are_preserved(self):
         native=b'0.00/0.01   # SZS status Theorem\n0.00/0.01\t# SZS output start CNFRefutation\n0.01/0.02\tEOF\n'
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=self.fixture(root,stdout=native);target=root/'starexec'
-            names,*_=export(source,target,'native-eof')
+            target,names=self.export(self.fixture(Path(folder),stdout=native))
             with zipfile.ZipFile(target/names[1]) as archive:
                 for name in archive.namelist():
                     text=archive.read(name)
@@ -107,24 +112,20 @@ class StarExecExportTests(unittest.TestCase):
     def test_live_combined_stream_is_exported_verbatim_without_appending_stderr_again(self):
         native = b'0.00/0.01\tearly stderr diagnostic\n0.10/1.00\tstdout\n0.10/1.01\tEOF\n'
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=self.fixture(root,stdout=native)
-            path=source/'test_results-summary.csv'
-            with path.open(newline='') as stream: rows=list(csv.DictReader(stream))
-            for row in rows: row['has_combined_solver_output']='true'
-            with path.open('w',newline='') as stream:
-                writer=csv.DictWriter(stream,fieldnames=STAREXEC_FIELDS)
-                writer.writeheader();writer.writerows(rows)
-            names,*_=export(source,root/'out','combined')
-            with zipfile.ZipFile(root/'out'/names[1]) as archive:
+            target,names=self.export(self.fixture(Path(folder),combined=native))
+            self.assertNotIn('Warning',self.output)
+            with zipfile.ZipFile(target/names[1]) as archive:
                 for name in archive.namelist():
                     self.assertEqual(archive.read(name),native)
 
-    def test_failed_conversion_keeps_previous_zips(self):
+    def test_failed_export_keeps_previous_zips_and_removes_the_old_two_step_files(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=self.fixture(root);target=root/'starexec'
-            names,*_=export(source,target,'test-job');before={n:(target/n).read_bytes() for n in names}
-            (source/'test_solver-stderr.tgz').write_bytes(b'broken archive')
-            with self.assertRaises(tarfile.TarError):export(source,target,'test-job')
+            job=self.fixture(Path(folder));(job/'exports/starexec').mkdir(parents=True)
+            old=job/'exports/starexec/test_solver-stdout.tgz';old.write_bytes(b'old')
+            target,names=self.export(job);before={n:(target/n).read_bytes() for n in names}
+            self.assertFalse(old.exists())
+            next((job/'results').glob('*.tar.gz')).write_bytes(b'broken archive')
+            with self.assertRaises(tarfile.TarError):self.export(job)
             self.assertEqual({n:(target/n).read_bytes() for n in names},before)
 
     def test_missing_measurements_and_memory_limit_are_not_marked_solved(self):
@@ -137,9 +138,10 @@ class StarExecExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             def fetch(args,job_id,stage,**options):
-                self.assertEqual(job_id,'test-job');self.assertTrue(options['combined'])
-                shutil.copytree(self.fixture(stage.parent),stage)
-                return sorted(p.name for p in stage.iterdir()),{}
+                self.assertEqual(job_id,'test-job');self.assertTrue(options['starexec'])
+                ready,names=export(self.fixture(root),None);stage.mkdir(parents=True)
+                for name in names:shutil.copy(ready/name,stage/name)
+                return list(names),{}
             args=sync.build_parser().parse_args(['test-job','--starexec','--output',str(root/'out')])
             with patch.object(sync,'resolve_job_id',return_value='test-job') as resolve,patch.object(sync,'fetch_export',side_effect=fetch) as transfer, \
                  contextlib.redirect_stdout(io.StringIO()):

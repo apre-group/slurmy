@@ -825,7 +825,7 @@ def keep_previous_download(destination: Path) -> Path | None:
     return kept
 
 
-def fetch_export(args, job_id: str, stage: Path, *, combined: bool, incremental: bool,
+def fetch_export(args, job_id: str, stage: Path, *, starexec: bool, incremental: bool,
                  delivered: dict, skip_unchanged: bool):
     """Have the job's results packaged where the job ran (the cluster, or this computer for
     local jobs) and copy the files into STAGE. Returns (names, fingerprints), or None when
@@ -837,7 +837,7 @@ def fetch_export(args, job_id: str, stage: Path, *, combined: bool, incremental:
         root = job_path(job_id)
         if not root.is_dir():
             raise SyncError(f'Local job not found: {job_id}')
-        result = remote_export.run(root, combined=combined, incremental=incremental, delivered=delivered,
+        result = remote_export.run(root, starexec=starexec, incremental=incremental, delivered=delivered,
                                    skip_unchanged=skip_unchanged)
         if result is None:
             return None
@@ -857,7 +857,7 @@ def fetch_export(args, job_id: str, stage: Path, *, combined: bool, incremental:
     command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
                f'ConnectTimeout={max(1, int(args.ssh_timeout))}', '-o', 'ServerAliveInterval=15',
                '-o', 'ServerAliveCountMax=3', '--', args.host, 'python3', '-u', '-', job_id]
-    command += [flag for flag, wanted in (('--combined', combined), ('--incremental', incremental),
+    command += [flag for flag, wanted in (('--starexec', starexec), ('--incremental', incremental),
                                           ('--skip-unchanged', skip_unchanged)) if wanted]
     print(f'Packaging results on {args.host}…', flush=True)
     names = directory = None
@@ -879,9 +879,10 @@ def fetch_export(args, job_id: str, stage: Path, *, combined: bool, incremental:
                         directory = candidate
                 elif text.startswith('EXPORT_FILES|'):
                     candidate = text.split('|')[1:]
-                    if (len(candidate) in (3, 4) and
-                            all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) for name in candidate) and
-                            candidate[0].endswith('.csv') and all(name.endswith('.tgz') for name in candidate[1:])):
+                    endings = ('_info.zip', '_output.zip') if starexec else ('.csv', '.tgz', '.tgz', '.tgz')
+                    if (len(candidate) == len(endings) and
+                            all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) and name.endswith(ending)
+                                for name, ending in zip(candidate, endings))):
                         names = candidate
                     print(line, end='', flush=True)
                 else:
@@ -964,7 +965,7 @@ def download_loop(args) -> int:
                           and destination.is_dir() and not args.follow)
         with tempfile.TemporaryDirectory(prefix='.slurmy-download-', dir=destination.parent) as folder:
             stage = Path(folder)
-            result = fetch_export(args, job_id, stage / 'export', combined=args.starexec, incremental=args.incremental,
+            result = fetch_export(args, job_id, stage / 'export', starexec=args.starexec, incremental=args.incremental,
                                   delivered=delivered, skip_unchanged=skip_unchanged)
             if result is None:
                 if args.incremental:
@@ -982,11 +983,9 @@ def download_loop(args) -> int:
             source = stage / 'export'
             if args.starexec:
                 # StarExec's own names: JobNNNN_info.zip holds JobNNNN/JobNNNN_info.csv, and
-                # JobNNNN_output.zip holds JobNNNN_output/.
-                from starexec_export import export as export_starexec
-                print('Converting summary and solver output to StarExec-compatible ZIPs…', flush=True)
-                names, completed, total = export_starexec(source, stage / 'starexec', job_id)
-                source = stage / 'starexec'
+                # JobNNNN_output.zip holds JobNNNN_output/. They were written where the job ran.
+                from starexec_export import counts
+                completed, total = counts(source / names[0])
             else:
                 with (source / names[0]).open(newline='', encoding='utf-8') as stream:
                     rows = list(csv.DictReader(stream))

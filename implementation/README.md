@@ -311,7 +311,7 @@ including its extension and characters such as `+` and `^`. Original archives
 and diagnostics stay on the cluster. Use `slurmy-sync.py --debug`
 for readable per-pair archives under `job-results/debug/JOB_ID/solver-problem-pairs/`
 and original cluster files under `job-results/debug/JOB_ID/diagnostics/`.
-Standard and StarExec downloads are packaged on the cluster (`remote_export.py`) and transferred once; nothing is cached locally. Each download folder's hidden `.JOB_downloaded-pairs.json` records its job and a fingerprint of each completed pair it holds. `--incremental` sends that record to the cluster, which packages only new or changed completed results, with matching CSV rows and logs; it cannot be combined with `--debug`. With nothing new, an `--incremental` download still dates the previous download (`JOB_DATE`), leaving no `JOB` folder; the next one finds its record in the latest dated folder. A full download repeating an unchanged full download leaves the folder as it is. Debug downloads copy the job's raw files with rsync directly into the download folder.
+Standard and StarExec downloads are packaged on the cluster (`remote_export.py`, and `starexec_export.py` for StarExec's ZIPs) and transferred once; nothing is cached locally. Each download folder's hidden `.JOB_downloaded-pairs.json` records its job and a fingerprint of each completed pair it holds. `--incremental` sends that record to the cluster, which packages only new or changed completed results, with matching CSV rows and logs; it cannot be combined with `--debug`. With nothing new, an `--incremental` download still dates the previous download (`JOB_DATE`), leaving no `JOB` folder; the next one finds its record in the latest dated folder. A full download repeating an unchanged full download leaves the folder as it is. Debug downloads copy the job's raw files with rsync directly into the download folder.
 
 Each per-pair archive extracts into its own directory; the original archive
 references and retry history are preserved in `diagnostics/results/`.
@@ -446,8 +446,9 @@ generated settings, with custom command/rule changes rejected rather than lost.
 
 
 The job Download menu also offers **Download StarExec-Compatible Results**
-(`slurmy-sync.py JOB_ID --starexec --host HOST`). It reuses the compact cluster
-export and converts locally into two ZIPs under `job-results/starexec/JOB_ID`:
+(`slurmy-sync.py JOB_ID --starexec --host HOST`). The cluster writes
+two ZIPs directly from the job's results (`starexec_export.py`), which are then
+transferred to `job-results/starexec/JOB_ID`:
 `JobN_info.zip` contains `JobN/JobN_info.csv`; `JobN_output.zip` contains
 `JobN_output/Problems/DOMAIN/SOLVER___CONFIG/PROBLEM/PAIR_ID.txt`. N is a stable
 numeric alias derived from the Slurmy job ID, and pair IDs retain Slurmy task IDs.
@@ -797,7 +798,7 @@ separately. Custom names colliding with protected CSV columns receive a
 `postprocess.` prefix rather than replacing measurements or identifiers.
 
 A field named `display`, e.g. `SZS data display = O(n^2)`, is a short text that the
-Solver-Problem Pairs Table shows next to the pair's status, in the app and in the
+Solver-Problem Pairs table shows next to the pair's status, in the app and in the
 downloaded web pages. At most 60 characters are shown. When any pair in a job has one,
 **Download as CSV** (in the app and in the web pages) adds a `SOLVER display` column for
 each solver, after its status column.

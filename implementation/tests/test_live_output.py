@@ -161,9 +161,8 @@ print('postprocessor diagnostic',file=sys.stderr)
         last_wall=float(lines[1].split()[0].split(b'/')[1])
         self.assertLess(first_wall,0.5);self.assertGreaterEqual(last_wall,0.7)
         self.assertTrue(lines[-1].endswith(b'\tEOF'))
-        compact_export(job,combined=True)
-        names,*_=starexec_export(job/'exports/starexec',job/'download','test')
-        with zipfile.ZipFile(job/'download'/names[1]) as archive:
+        directory,names=starexec_export(job)
+        with zipfile.ZipFile(directory/names[1]) as archive:
             text=archive.read(archive.namelist()[0])
             self.assertEqual(text,combined)
             self.assertEqual(text.count(b'early error'),1)
