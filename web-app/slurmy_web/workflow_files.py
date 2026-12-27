@@ -100,7 +100,7 @@ def replace(directory, name, content, progress=None):
             data.update(building_mode='create', building_file='', resources=[dict(
                 root=str(build.root), source=str(build.source) if build.source else '',
                 mode='script' if build.recipe else 'none', script=shlex.join([str(build.recipe),*build.arguments]) if build.recipe else '',
-                artifact=build.artifact or '', build_policy=build.build_policy) for build in builds])
+                artifact=build.artifact or '', build_policy=build.build_policy, **build.options()) for build in builds])
             data = workflows.resource_roles(data)
         elif name == 'resource-limiter.txt':
             lexer = shlex.shlex(content.strip(), posix=True)

@@ -186,6 +186,10 @@ def read_pairs(filename: Path, host=None, partition=None) -> list[dict]:
     return tasks
 
 
+# "build-only" builds and saves the outputs; dispatching then stops without creating a job.
+BUILD_POLICIES = ("always", "changed", "build-only")
+
+
 @dataclass(frozen=True)
 class BuildSpec:
     root: Path
@@ -194,6 +198,18 @@ class BuildSpec:
     artifact: str | None = None
     build_policy: str = "always"
     arguments: tuple[str, ...] = ()
+    parallel: bool = True
+
+    def options(self) -> dict:
+        """The optional settings of its building.json record; parallel builds are the default."""
+        return {} if self.parallel else {"build_parallel": False}
+
+
+def builds_to_run(builds: Sequence[BuildSpec]) -> tuple[list[tuple[int, BuildSpec]], bool]:
+    """The builds a dispatch runs, and whether it only builds: then only those marked build-only."""
+    active = [(i, build) for i, build in enumerate(builds) if build.recipe is not None]
+    marked = [(i, build) for i, build in active if build.build_policy == "build-only"]
+    return (marked, True) if marked else (active, False)
 
 
 def read_builds(filename: Path, check_paths: bool = True) -> list[BuildSpec]:
@@ -226,12 +242,12 @@ def read_builds(filename: Path, check_paths: bool = True) -> list[BuildSpec]:
             if any(root == previous.root for previous in builds):
                 raise SlurmyError(f'duplicate resource root: {root}')
             policy = record.get("build_policy", "always")
-            if policy not in {"always", "changed"}:
+            if policy not in BUILD_POLICIES:
                 raise SlurmyError("Unknown build policy")
             arguments=record.get("arguments", [])
             if not isinstance(arguments,list) or not all(isinstance(arg,str) and "\x00" not in arg for arg in arguments):
                 raise SlurmyError("Build script arguments must be a list of strings")
-            builds.append(BuildSpec(root, recipe, source, artifact, policy, tuple(arguments)))
+            builds.append(BuildSpec(root, recipe, source, artifact, policy, tuple(arguments), record.get("build_parallel") is not False))
         return builds
     lines = content.splitlines()
     if len(lines) % 2:
@@ -458,7 +474,8 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         if materialize_calls:(assets / "calls").mkdir()
         (assets / "plans").mkdir()
         (assets / "builds").mkdir()
-        metadata = {"slurmy_version": VERSION, "workflow_directory": str(jobpairs.parent), "task_count": len(tasks), "batch_count": len(batches),
+        active_builds, build_only = builds_to_run(builds)
+        metadata = {"slurmy_version": VERSION, "build_only": build_only, "workflow_directory": str(jobpairs.parent), "task_count": len(tasks), "batch_count": len(batches),
                     "batch_size": batch_size, "pair_order": pair_order, "local_calls_materialized": materialize_calls, "result_columns": RESULT_COLUMNS,
                     "planned_batch_tasks": [[t["task_id"] for t in batch] for batch in batches],
                     "batch_policy": "one solver-problem pair at a time per batch; all orderings group by matching core, socket, thread and sharing requests; batches may mix solver configurations",
@@ -578,7 +595,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
             # template's old mtime, which made make immediately call it stale.
             shutil.copyfile(source, destination)
             shutil.copymode(source, destination)
-        (assets / "submission_settings.sh").write_text(f'MAX_OUTSTANDING_DEFAULT={max_outstanding}\nBUILD_COUNT_DEFAULT={sum(build.recipe is not None for build in builds)}\nLOCAL_PROBLEM_FILES_DEFAULT={len(problems)}\nCLUSTER_PROBLEM_FILES_DEFAULT={len({task["problem"] for task in tasks if task["remote_problem"]})}\n', encoding='utf-8')
+        (assets / "submission_settings.sh").write_text(f'MAX_OUTSTANDING_DEFAULT={max_outstanding}\nBUILD_COUNT_DEFAULT={len(active_builds)}\nBUILD_ONLY_DEFAULT={int(build_only)}\nLOCAL_PROBLEM_FILES_DEFAULT={len(problems)}\nCLUSTER_PROBLEM_FILES_DEFAULT={len({task["problem"] for task in tasks if task["remote_problem"]})}\n', encoding='utf-8')
         shutil.copyfile(REPO / "implementation/job_names.py", assets / "job_names.py")
         shutil.copyfile(REPO / "implementation/tools/GetComputerInfo", assets / "GetComputerInfo")
         shutil.copyfile(REPO / "implementation/problem_axioms.py", assets / "problem_axioms.py")
@@ -611,7 +628,6 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
             write_script(assets / 'prepare_axioms.sh', '#!/usr/bin/env bash\nset -euo pipefail\n'
                          'exec python3 "${JOB_DIR:?}/prepare_axioms.py"\n')
         build_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'HERE=$(cd -- "$(dirname -- "$0")" && pwd)', 'source "$HERE/../workflow_name.sh"']
-        active_builds = [(i, build) for i, build in enumerate(builds) if build.recipe is not None]
         build_total = len(active_builds)
         # A legacy recipe may rely on the previous build's copied tree. Also
         # avoid concurrent writes/reads when one runtime root contains another
@@ -626,9 +642,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                    or build.root.is_relative_to(other.root):
                     parallel_builds = False
         commands = []
-        for i, build in enumerate(builds):
-            if build.recipe is None:
-                continue
+        for i, build in active_builds:
             wrapper = assets / "builds" / f"recipe_{i}.sh"
             if build.artifact:
                 # Use the original script at submission time, so editing a
@@ -645,7 +659,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                        + (f'--context {shlex.quote(str(build.source))} ' if build.source else '')
                        + ('--in-place ' if build.source == build.root else '')
                        + f'--output {shlex.quote(str(build.root))} '
-                       + f'--build-policy {build.build_policy} --cpus-per-task=socket '
+                       + f'--build-policy {"changed" if build.build_policy == "changed" else "always"} --cpus-per-task={"socket" if build.parallel else 1} '
                        + f'--artifact={shlex.quote(build.artifact or ".slurmy-built")} '
                        + '--sbatch-option="--partition=${SLURMY_PARTITION:?Set SLURMY_PARTITION}" '
                        + '${SLURMY_RESERVATION:+--sbatch-option=--reservation=$SLURMY_RESERVATION} '

@@ -60,7 +60,7 @@ class ClusterSettingsTests(unittest.TestCase):
         self.assertTrue((limiter/'runsolver').is_file())
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);problem=root/'example.p';problem.write_text('cnf(a,axiom,p).')
-            for mode,policy in [('none','changed'),('script','changed'),('script','always')]:
+            for mode,policy in [('none','changed'),('script','changed'),('script','always'),('script','build-only'),('none','build-only')]:
                 data=dict(name='limiter-'+mode+'-'+policy,host='testcluster',partition='cpu',account='research',mode='interactive',
                     batch_size=1,configurations=[dict(solver_name='Test',solver_directory=str(root),command='./solver {{problem}}',
                         wc_limit=2,cpu_limit=1,mem_limit='100MiB',cores=1)],globs=[str(problem)],building_mode='create',
@@ -83,6 +83,10 @@ class ClusterSettingsTests(unittest.TestCase):
                 if mode=='script':
                     self.assertIn('--sbatch-option=--account=$SLURMY_ACCOUNT',(destination/'submit.sh.files/builds/run.sh').read_text())
                 self.assertIn('BUILD_COUNT_DEFAULT='+('0' if mode=='none' else '1'),settings)
+                only=mode=='script' and policy=='build-only'
+                self.assertIn(f'BUILD_ONLY_DEFAULT={int(only)}\n',settings)
+                self.assertEqual(json.loads((destination/'submit.sh.files/metadata.json').read_text())['build_only'],only)
+                if only:self.assertIn('--build-policy always',(destination/'submit.sh.files/builds/run.sh').read_text())
 
     def test_two_solvers_use_only_1429_selected_archive_problems(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -202,6 +206,17 @@ class ClusterSettingsTests(unittest.TestCase):
                     env={**os.environ, 'SLURMY_PYTHON':str(fakebin/'python'), 'PATH':str(fakebin)+':'+os.environ['PATH'],
                          'SLURMY_HOST':'testcluster', 'SLURMY_PARTITION':'cpu', 'SLURMY_RESERVATION':reservation})
                 self.assertEqual('--sbatch-option=--reservation=R-01' in output, bool(reservation))
+            self.assertIn('--cpus-per-task=socket', output)
+            self.assertNotIn('build_parallel', files['building.json'])  # On is the default.
+            data['resources'][0]['build_parallel'] = False
+            with patch.object(workflows, 'check_requested'), patch.object(workflows, 'problem_glob',
+                    return_value=(data['globs'][0], [problem])):
+                _, files, _ = workflows.specification(data, root / 'workflow')
+            self.assertIs(json.loads(files['building.json'])[0]['build_parallel'], False)
+            (destination/'building.json').write_text(files['building.json'])
+            shutil.rmtree(assets); (destination/'submit.sh').unlink()
+            generate(destination/'solver-problem-pairs.csv', destination/'building.json', destination/'resource-limiter.txt')
+            self.assertIn('--cpus-per-task=1 ', (assets/'builds/run.sh').read_text())
             data['reservation'] = 'bad;value'
             with self.assertRaises(ValueError):
                 workflows.specification(data, root/'invalid')

@@ -51,7 +51,7 @@ const data={state:'RUNNING',total:100,completed:10,percent:10,eta_seconds:450,re
 renderJobCompletion(data);
 assert(target.textContent.includes('ETA ~8m remaining'));
 const help=target.children.at(-1),button=help.children[0],tip=help.children[1];
-assert.equal(button.textContent,'?');
+assert.equal(button.className,'path-info-icon');assert(button.innerHTML.startsWith('<svg'));
 assert.equal(button.attributes['aria-describedby'],tip.id);
 assert(tip.textContent.includes('naive estimate'));
 assert(tip.textContent.includes('uniformly distributed in difficulty'));

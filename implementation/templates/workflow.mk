@@ -55,7 +55,8 @@ submit:
 	@test -f submit.sh && test -d submit.sh.files || { printf 'No prepared submission found. Run make prepare or make prepare-submit first.\n' >&2; exit 1; }
 	@test -f submit.sh.files/local_dispatch.py || { printf 'Prepared files use an archived submitter. Run make prepare to refresh them before dispatch.\n' >&2; exit 1; }
 	bash ./submit.sh
-	@printf '✅ Submitted. Next: make monitor, make sync, or make stop.\n'
+	@if grep -qx 'BUILD_ONLY_DEFAULT=1' submit.sh.files/submission_settings.sh; then printf '✅ Built and saved. No job was created.\n'; \
+	else printf '✅ Submitted. Next: make monitor, make sync, or make stop.\n'; fi
 
 monitor:
 	"$(SLURMY_PYTHON)" '$(REPO_ROOT)/web-app/main.py' --background --host '$(SLURMY_HOST)' --directory '$(CURDIR)'

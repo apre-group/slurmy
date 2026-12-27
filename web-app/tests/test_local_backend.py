@@ -106,6 +106,34 @@ class LocalBackendTests(unittest.TestCase):
         third=local.dispatch(self.workflow);self.identifiers.append(third);self.wait_state(third,{'done','incomplete'})
         self.assertEqual({row.szs_status for row in collect(third).find_job(third).results.values()},{'Satisfiable'})
 
+    def test_parallel_build_can_be_turned_off(self):
+        source=self.directory/'source';source.mkdir();recipe=source/'build.sh'
+        recipe.write_text('#!/bin/sh\necho "$SLURMY_BUILD_CORES $CMAKE_BUILD_PARALLEL_LEVEL $SLURM_CPUS_PER_TASK $MAKEFLAGS" > "$SLURMY_BUILD_OUTPUT/cores"\n')
+        build=dict(root=str(self.runtime),source=str(source),recipe=str(recipe),artifact='cores')
+        for options,expected in [({},'3 3 3 -j3'),(dict(build_parallel=False),'1 1 1 -j1')]:
+            local.atomic_json(self.directory/'local-builds.json',[{**build,**options}])
+            with patch.object(local,'settings',return_value=dict(max_cores=3)),patch.object(local,'affinity_command',lambda logical,command:command):
+                local.build_resources(self.directory)
+            self.assertEqual((self.runtime/'cores').read_text().strip(),expected)
+
+    def test_build_and_save_creates_no_job_and_its_build_is_reused(self):
+        source=self.directory/'source';source.mkdir();other=self.directory/'other';other.mkdir()
+        recipe=source/'build.sh';recipe.write_text('#!/bin/sh\nprintf \'#!/bin/sh\\necho "%% SZS status Unsatisfiable"\\n\' > "$SLURMY_BUILD_OUTPUT/solver"\nchmod +x "$SLURMY_BUILD_OUTPUT/solver"\n')
+        unmarked=source/'other.sh';unmarked.write_text('#!/bin/sh\ntouch "$SLURMY_BUILD_OUTPUT/built"\n')
+        def save(policy):
+            (self.workflow/'building.json').write_text(json.dumps([
+                dict(root=str(self.runtime),source=str(source),recipe=str(recipe),artifact='solver',build_policy=policy),
+                dict(root=str(other),source=str(source),recipe=str(unmarked),artifact='built',build_policy='always')]))
+        save('build-only');local.prepare(self.workflow)
+        self.assertIsNone(local.dispatch(self.workflow))
+        self.assertEqual(local.jobs(),[])
+        self.assertIn('Unsatisfiable',self.solver.read_text())
+        self.assertFalse((other/'built').exists()) # Only the solvers set to Build and save.
+        save('changed')
+        identifier=self.run_job();self.wait_state(identifier,{'done','incomplete'})
+        self.assertIn('Reusing local build: '+str(self.runtime),(local.job_path(identifier)/'logs/submission-controller.log').read_text())
+        self.assertTrue((other/'built').exists())
+
     def test_python_build_recipe_without_executable_bit(self):
         source=self.directory/'python-source';source.mkdir()
         recipe=source/'build.py'

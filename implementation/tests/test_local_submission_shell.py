@@ -52,6 +52,21 @@ class LocalSubmissionShellTests(unittest.TestCase):
                 if options:
                     self.assertEqual(capture.count('ControlPath=/tmp/with space/%C\n'), 3)
                 self.assertNotIn('BrokenPipe', result.stderr)
+                # Build and save: the builds run, and nothing is uploaded or submitted.
+                (root / 'capture').unlink()
+                settings = assets / 'submission_settings.sh'
+                original = settings.read_text()
+                settings.write_text(original + 'BUILD_ONLY_DEFAULT=1\n')
+                (assets / 'builds/run.sh').write_text('echo built\n')
+                result = subprocess.run(command, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('built\nSubmission phase: Built and saved; no job was created\n', result.stdout)
+                self.assertFalse((root / 'capture').exists())
+                (assets / 'builds/run.sh').write_text('exit 5\n')
+                self.assertEqual(subprocess.run(command, env=env, capture_output=True).returncode, 5)
+                settings.write_text(original)
+                (assets / 'builds/run.sh').write_text(':\n')
+                (root / 'capture').touch()
                 # A failed helper must stop submission before opening SSH.
                 (root / 'capture').unlink()
                 result = subprocess.run(command, env=dict(env, HELPER_EXIT='23'),

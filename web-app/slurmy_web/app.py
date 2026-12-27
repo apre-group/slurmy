@@ -1140,6 +1140,17 @@ def create_app():
             return jsonify(reservation=reservation, errors=[], warnings=[], unavailable=str(exc))
         return jsonify(reservation=reservation, **result)
 
+    def builds_only(path, prepared=False):
+        """Whether dispatching this workflow (or its prepared files) builds and saves, without creating a job."""
+        from slurmy import builds_to_run, read_builds
+        from .workflow_paths import workflow_file
+        try:
+            if prepared:
+                return bool(json.loads((path / 'submit.sh.files/metadata.json').read_text(encoding='utf-8')).get('build_only'))
+            return builds_to_run(read_builds(workflow_file(path, 'building.json'), check_paths=False))[1]
+        except (OSError, ValueError):
+            return False
+
     @app.get('/workflow')
     def workflow():
         path = directory()
@@ -1157,7 +1168,7 @@ def create_app():
         except Exception:
             slurm = None
         return page('experiment.html', directory=str(path), name=name, created=created, files=files,
-                    counts=workflow_counts(path), slurm=slurm,
+                    counts=workflow_counts(path), slurm=slurm, build_only=builds_only(path),
                     base=str(workflows.USER_RUNS.resolve()) + os.sep,
                     prepared=(path / 'submit.sh').is_file())
 
@@ -2404,6 +2415,7 @@ def create_app():
             requested_name=display_name(data['name']) if command!='prepare' and data.get('name','').strip() else None
             if requested_name:argv+=['--name',requested_name]
             label={'prepare':'prepare local batches','prepare-submit':'prepare and dispatch SLURM job','dispatch':'dispatch prepared SLURM job'}[command]
+            if command!='prepare' and builds_only(path,prepared=command=='dispatch'):label='build and save'
             return operation(argv,path,environment,label,str(path),requested_name)
         missing = [tool for tool in ('make', 'bash', 'ssh', 'scp', 'tar')
                    if shutil.which(tool) is None]
@@ -2415,6 +2427,8 @@ def create_app():
         label = {'prepare': 'prepare SLURM submission',
                  'prepare-submit': 'prepare and dispatch SLURM job',
                  'submit': 'dispatch prepared SLURM job'}[target]
+        if target != 'prepare' and builds_only(path, prepared=target == 'submit'):
+            label = 'build and save'  # no job: nothing to list as dispatching
         requested_name = display_name(data['name']) if target != 'prepare' and data.get('name', '').strip() else None
         if target=='submit' and (path/'submit.sh.files/metadata.json').is_file() and json.loads((path/'submit.sh.files/metadata.json').read_text()).get('backend')=='local':
             raise ValueError('These batches were prepared for the local backend. Use Prepare & dispatch job to prepare them for the cluster.')

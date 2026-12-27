@@ -579,11 +579,12 @@ def specification(data, destination_override=None, progress=None):
             artifact_path = PurePosixPath(artifact) if artifact else None
             if artifact_path and (artifact_path.is_absolute() or not artifact_path.parts or '..' in artifact_path.parts or '\n' in artifact):
                 raise ValueError('Expected executable must be a relative path inside the solver root.')
-            from slurmy import BuildSpec
+            from slurmy import BUILD_POLICIES, BuildSpec
             policy = entry.get("build_policy", "always")
-            if policy not in {"always", "changed"}:
+            if policy not in BUILD_POLICIES:
                 raise ValueError("Choose a valid build policy.")
-            builds.append(BuildSpec(root, recipe, source or (root if recipe and not artifact else None), artifact or None, policy, arguments))
+            builds.append(BuildSpec(root, recipe, source or (root if recipe and not artifact else None), artifact or None, policy, arguments,
+                                    entry.get('build_parallel') is not False))
     else:
         raise ValueError('Choose how to define resource builds.')
     if data.get('limiter_mode') == 'existing':
@@ -607,7 +608,7 @@ def specification(data, destination_override=None, progress=None):
     def building_text(staged=None):
         return json.dumps([{'root': str(build.root), 'source': str(build.source) if build.source else '',
                             'recipe': str(staged / build.recipe.name) if staged and build.recipe and build.recipe.name in recipes and build.recipe.parent == destination else str(build.recipe) if build.recipe else '',
-                            'artifact': build.artifact or '', 'arguments': list(build.arguments), 'build_policy': build.build_policy, 'legacy': bool(build.recipe and not build.artifact)} for build in builds], indent=2) + '\n'
+                            'artifact': build.artifact or '', 'arguments': list(build.arguments), 'build_policy': build.build_policy, **build.options(), 'legacy': bool(build.recipe and not build.artifact)} for build in builds], indent=2) + '\n'
     files['building.json'] = building_text()
     # Reuse the core validator/planner. Preview never builds, submits or keeps files.
     with tempfile.TemporaryDirectory(prefix='slurmy-preview-') as folder:
@@ -922,7 +923,7 @@ def migrate_user_runs():
         file = workflow_file(source, 'building.json')
         files['building.json'] = json.dumps(remap([dict(root=str(build.root), source=str(build.source) if build.source else '',
             recipe=str(build.recipe) if build.recipe else '', artifact=build.artifact or '',
-            arguments=list(build.arguments), build_policy=build.build_policy,
+            arguments=list(build.arguments), build_policy=build.build_policy, **build.options(),
             legacy=bool(build.recipe and not build.artifact)) for build in read_builds(file, check_paths=False)]), indent=2) + '\n'
         file = workflow_file(source, 'resource-limiter.txt')
         invocation = file.read_text().strip()
@@ -1059,7 +1060,7 @@ def decisions(directory, check_paths=True):
     builds = read_builds(workflow_file(directory, 'building.json'), check_paths=check_paths)
     resources = [dict(root=str(build.root), mode='script' if build.recipe else 'none',
                       script=shlex.join([str(build.recipe),*build.arguments]) if build.recipe else '', commands='',
-                      source=str(build.source) if build.source else '', artifact=build.artifact or '', build_policy=build.build_policy) for build in builds]
+                      source=str(build.source) if build.source else '', artifact=build.artifact or '', build_policy=build.build_policy, **build.options()) for build in builds]
     limiter = (workflow_file(directory, 'resource-limiter.txt')).read_text(encoding='utf-8').strip()
     lexer = shlex.shlex(limiter, posix=True)
     lexer.whitespace_split = True
@@ -1116,7 +1117,8 @@ def copyable_solver_configurations(directory):
         card.update(build_mode='script' if build and build.get('mode') == 'script' else 'none',
                     build_source=str(build.get('source') or '') if build else '',
                     build_script=str(build.get('script') or '') if build else '',
-                    build_policy=build.get('build_policy', 'always') if build else 'always')
+                    build_policy=build.get('build_policy', 'always') if build else 'always',
+                    build_parallel=not build or build.get('build_parallel') is not False)
         result.append(card)
     return result
 
@@ -1154,6 +1156,7 @@ def copyable_limiter_configuration(directory):
         recipe, arguments = build_script(resource['script'])
         resource['script'] = shlex.join([str(recipe), *arguments])
     resource['build_policy'] = resource.get('build_policy') or 'always'
+    resource['build_parallel'] = entry.get('build_parallel') is not False
     if resource['mode'] in {'script', 'commands'} and not resource['artifact']:
         resource['artifact'] = str(limiter_path.relative_to(root))
     return {'invocation': invocation, 'resource': resource}
@@ -1191,7 +1194,7 @@ def duplicate(source, name):
             data['resources'] = [dict(root=str(build.root), source=str(build.source) if build.source else '',
                                       mode='script' if build.recipe else 'none',
                                       script=shlex.join([str(build.recipe),*build.arguments]) if build.recipe else '',
-                                      artifact=build.artifact or '', build_policy=build.build_policy)
+                                      artifact=build.artifact or '', build_policy=build.build_policy, **build.options())
                                  for build in read_builds(definition, check_paths=False)]
             data['resources'] = remap(data['resources'])
             data['building_file'] = str(destination / 'building.json')
@@ -1215,6 +1218,7 @@ def duplicate(source, name):
             if recipe:recipes.append(recipe)
             builds.append(dict(root=item['root'],source=item.get('source',''),recipe=recipe,arguments=list(arguments),
                                artifact=item.get('artifact',''),build_policy=item.get('build_policy','always'),
+                               **({'build_parallel': False} if item.get('build_parallel') is False else {}),
                                legacy=bool(recipe and not item.get('artifact'))))
         (destination/'building.json').write_text(json.dumps(builds,indent=2)+'\n',encoding='utf-8')
         text=makefile.read_text()

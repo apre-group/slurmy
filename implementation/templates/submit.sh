@@ -65,6 +65,10 @@ else
     echo 'Submission phase: Using prebuilt solver and resource limiter binaries'
 fi
 bash "$ASSETS/builds/run.sh"
+if (( ${BUILD_ONLY_DEFAULT:-0} )); then
+    echo 'Submission phase: Built and saved; no job was created'
+    exit 0
+fi
 
 # 2. Package declared resources and problems with their local path layout.
 echo 'Submission phase: Packaging inputs'

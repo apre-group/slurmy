@@ -121,6 +121,7 @@ html[data-theme="dark"] .steps li[data-state="invalid"] > button { color: #ff928
 
 .path-input-row { display: flex; align-items: center; gap: 12px; width: 100%; }
 .path-input-row input { flex: 1 1 auto; width: 100%; min-width: 0; }
+.path-input-row .shell-editor { flex: 1 1 auto; }
 .path-input-row .path-browse { flex: 0 0 auto; margin: 0; align-self: auto; white-space: nowrap; }
 .glob-row > .remove { flex: 0 0 auto; }
 .cluster-active-call { margin: 5px 0 10px 16px; font-size: 12px; }
@@ -551,8 +552,6 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 
 .job-attention {border-inline-start:3px solid var(--orange);padding:12px 16px}
 
-.eta-help-wrap {display:inline-block;position:relative;vertical-align:middle}
-.eta-help,html[data-color-theme] .eta-help {display:inline-flex;align-items:center;justify-content:center;width:1.25rem;height:1.25rem;padding:0;border:1px solid currentColor;border-radius:50%;background:var(--surface-2,var(--white));color:var(--ink);font-size:.8rem;font-weight:700;line-height:1;cursor:help}
 .eta-explanation {display:none;position:absolute;z-index:30;right:0;top:calc(100% + 8px);width:min(320px,70vw);padding:10px 12px;border-radius:var(--radius,7px);background:var(--dark);color:var(--sidebar-ink,#fff);box-shadow:0 4px 16px #0003;font-size:12px;font-weight:400;line-height:1.5;text-align:left;white-space:normal}
 .eta-help-wrap:hover .eta-explanation,.eta-help-wrap:focus-within .eta-explanation {display:block}
 
@@ -669,8 +668,9 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .problem-filename-selection > label:has(.problem-names-mode) { margin-bottom: 6px; }
 .prepared-batch-inspector > summary { gap: 12px; }
 
-.build-parallel-info {margin-bottom:12px;font-size:13px;color:var(--ink)}
-.build-parallel-help .eta-explanation {left:0;right:auto}
+.build-parallel-info {display:flex;align-items:center;gap:8px;margin-bottom:18px}
+.build-parallel-info label {flex-direction:row;align-items:center;gap:9px;margin:0}
+.build-parallel-info input {width:auto;flex:none;margin:0;accent-color:var(--green)}
 
 .problem-name-file-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
 .problem-name-file-list:empty { display: none; }

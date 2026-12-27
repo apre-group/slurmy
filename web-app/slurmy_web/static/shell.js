@@ -25,7 +25,7 @@ function shellEditor(textarea){
  textarea.addEventListener('input',refresh);textarea.addEventListener('scroll',()=>{overlay.scrollTop=textarea.scrollTop;overlay.scrollLeft=textarea.scrollLeft;});refresh();
  textarea.refreshShell=refresh;
 }
-function shellEditors(root=document){root.querySelectorAll('textarea[name="command"],textarea[name="limiter"],textarea[name="commands"]').forEach(shellEditor);}
+function shellEditors(root=document){root.querySelectorAll('textarea[name="command"],textarea[name="limiter"],textarea[name="commands"],textarea[name="build_script"],textarea[name="script"]').forEach(shellEditor);}
 document.addEventListener('DOMContentLoaded',()=>{
  shellEditors();
  document.querySelectorAll('pre[data-shell]').forEach(node=>highlightShell(node,node.textContent));

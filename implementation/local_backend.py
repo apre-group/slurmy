@@ -177,6 +177,7 @@ def prepare(workflow):
         if portable:
             bundled=REPO/'implementation/build/runsolver'
             builds=[build for build in builds if Path(build.get('root','')).resolve()!=bundled.resolve() and (Path(build.get('root',''))/build.get('artifact','')).resolve()!=limiter.resolve()]
+        if metadata['build_only']:builds=[build for build in builds if build.get('recipe') and build.get('build_policy')=='build-only']
         atomic_json(assets/'local-builds.json',builds)
         for name in files:
             if name.startswith('build-resource-'):
@@ -190,6 +191,8 @@ def prepare(workflow):
 
 
 def fingerprint(build):
+    # A build made by "Build and save" is reused by "Only build on first job or when source changes".
+    if build.get('build_policy')=='build-only':build={**build,'build_policy':'changed'}
     digest=hashlib.sha256(repr(build).encode())
     for base in sorted({Path(build.get('source') or build['root']),Path(build['recipe'])}):
         paths=[base] if base.is_file() else base.rglob('*')
@@ -199,19 +202,22 @@ def fingerprint(build):
     return digest.hexdigest()
 
 
+def others_running(job=None):
+    for item in jobs():
+        other=job_path(item['id'])
+        if other==job:continue
+        controller=alive(read_json(other/'controller.json'))
+        if any(controller or alive(active) for active in read_json(other/'local-state.json').get('active',{}).values()):return True
+    return False
+
+
 def reserve_build(job,state):
     if not any(build.get('recipe') for build in read_json(job/'local-builds.json',[])):return
     while True:
         if (job/'stop-requested').exists():raise ValueError('Local build stopped before it started.')
         with (root()/'.scheduler.lock').open('a+') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            occupied=False
-            for item in jobs():
-                other=job_path(item['id'])
-                if other==job:continue
-                controller=alive(read_json(other/'controller.json'))
-                if any(controller or alive(active) for active in read_json(other/'local-state.json').get('active',{}).values()):occupied=True;break
-            if not occupied:
+            if not others_running(job):
                 limits=settings()
                 state['active']={'build':dict(cores=[cpus[0] for cpus in list(cpu_groups().values())[:limits['max_cores']]],memory=limits['memory_mib'])}
                 atomic_json(job/'local-state.json',state)
@@ -229,6 +235,7 @@ def build_resources(job):
         if build.get('build_policy')=='changed' and artifact.is_file() and read_json(receipt).get('signature')==before:
             print(f'Reusing local build: {runtime}',flush=True);continue
         print(f'Building locally: {runtime}',flush=True)
+        cores=1 if build.get('build_parallel') is False else settings()['max_cores']
         recipe=Path(build['recipe'])
         if recipe.name.startswith('build-resource-') and (job/recipe.name).is_file():recipe=job/recipe.name
         context=Path(build.get('source') or build['root'])
@@ -237,15 +244,15 @@ def build_resources(job):
             inplace=context.resolve()==runtime.resolve()
             output=work if inplace else runtime
             environment={**os.environ,'SLURMY_BUILD_OUTPUT':str(output),'SLURMY_BUILD_WORK':str(work),'SLURMY_BUILD_SOURCE':str(work),
-                         'SLURM_CPUS_PER_TASK':str(settings()['max_cores']),'SLURMY_BUILD_CORES':str(settings()['max_cores']),
-                         'MAKEFLAGS':f'-j{settings()["max_cores"]}','CMAKE_BUILD_PARALLEL_LEVEL':str(settings()['max_cores'])}
+                         'SLURM_CPUS_PER_TASK':str(cores),'SLURMY_BUILD_CORES':str(cores),
+                         'MAKEFLAGS':f'-j{cores}','CMAKE_BUILD_PARALLEL_LEVEL':str(cores)}
             if os.access(recipe,os.X_OK):command=[str(recipe)]
             else:
                 with recipe.open('rb') as stream:first=stream.readline(4096)
                 interpreter=shlex.split(first[2:].decode().strip()) if first.startswith(b'#!') else ['bash']
                 command=[*interpreter,str(recipe)]
             command+=build.get('arguments',[])
-            logical=','.join(str(cpu) for cpus in list(cpu_groups().values())[:settings()['max_cores']] for cpu in cpus[:1])
+            logical=','.join(str(cpu) for cpus in list(cpu_groups().values())[:cores] for cpu in cpus[:1])
             process=subprocess.Popen(affinity_command(logical,command),cwd=work,env=environment,start_new_session=True)
             try:
                 while process.poll() is None:
@@ -301,6 +308,13 @@ def dispatch(workflow,name=None):
     metadata=read_json(assets/'metadata.json')
     if metadata.get('backend')!='local':raise ValueError('Prepare this workflow with the local backend before dispatching it.')
     if metadata.get('execution_platform',platform.system())!=platform.system():raise ValueError('Prepare these local batches again on this operating system before dispatching them.')
+    if metadata.get('build_only'):
+        if others_running():print('Submission waiting: for the running local jobs to finish before building',flush=True)
+        while others_running():time.sleep(.5)
+        print('Submission phase: Building dependencies on this computer',flush=True)
+        build_resources(assets)
+        print('Submission phase: Built and saved; no job was created',flush=True)
+        return None
     rows=[json.loads(line) for line in (assets/'manifest.jsonl').read_text().splitlines()]
     capacity=settings()
     for row in rows:

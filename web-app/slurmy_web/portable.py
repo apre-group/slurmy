@@ -425,7 +425,8 @@ def import_bundle(stream, name, selected_host=None):
                         resources=[dict(root=build['root'], source=build.get('source') or '',
                                         mode='script' if build.get('recipe') else 'none',
                                         script=shlex.join([build['recipe'],*build.get('arguments',[])]) if build.get('recipe') else '', artifact=build.get('artifact') or '',
-                                        build_policy=build.get('build_policy', 'always'))
+                                        build_policy=build.get('build_policy', 'always'),
+                                        **({'build_parallel': False} if build.get('build_parallel') is False else {}))
                                    for build in resources])
             data = workflows.resource_roles(data)
         if payload.get('problem_order') and data['mode']=='interactive':

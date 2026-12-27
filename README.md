@@ -216,10 +216,16 @@ list, and they are always saved and run in the order added. Each solver has:
   prefix, e.g. `cluster:/home/me/bin/swipl`.
 - **Environment variables (optional)**, e.g. `THREADS={{cores}}`.
 - **Build on the Cluster (optional)**: **No build — use the solver root as-is**,
-  or **Build on the cluster from source** with a source directory and a build
-  script. Slurmy runs the build in a SLURM job and copies the result back. With
-  **Build on every run?** the build runs for every job, or only on the first job
-  and when the source changes.
+  **Only build on first job or when source changes**, **Build for every job**,
+  or **Build and save (no job created)**. A build needs a **Source directory**
+  (blank uses the solver root) and an **Invocation**: the build script, followed
+  by its arguments. Slurmy runs the build in a SLURM job and copies the result
+  back. **Parallel build** gives it a whole CPU socket's cores; turn it off to
+  build with one core. With **Build and save**, the workflow's **Prepare &
+  dispatch job** button becomes **Build and save**: it builds only the solvers
+  set to that option, saves the results in their root directories, and creates
+  no job. Choose another option to run jobs again; **Only build on first job or
+  when source changes** reuses the saved build.
 - **Solver-Problem Pair Resources**: WC (wall-clock) limit, CPU limit (summed
   over cores), memory, physical cores and threads per core, and whether to
   dedicate whole CPU sockets or a whole node. A limit of 0 means no limit.
