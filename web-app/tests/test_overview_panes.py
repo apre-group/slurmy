@@ -30,7 +30,7 @@ class OverviewPaneTests(unittest.TestCase):
         with patch.object(web.workflows, 'migrate_user_runs'):
             client = web.create_app().test_client()
         example = web.workflows.REPO / 'workflows/example-workflows/example-vampire'
-        for path in ('/?host=local', '/workflows?host=local', f'/workflow?host=local&directory={example}'):
+        for path in ('/?host=local', '/workflows?host=local', '/jobs/example?host=local', f'/workflow?host=local&directory={example}'):
             self.assertIn('workflow-summary.js', client.get(path).get_data(as_text=True))
 
     @unittest.skipUnless(shutil.which('node'), 'Node is optional')

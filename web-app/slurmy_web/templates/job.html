@@ -2,7 +2,7 @@
 {% block page_heading %}{% endblock %}
 {% block title %}Job{% endblock %}
 {% block data %}data-page="job" data-job="{{ job_id }}"{% endblock %}
-{% block scripts %}<script type="module" src="{{ url_for('static', filename='outcome-3d.js') }}"></script><script defer src="{{ url_for('static', filename='job-batches.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ url_for('static', filename='outcome-3d.js') }}"></script><script defer src="{{ url_for('static', filename='job-batches.js') }}"></script><script defer src="{{ url_for('static', filename='workflow-summary.js') }}"></script>{% endblock %}
 {% block content %}
 <p id="job-attention" class="panel job-attention" role="status" hidden></p>
 <details id="submission-diagnostic" class="panel" hidden><summary>Submission Diagnostic</summary><pre id="submission-controller-log"></pre></details>

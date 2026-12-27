@@ -1,10 +1,10 @@
 'use strict';
 // Overview panes: hovering over a name for a moment shows an overview of it.
 // Workflows page: of the workflow. Jobs page: of the job, or of the workflow it came from.
-// A workflow's own page (1 · Jobs): of its jobs.
+// A workflow's own page (1 · Jobs): of its jobs. A job's page: of the workflow it came from.
 // The pane stays until a click outside it (or Escape, or Dismiss); Enter opens the workflow or job.
 (() => {
-  const NAMES = '.experiment-card h2 a, body[data-page="jobs"] #jobs-body :is(a.job-link, a.job-history-workflow), body[data-page="workflow"] #jobs-body a.job-link';
+  const NAMES = '.experiment-card h2 a, body[data-page="jobs"] #jobs-body :is(a.job-link, a.job-history-workflow), body[data-page="workflow"] #jobs-body a.job-link, #job-workflow-origin a';
   const HOVER_MS = 700, FRESH_MS = 30000;
   const node = (tag, text, cls) => { const item = document.createElement(tag); if (text !== undefined) item.textContent = text; if (cls) item.className = cls; return item; };
   const pane = node('div', undefined, 'workflow-summary panel');

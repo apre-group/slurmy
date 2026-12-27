@@ -326,7 +326,8 @@ over a segment for its outcome, count and percentage. Hovering over a job's name
 for a moment shows its Results Overview; selecting a status there opens the job
 with that status selected. Hovering over the workflow's name below it shows the
 workflow's overview, as on the Workflows page. A workflow's own **1 · Jobs** tab
-shows the same overview of its jobs. On a job's page:
+shows the same overview of its jobs. On a job's page, the workflow's name is below
+the job's name and works the same way, and:
 - **Stop** cancels the job's remaining SLURM tasks and keeps finished results.
 - **Resume** runs only the unfinished solver-problem pairs of a stopped job.
 - **Delete** always asks first, and offers two choices. **Move to recovery

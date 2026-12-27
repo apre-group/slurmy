@@ -596,7 +596,7 @@ async function fetchJob(fresh=false){
  const lastPage=Math.max(0,Math.ceil(data.matched/perPage)-1);if(taskPage>lastPage){taskPage=lastPage;syncTableUrl();scheduleRefresh();return;}
  syncTableUrl();
  showGitVersions(data.git_versions);
- const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory)origin.append(document.createTextNode('(from '),link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory})),document.createTextNode(')'));}
+ const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory){const workflow=link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory}));workflow.className='job-history-workflow';origin.append(workflow);}}
  {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}showPublishing(data.publishing);document.title=`${data.name} · Slurmy`;
   jobActionControls();
  text('#connection',refreshLabel(data));
