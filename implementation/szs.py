@@ -7,6 +7,7 @@ https://github.com/TPTPWorld/SZSOntologies/blob/master/SZS_Ontologies/SZS_Status
 Conversions use this bundled table offline; they never fetch values at runtime.
 """
 from __future__ import annotations
+import json
 import re
 import shlex
 
@@ -207,20 +208,34 @@ def execution_status(value):
     return ''
 
 
-def normalize_execution(current, value, return_code=''):
+def normalize_execution(current, value, custom=''):
+    """A pair's execution status, from its resource limits and its SZS status VALUE. The solver's
+    exit status never counts: without an SZS status the pair is unknown, unless the postprocessor
+    reported a CUSTOM status. Rows of older jobs, which did use the exit status, are corrected."""
     if current in {'time-limit','memory-limit','resource-limiter-error','worker-error','interrupted'}:
         return current
     target = execution_status(value)
-    if current == 'solver-error' and str(return_code).isdigit() and int(return_code) >= 128 and target in {'ok','counter-satisfiable','no-success'}:
-        return current
+    if not target and current in {'ok','solver-error'}:
+        return 'ok' if custom else 'unknown'
     return target or current
+
+
+def custom_status(row):
+    """The status its postprocessor reported for a result ROW, which need not be an SZS status."""
+    if row.get('postprocess_status'):
+        return row['postprocess_status']
+    try:
+        data = json.loads(row.get('postprocess_data') or '{}')
+    except (TypeError, ValueError):
+        return ''
+    return data.get('status') or '' if isinstance(data, dict) else ''
 
 
 def normalize_row(row):
     row = dict(row)
     row['szs_status'] = canonical(row.get('szs_status'))
     row['szs_output'] = data_form(row.get('szs_output'))
-    row['status'] = normalize_execution(row.get('status',''), row['szs_status'], row.get('return_code',''))
+    row['status'] = normalize_execution(row.get('status',''), row['szs_status'], custom_status(row))
     if base(row['szs_status']) in TIMEOUTS: row['timed_out'] = 'true'
     if base(row['szs_status']) == 'MemoryOut': row['memory_out'] = 'true'
     return row
@@ -264,10 +279,10 @@ function szs_canonical(value, compact, fields, n) {
     }
     return compact in SZS_NAME ? SZS_NAME[compact] : value
 }
-function szs_normalize(current, value, code, name, target) {
+function szs_normalize(current, value, custom, name, target) {
     if (current ~ /^(time-limit|memory-limit|resource-limiter-error|worker-error|interrupted)$/) return current
     name=szs_canonical(value); sub(/\\(.*/,"",name); target=SZS_EXEC[name]
-    if (current=="solver-error" && code+0>=128 && target ~ /^(ok|counter-satisfiable|no-success)$/) return current
+    if (target=="" && current ~ /^(ok|solver-error)$/) return custom!="" ? "ok" : "unknown"
     return target!="" ? target : current
 }
 function protect_csv(line, quoted, output, i, char) {

@@ -97,7 +97,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(row['postprocess_error'], 'diagnostic, with\nnewline')
         self.assertEqual(rows[1]['second'], '42')
         self.assertEqual(rows[2]['second'], '')
-        self.assertEqual(rows[2]['status'], 'ok')
+        self.assertEqual(rows[2]['status'], 'unknown')
 
     def test_raw_status_column_fallback_and_data_precedence(self):
         self.assertEqual(remote_export.RESULT_FIELDS[20], 'postprocess_status')

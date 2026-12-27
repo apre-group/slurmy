@@ -107,7 +107,12 @@ timed_out=false; memory_out=false; status=ok; complete=true; child=
 limiter_code=$code
 if [[ -f "$WATCHER_LOG" ]]; then
     child=$(sed -n 's/^Child status:[[:space:]]*//p' "$WATCHER_LOG" | tail -n 1)
-    [[ ! "$child" =~ ^[0-9]+$ ]] || code=$child
+    if [[ "$child" =~ ^[0-9]+$ ]]; then code=$child
+    else
+        # A solver that crashed has finished; one killed from outside (signal 9) has not.
+        signal=$(sed -n 's/^Child ended because it received signal[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$WATCHER_LOG" | tail -n 1)
+        if [[ -n "$signal" && "$signal" != 9 ]]; then child=$((128 + signal)); code=$child; fi
+    fi
 fi
 if [[ -f "$VAR_FILE" ]]; then
     timed_out=$(awk -F= '$1=="TIMEOUT" {print $2}' "$VAR_FILE")
@@ -187,11 +192,11 @@ esac
 if (( interrupted )); then status=interrupted; complete=false
 elif [[ "$memory_out" == true ]]; then status=memory-limit
 elif [[ "$timed_out" == true ]]; then status=time-limit
-elif (( code == 124 || code == 137 )); then status=worker-error; complete=false
-elif (( limiter_code != 0 )) && [[ -z "$child" ]]; then status=resource-limiter-error
-elif (( code >= 128 )); then status=solver-error
+elif [[ -z "$child" ]] && (( limiter_code == 124 || limiter_code == 137 )); then status=worker-error; complete=false
 elif [[ -n "$szs_kind" ]]; then status=$szs_kind
-elif (( code != 0 )); then status=solver-error
+elif [[ -z "$child" ]] && (( limiter_code != 0 )); then status=resource-limiter-error
+# The solver's exit status is recorded, but never decides the status.
+elif [[ -z "$postprocess_status" ]]; then status=unknown
 fi
 archive="batch_${BATCH_ID}_${stem}_${SLURM_JOB_ID:-local}_$(date +%s).tar.gz"
 tar -czf "$JOB_DIR/results/.$archive.tmp" -C "$work" .

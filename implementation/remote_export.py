@@ -179,7 +179,7 @@ def export(root: Path, task_ids: set[int] | None = None):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / '.lock').open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        wanted = signature(root, 'streams-v5', task_ids)
+        wanted = signature(root, 'streams-v6', task_ids)
         names = export_names(json.loads((root / 'metadata.json').read_text(encoding='utf-8')))
         if reusable(directory, names, wanted):
             return directory, names

@@ -140,7 +140,7 @@ def current_workflow_directory(value):
 
 def call_outcome(result):
     """Return the same display label and source used by the pie chart and call filter."""
-    fallback = {'ok': 'OK', 'time-limit': 'Time limit',
+    fallback = {'ok': 'Unknown', 'solver-error': 'Unknown', 'time-limit': 'Time limit',
                 'counter-satisfiable': 'CounterSatisfiable',
                 'memory-limit': 'Memory limit'}
     if result is None:
@@ -244,8 +244,6 @@ def pair_matrix(job):
                 code = szs.mnemonic(label) or label
             elif source == 'resource limiter':
                 code = LIMITER_CODES.get(label, label)
-            elif label == 'Solver error':
-                code = 'ERR'
             elif szs.mnemonic(label):
                 code = szs.mnemonic(label)
             else:
@@ -354,7 +352,7 @@ OUTCOME_PRIORITY = {('theorem', 'solver'): 0,
                     ('unsatisfiable', 'solver'): 3,
                     ('satisfiable', 'solver'): 4,
                     ('timeout', 'solver'): 5,
-                    ('solver error', 'execution'): 6,
+                    ('unknown', 'execution'): 6,
                     ('time limit', 'resource limiter'): 7,
                     ('memory limit', 'resource limiter'): 8,
                     ('resource limiter error', 'resource limiter'): 9,
@@ -542,7 +540,7 @@ def task_rows(job,task_ids=None):
         historical_node=(result.node if result else '') or (allocation.location if allocation and
                          not allocation.state.upper().startswith(('PENDING','PD')) and (result or allocation.state.upper().startswith(('RUNNING','COMPLETING'))) and allocation.location not in {'—','Unknown','(null)'} else '')
         if result:
-            state, wall = result_status(result) or result.status.replace('-', ' '), result.wall_seconds
+            state, wall = result_status(result) or ('Unknown' if result.status == 'unknown' else result.status.replace('-', ' ')), result.wall_seconds
             if not result_status(result) and result.status == 'interrupted':
                 state = 'Stopped'   # SZS Stopped (STP)
             elif not result_status(result) and result.status in {'resource-limiter-error', 'worker-error'}:

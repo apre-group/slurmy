@@ -136,7 +136,7 @@ def export(root: Path, task_ids: set[int] | None = None):
     names = (name + '_info.zip', name + '_output.zip')
     with (directory / '.lock').open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        wanted = remote_export.signature(root, 'starexec-zip-v1', task_ids)
+        wanted = remote_export.signature(root, 'starexec-zip-v2', task_ids)
         if remote_export.reusable(directory, names, wanted):
             return directory, names
         metadata, definitions, results, count = remote_export.load(root)

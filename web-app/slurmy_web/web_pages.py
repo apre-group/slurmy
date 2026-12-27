@@ -29,8 +29,7 @@ def table_label(label, source):
     """Short status name for column headings, e.g. "THM (solver)" or "TMO (limiter)"."""
     if label == 'Not finished':
         return 'INP'
-    code = ({'Time limit': 'TMO', 'Memory limit': 'MMO'}.get(label) if source == 'resource limiter' else
-            {'Solver error': 'ERR'}.get(label) if source == 'execution' else None)
+    code = ({'Time limit': 'TMO', 'Memory limit': 'MMO'}.get(label) if source == 'resource limiter' else None)
     name = code or szs.mnemonic(label) or label
     return name + (f' ({short_source(source)})' if source else '')
 

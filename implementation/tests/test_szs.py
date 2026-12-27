@@ -29,8 +29,14 @@ class SZSTests(unittest.TestCase):
             self.assertEqual(szs.normalize_execution('ok',value),'no-success')
         for value in ['ERR','OSE','INE','SYE','SEE','TYE','USM','USE','ICT','FVE']:
             self.assertEqual(szs.normalize_execution('ok',value),'solver-error')
-        self.assertEqual(szs.normalize_execution('interrupted','THM','143'),'interrupted')
-        self.assertEqual(szs.normalize_execution('solver-error','THM','143'),'solver-error')
+        self.assertEqual(szs.normalize_execution('interrupted','THM'),'interrupted')
+
+    def test_exit_status_never_decides_the_status(self):
+        for current in ('ok','solver-error'):
+            self.assertEqual(szs.normalize_execution(current,'THM'),'ok')
+            self.assertEqual(szs.normalize_execution(current,''),'unknown')
+            self.assertEqual(szs.normalize_execution(current,'','sat'),'ok')
+        self.assertEqual(szs.normalize_execution('time-limit',''),'time-limit')
 
     def test_assumptions_do_not_turn_an_unknown_answer_into_a_proof(self):
         value='ASS( TMO , THM )'

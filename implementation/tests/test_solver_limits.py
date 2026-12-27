@@ -14,7 +14,7 @@ TEMPLATES=Path(__file__).parent.parent/'templates'
 
 
 class SolverLimitTests(unittest.TestCase):
-    def run_pair(self, output, expected, code=1, stderr=False, computer_info=False, timestamp=False, info_exit=0, wall_limit=3, delay=0):
+    def run_pair(self, output, expected, code=1, stderr=False, computer_info=False, timestamp=False, info_exit=0, wall_limit=3, delay=0, signal=None):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             for name in ['calls/0','rootfs/runtime','results/index','progress']:(root/name).mkdir(parents=True)
@@ -36,7 +36,7 @@ sleep '''+str(delay)+'''
 '''+('[[ -f "$JOB_DIR/info-arguments" ]] || exit 99\n' if computer_info else '')+'''cp "$JOB_DIR/payload" "${'''+('SOLVER_STDERR_LOG' if stderr else 'SOLVER_LOG')+'''}"
 touch "$SOLVER_LOG" "$SOLVER_STDERR_LOG"
 printf 'TIMEOUT=false\\nMEMOUT=false\\nWCTIME=1.01\\nCPUTIME=0.9\\n' > "$VAR_FILE"
-printf 'Child status: '''+str(code)+'''\\n' > "$WATCHER_LOG"
+printf \''''+(f'Child ended because it received signal {signal} (SIGNAL)' if signal else f'Child status: {code}')+'''\\n' > "$WATCHER_LOG"
 exit '''+str(code)+'\n')
             result=subprocess.run(['bash',str(TEMPLATES/'call.sh'),'0','0'],env={**os.environ,'JOB_DIR':str(root)},capture_output=True,text=True,timeout=max(10,delay+10))
             self.assertEqual(result.returncode,0,result.stderr)
@@ -104,7 +104,16 @@ exit '''+str(code)+'\n')
         row=self.run_pair('% SZS status MemoryOut\n','memory-limit');self.assertEqual(row['memory_out'],'true')
         row=self.run_pair('% Termination reason: Memory limit\n','memory-limit');self.assertEqual(row['memory_out'],'true')
 
+    def test_exit_status_is_recorded_but_never_decides_the_status(self):
+        for code in (0,1,124,137,139):
+            with self.subTest(code=code):
+                row=self.run_pair('% start to proof\n','unknown',code=code)
+                self.assertEqual((row['return_code'],row['szs_status']),(str(code),''))
+                self.run_pair('% SZS status Theorem\n','ok',code=code)
+        # A crash ends the solver too: runsolver then names the signal instead of a status.
+        self.run_pair('Segmentation fault\n','unknown',code=139,signal=11)
+
     def test_unrelated_text_and_success_are_not_overridden(self):
-        self.run_pair('syntax error around Time limit\n','solver-error')
+        self.run_pair('syntax error around Time limit\n','unknown')
         row=self.run_pair('% Termination reason: Time limit\n% SZS status Theorem\n','ok',code=0)
         self.assertEqual(row['timed_out'],'false');self.assertEqual(row['szs_status'],'Theorem')

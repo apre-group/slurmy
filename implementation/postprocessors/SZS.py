@@ -46,8 +46,8 @@ ignored. Three names have a special meaning:
     display  A short text (at most 60 characters are shown) that the Solver-Problem Pairs table shows next to the status.
 
 Any other name (e.g. ``SZS data answer=sat``) is kept with the pair's results
-as extra data. If no status is printed, Slurmy falls back to what it knows
-from running the solver (e.g. time limit reached, or an error exit).
+as extra data. If no status is printed, the pair's status is the resource limit
+that was reached, if any, and otherwise Unknown. The solver's exit status is not used.
 
 A postprocessor should exit with status 0. A non-zero exit, or running longer
 than the postprocessor timeout set in the builder, is reported as a

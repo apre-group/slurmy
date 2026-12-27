@@ -274,6 +274,10 @@ A standalone three-letter code searches that exact status category, so `CTO`
 finds CPUTimeout without also matching the text of ContradictoryAxioms.
 Unknown future values are preserved, rather than treated as recognized success.
 
+Only an SZS status or a resource limit decides a pair's status; otherwise it is
+`Unknown`, with the source `execution`. The solver's exit status is recorded in
+`return_code` and never changes the status, also for results of older jobs.
+
 Finishing a solver-problem pair is separate from reporting an SZS Success.
 `GaveUp`, `Unknown`, `Incomplete` and other non-error NoSuccess answers finish
 the attempt but do not count as SZS success. Error statuses retain their precise

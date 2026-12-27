@@ -28,7 +28,7 @@ from typing import Any
 VERSION = "0.2.0"
 import site_config
 DEFAULT_HOST = site_config.ssh_host()
-NORMAL_TASK_RESULTS = {"ok", "time-limit", "memory-limit", "counter-satisfiable", "no-success", "resource-limit"}
+NORMAL_TASK_RESULTS = {"ok", "time-limit", "memory-limit", "counter-satisfiable", "no-success", "resource-limit", "unknown"}
 SLURM_ERROR_STATES = {
     "BOOT_FAIL",
     "DEADLINE",
@@ -185,7 +185,7 @@ __SZS_AWK__
                         suspect_archive[id] = value($15)
                     custom_status[id] = NF >= 21 ? value($21) : ""
                     szs[id] = szs_canonical(value($16))
-                    result_status[id] = szs_normalize(result_status[id], szs[id], value($4))
+                    result_status[id] = szs_normalize(result_status[id], szs[id], custom_status[id])
                     wall[id] = value($5)
                 }
                 END {
@@ -1023,7 +1023,7 @@ def parse_jsonl_results(payload: str) -> dict[int, ResultRecord]:
 def normalize_szs_result(result: ResultRecord) -> None:
     result.szs_status = canonical_szs(result.szs_status)
     result.szs_output = szs.data_form(result.szs_output)
-    result.status = szs.normalize_execution(result.status, result.szs_status, result.return_code)
+    result.status = szs.normalize_execution(result.status, result.szs_status, result_status(result))
 
 
 def summarize_results(job: JobSnapshot, results: dict[int, ResultRecord]) -> None:
@@ -1062,7 +1062,7 @@ def parse_summary(job: JobSnapshot, payload: str) -> None:
             key = (status, custom)
             job.outcome_counts[key] = job.outcome_counts.get(key, 0) + count
         elif len(fields) == 4 and fields[0] == "outcome":
-            key = (fields[1], szs.canonical(fields[2]))
+            key = (szs.normalize_execution(fields[1], fields[2]), szs.canonical(fields[2]))
             job.outcome_counts[key] = job.outcome_counts.get(key, 0) + int(fields[3])
         elif len(fields) == 3 and fields[0] == "unresolved":
             job.unresolved_counts[fields[1]] = int(fields[2])
@@ -1216,13 +1216,13 @@ def parse_snapshot(host: str, data: bytes) -> ClusterSnapshot:
         if job_id in summaries:
             parse_summary(job, summaries[job_id])
             for override in result_overrides.get(job_id, {}).values():
-                if job.status_counts.get('solver-error', 0):
-                    job.status_counts['solver-error'] -= 1
-                    if not job.status_counts['solver-error']:
-                        del job.status_counts['solver-error']
+                if job.status_counts.get('unknown', 0):
+                    job.status_counts['unknown'] -= 1
+                    if not job.status_counts['unknown']:
+                        del job.status_counts['unknown']
                     job.status_counts[override] = job.status_counts.get(override, 0) + 1
-                    if job.outcome_counts.get(('solver-error', ''), 0):
-                        job.outcome_counts[('solver-error', '')] -= 1
+                    if job.outcome_counts.get(('unknown', ''), 0):
+                        job.outcome_counts[('unknown', '')] -= 1
                         job.outcome_counts[(override, '')] = job.outcome_counts.get((override, ''), 0) + 1
         elif job_id in legacy_overviews:
             summarize_results(job, parse_jsonl_results(legacy_overviews[job_id]))
@@ -1280,7 +1280,7 @@ def parse_snapshot(host: str, data: bytes) -> ClusterSnapshot:
             for result in results.values():
                 normalize_szs_result(result)
             for task_id, override in result_overrides.get(job_id, {}).items():
-                if task_id in results and results[task_id].status == 'solver-error':
+                if task_id in results and results[task_id].status == 'unknown':
                     results[task_id].status = override
             job.results = results
             if results:

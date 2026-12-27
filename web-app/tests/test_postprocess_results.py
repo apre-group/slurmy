@@ -61,7 +61,7 @@ class PostprocessResultsTests(unittest.TestCase):
             fields=row();fields[17]=data;fields[20]=''
             result=parse_csv_results(csv_text(fields))[0]
             self.assertEqual(result.postprocess_data,{})
-            self.assertEqual(call_outcome(result),('OK','execution'))
+            self.assertEqual(call_outcome(result),('Unknown','execution'))
         fields=row();fields[17]='{}'
         self.assertEqual(call_outcome(parse_csv_results(csv_text(fields))[0]),('sat','solver'))
         record=parse_jsonl_results(json.dumps({'task_id':0,'complete':True,'status':'ok','postprocess_data':{'status':'unsat'},'postprocess_error':'oops'}))[0]

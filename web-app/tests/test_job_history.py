@@ -33,7 +33,7 @@ class JobHistoryTests(unittest.TestCase):
         outcomes=history_outcomes(job)
         self.assertEqual(sum(item['count'] for item in outcomes), 10)
         self.assertEqual(outcomes[0]['count'], 9)
-        self.assertIn(dict(label='Solver error', source='execution', count=1),outcomes)
+        self.assertIn(dict(label='Unknown', source='execution', count=1),outcomes)
 
     def test_legacy_summary_and_missing_metadata(self):
         job=self.job();job.completed=3;job.status_counts={'ok':2,'time-limit':1}
@@ -47,12 +47,13 @@ class JobHistoryTests(unittest.TestCase):
         output=io.StringIO();writer=csv.writer(output,quoting=csv.QUOTE_ALL)
         def row(task,status,complete,szs):
             fields=['']*17;fields[0:4]=[str(task),str(complete).lower(),status,'0'];fields[4]='1';fields[15]=szs;writer.writerow(fields)
-        row(0,'solver-error',False,'');row(0,'ok',True,'Theorem');row(1,'solver-error',True,'Timeout');row(2,'interrupted',False,'')
+        row(0,'solver-error',False,'');row(0,'ok',True,'Theorem');row(1,'solver-error',True,'Timeout');row(2,'interrupted',False,'');row(3,'solver-error',True,'');row(4,'ok',True,'')
         payload=subprocess.run(['awk','-F,',expression],input=output.getvalue(),capture_output=True,text=True,check=True).stdout
         job=self.job();parse_summary(job,payload)
-        self.assertEqual(job.completed,2)
-        self.assertEqual(job.outcome_counts,{('ok','Theorem'):1,('time-limit','Timeout'):1})
-        self.assertEqual(history_outcomes(job)[0]['count'],8)
+        self.assertEqual(job.completed,4)
+        self.assertEqual(job.outcome_counts,{('ok','Theorem'):1,('time-limit','Timeout'):1,('unknown',''):2}) # The exit status does not count.
+        self.assertEqual(job.issue_count,1) # Only the interrupted pair.
+        self.assertEqual(history_outcomes(job)[0]['count'],6)
 
     def test_bar_segments_tooltips_and_unfinished_marker(self):
         script = r'''

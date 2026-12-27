@@ -135,7 +135,7 @@ def supervise(command, *, cwd=None, environment=None, cpu_limit=0, wall_limit=0,
     if combined is not None and add_eof:
         combined.write((f'{cpu:.6f}/{wall:.6f}\t' if timestamp else '').encode()+b'EOF\n');combined.flush()
     return dict(return_code=process.returncode if process.returncode>=0 else 128-process.returncode,
-                status=reason or ('ok' if process.returncode==0 else 'solver-error'),
+                status=reason or 'ok',
                 wall_seconds=wall,cpu_seconds=cpu,user_seconds=user,system_seconds=system,
                 cpu_usage_percent=100*cpu/wall if wall else 0,
                 max_memory_kib=math.ceil(peak_rss/1024),max_virtual_memory_kib=math.ceil(peak_vm/1024),
@@ -219,7 +219,7 @@ def run_pair(job,row,batch_id,cancel=lambda:False):
             if paths['WATCHER_LOG'].is_file():
                 for line in paths['WATCHER_LOG'].read_text(errors='replace').splitlines():
                     if line.startswith('Child status:') and line.split(':',1)[1].strip().isdigit():
-                        metrics['return_code']=int(line.split(':',1)[1]);metrics['status']='ok' if metrics['return_code']==0 else 'solver-error'
+                        metrics['return_code']=int(line.split(':',1)[1])
             if paths['VAR_FILE'].is_file():values=dict(line.split('=',1) for line in paths['VAR_FILE'].read_text().splitlines() if '=' in line and not line.startswith('#'))
             for key,field in [('CPUTIME','cpu_seconds'),('WCTIME','wall_seconds'),('MAXRSS','max_memory_kib'),('MAXVM','max_virtual_memory_kib')]:
                 if values.get(key):metrics[field]=float(values[key])
@@ -241,7 +241,8 @@ def run_pair(job,row,batch_id,cancel=lambda:False):
         canonical=szs.canonical(data.get('status',''));output=szs.data_form(data.get('output',''))
         if not szs.mnemonic(canonical):canonical=''
         if not szs.data_mnemonic(output):output=''
-        if metrics['status'] not in {'interrupted','time-limit','memory-limit'} and canonical and not (metrics['status']=='solver-error' and metrics['return_code']>=128):metrics['status']=szs.execution_status(canonical) or metrics['status']
+        # The solver's exit status is recorded, but never decides the status.
+        metrics['status']=szs.normalize_execution(metrics['status'],canonical,data.get('status',''))
         result={**metrics,'task_id':task,'complete':not solver_interrupted,'task_key':row['task_key'],
                 'szs_status':canonical,'szs_output':output,'postprocess_data':json.dumps(data),
                 'postprocess_return_code':post_code,'postprocess_error':post_error,'postprocess_status':data.get('status',''),

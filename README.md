@@ -227,7 +227,9 @@ list, and they are always saved and run in the order added. Each solver has:
   The default **SZS postprocessor** reads `SZS status` lines from the solver's
   output, so solvers that print them (as TPTP solvers do) need nothing else. The
   first valid [SZS status](https://szs.tptp.org/) counts; lines with any other
-  value are ignored.
+  value are ignored. A pair without an SZS status that did not reach a resource
+  limit is Unknown (UNK); the solver's exit status is recorded but does not
+  affect the status.
   `implementation/postprocessors/SMT.py` handles SMT-LIB `sat`/`unsat` output,
   and `implementation/postprocessors/TermComp.py` handles Termination and
   Complexity Competition answers (`YES`, `NO`, `MAYBE`, `WORST_CASE(…)`), with
