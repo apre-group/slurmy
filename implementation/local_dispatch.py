@@ -59,7 +59,7 @@ def rpc(host, message):
 
 def remote_action(host, script, args, emit=False):
     """Run file operations over SSH, but service live scheduler checks over REST."""
-    import base64
+    import base64, gzip
     helper = """import json,os,sys
 with os.fdopen(os.dup(3),'w') as stream:
  stream.write('SLURMY_SCHEDULER_RPC '+json.dumps(dict(argv=sys.argv[1:]))+'\\n');stream.flush()
@@ -68,10 +68,15 @@ sys.stdout.write(result['stdout']);sys.stderr.write(result['stderr']);sys.exit(r
 """
     encoded = base64.b64encode(helper.encode()).decode()
     prefix = "exec 3>&1 4<&0;\n" + "function slurmy_rpc() { python3 -c "+shlex.quote("import base64;exec(base64.b64decode("+repr(encoded)+"))")+" \"$@\"; };\n" + "squeue() { slurmy_rpc squeue \"$@\"; }; scancel() { slurmy_rpc scancel \"$@\"; };\n"
-    command = shlex.join(['timeout','--signal=TERM','--kill-after=5','150','env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',prefix+script,'slurmy-action',*args])
+    # The script comes first on stdin, as one line: with the files Resume updates it is longer than
+    # Linux allows for a command argument (128 KiB). The replies of slurmy_rpc follow it.
+    bootstrap = 'IFS= read -r script && script=$(printf %s "$script" | base64 -d | gzip -dc) || exit 1; eval "$script"'
+    command = shlex.join(['timeout','--signal=TERM','--kill-after=5','150','env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',bootstrap,'slurmy-action',*args])
     process = subprocess.Popen(['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,command],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     lines=[]
     try:
+        try: process.stdin.write(base64.b64encode(gzip.compress((prefix+script).encode())).decode()+'\n');process.stdin.flush()
+        except OSError: pass  # No connection: what ssh prints says why.
         for line in process.stdout:
             if line.startswith(PREFIX):
                 try: response=rpc(host,json.loads(line[len(PREFIX):]))
@@ -86,7 +91,9 @@ sys.stdout.write(result['stdout']);sys.stderr.write(result['stderr']);sys.exit(r
             process.terminate()
             try:process.wait(timeout=5)
             except subprocess.TimeoutExpired:process.kill();process.wait()
-        process.stdin.close();process.stdout.close()
+        try:process.stdin.close()
+        except OSError:pass
+        process.stdout.close()
 
 
 def lock_path(host, job_id):
