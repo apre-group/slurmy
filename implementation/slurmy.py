@@ -21,9 +21,9 @@ import sys
 import tarfile
 import szs
 from typing import Sequence
+from version import version
 from slurmy_archives import expand_axiom_pattern, expand_axiom_source, tptp_collection_root, TPTP_DEFAULT_ROOT, TPTP_ROOT
 
-VERSION = "1.0.0"
 COLUMNS = ("solver_name", "command", "solver_directory", "problem", "wc_limit", "cpu_limit", "mem_limit", "cores",
            "threads_per_core", "cpus", "exclusive_cpu", "exclusive_node", "omit_cpu_limit", "omit_wc_limit", "omit_mem_limit", "environment", "postprocessor_mode", "postprocessor_directory", "postprocessor_command", "postprocessor_timeout")
 RESULT_COLUMNS = ("task_id", "complete", "status", "return_code", "wall_seconds",
@@ -475,7 +475,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         (assets / "plans").mkdir()
         (assets / "builds").mkdir()
         active_builds, build_only = builds_to_run(builds)
-        metadata = {"slurmy_version": VERSION, "build_only": build_only, "workflow_directory": str(jobpairs.parent), "task_count": len(tasks), "batch_count": len(batches),
+        metadata = {"slurmy_version": version(), "build_only": build_only, "workflow_directory": str(jobpairs.parent), "task_count": len(tasks), "batch_count": len(batches),
                     "batch_size": batch_size, "pair_order": pair_order, "local_calls_materialized": materialize_calls, "result_columns": RESULT_COLUMNS,
                     "planned_batch_tasks": [[t["task_id"] for t in batch] for batch in batches],
                     "batch_policy": "one solver-problem pair at a time per batch; all orderings group by matching core, socket, thread and sharing requests; batches may mix solver configurations",

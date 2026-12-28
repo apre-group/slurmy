@@ -141,7 +141,8 @@ class WorkflowAuditTests(unittest.TestCase):
         problem = self.root/'case[1]?.p'; problem.write_text('cnf(a,axiom,p).')
         data = workflows.decisions(self.directory); data['globs'] = [str(self.root/'case*.p')]
         workflows.save(data, self.directory)
-        with patch.object(portable.subprocess, 'run', side_effect=AssertionError('No SSH allowed')):
+        with patch.object(portable.subprocess, 'run', side_effect=AssertionError('No SSH allowed')), \
+                patch('git_versions._git', return_value=None):
             with portable.export_bundle(self.directory, 'testcluster') as archive:
                 destination, _ = portable.import_bundle(archive, 'imported')
             data = workflows.decisions(destination)

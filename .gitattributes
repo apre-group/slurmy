@@ -1,0 +1,2 @@
+# GitHub fills in the version when it makes an archive of a release.
+implementation/version.py export-subst
