@@ -31,6 +31,11 @@ def contract_path(value):
     return SLURMY_PREFIX + value[len(root) + 1:] if value.startswith(root + '/') else value
 
 
+def contract_text(text):
+    """A message with the paths inside Slurmy that it mentions as slurmy:…"""
+    return re.sub(r'(?<![\w./~-])' + re.escape(str(REPO)) + '/', SLURMY_PREFIX, text)
+
+
 def _first_word(value, change):
     match = _FIRST_WORD.match(value)
     if not match:

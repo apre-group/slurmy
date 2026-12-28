@@ -13,7 +13,7 @@ class GitVersionsPanelTests(unittest.TestCase):
         function = source[source.index('let shownGitVersions=null;'):source.index('\nasync function fetchJobs(')]
         program = '''const assert=require('assert');
 const make=text=>({text:text||'',children:[],append(...n){this.children.push(...n);},replaceChildren(...n){this.children=n;},get all(){return this.text+this.children.map(c=>c.all??c).join('|');}});
-const el=(tag,text)=>make(text),panel=make(),body=make(),$=id=>id==='#job-git-versions'?panel:body;
+const slurmyPath=value=>value,el=(tag,text)=>make(text),panel=make(),body=make(),$=id=>id==='#job-git-versions'?panel:body;
 ''' + function + '''
 showGitVersions(undefined);assert.equal(panel.hidden,true);
 showGitVersions([{kind:'solver',name:'LEO-II',commit:'0123456789abcdef',tag:'v1',branch:'main',changes:true,repository:'https://example.org/x.git'},

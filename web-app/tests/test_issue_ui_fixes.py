@@ -11,6 +11,7 @@ WEB = Path(__file__).resolve().parents[1] / 'slurmy_web'
 class IssueUIFixTests(unittest.TestCase):
     def test_generated_files_have_descriptive_order_and_preserve_file_actions(self):
         env = Environment(loader=FileSystemLoader(WEB/'templates'))
+        env.filters['slurmy_path'] = str
         template = env.from_string((WEB/'templates/experiment.html').read_text().replace("{% extends 'base.html' %}", ''))
         names = ['workflow.json','solver-problem-pairs.csv','solvers.csv','problem-globs.txt','axiom-globs.txt','problem-selection.json','building.json','resource-limiter.txt','Makefile']
         html = template.render(files=dict.fromkeys(names,'[]'), directory='/users/demo', base='/users/', name='demo', host='testcluster',

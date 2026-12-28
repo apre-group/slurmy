@@ -20,7 +20,7 @@
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </head>
-<body data-host="{{ host }}" {% block data %}{% endblock %}>
+<body data-host="{{ host }}" data-repo-root="{{ repo }}" {% block data %}{% endblock %}>
 <script id="szs-catalog" type="application/json">{{ (szs_catalog or {})|tojson }}</script>
 <aside class="sidebar">
   <a class="brand" href="{{ url_for('index', host=host) }}"><img src="/logo.svg" alt="">Slurmy<span>LOCAL WORKSPACE</span></a>

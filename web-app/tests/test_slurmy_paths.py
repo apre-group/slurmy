@@ -33,6 +33,16 @@ class SlurmyPathTests(unittest.TestCase):
         self.assertEqual(short['_previous_directories'], data['_previous_directories'])
         self.assertEqual(slurmy_paths.expand(short), {**data, 'limiter': data['limiter'].replace("'", '')})
 
+    def test_pages_and_messages_show_the_short_form(self):
+        from slurmy_web.app import create_app
+        client = create_app().test_client()
+        example = next(path for path in sorted((REPO / 'workflows/example-workflows').iterdir()) if (path / 'Makefile').is_file())
+        page = client.get('/workflow', query_string=dict(directory=str(example), host='testcluster')).get_data(as_text=True)
+        self.assertIn(f'title="{example}">slurmy:workflows/example-workflows/{example.name}</p>', page)
+        self.assertIn('Relative paths start from <code>slurmy:', client.get('/new?host=testcluster').get_data(as_text=True))
+        self.assertEqual(slurmy_paths.contract_text(f'Not an existing file: {REPO}/a.p, /x{REPO}/a.p'),
+                         f'Not an existing file: slurmy:a.p, /x{REPO}/a.p')
+
     def test_executable_must_not_use_the_prefix(self):
         with self.assertRaisesRegex(ValueError, 'relative to the folder above'):
             workflows.validate_solver_command('slurmy:x/run', str(REPO), False, 'local')

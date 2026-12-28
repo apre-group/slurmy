@@ -1,4 +1,6 @@
 'use strict';
+// A path inside the local Slurmy folder as slurmy:…, for display.
+function slurmyPath(value){const root=document.body.dataset.repoRoot+'/';return String(value??'').startsWith(root)?'slurmy:'+String(value).slice(root.length):value;}
 // Small, dependency-free highlighter for displayed shell commands and editable recipes.
 // Tokens are always inserted as text nodes: workflow commands are untrusted input.
 function highlightShell(node, source) {

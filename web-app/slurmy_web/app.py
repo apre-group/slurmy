@@ -705,6 +705,8 @@ def create_app():
         response.headers['Cache-Control'] = 'no-store'
         return response
 
+    app.add_template_filter(slurmy_paths.contract_path, 'slurmy_path')
+
     @app.errorhandler(Exception)
     def error(exc):
         if isinstance(exc, HTTPException):
@@ -715,7 +717,7 @@ def create_app():
             app.logger.exception('Request failed')
             code, message = 500, 'Unexpected error. See web-app/.state/server.log.'
         if request.path.startswith('/api/'):
-            return jsonify(error=message), code
+            return jsonify(error=slurmy_paths.contract_text(str(message))), code
         selected_host = (request.args.get('host') or 'local') if 'host' in request.args else site_config.ssh_host()
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', selected_host):
             selected_host = 'local'
@@ -931,7 +933,7 @@ def create_app():
 
     def page(template, **kwargs):
         session.setdefault('csrf', secrets.token_hex(32))
-        return render_template(template, host=host(), csrf=session['csrf'], local_platform=__import__('platform').system(),
+        return render_template(template, host=host(), csrf=session['csrf'], repo=str(REPO), local_platform=__import__('platform').system(),
                                tptp_version=TPTP_DEFAULT_VERSION, tptp_default_root=TPTP_DEFAULT_ROOT,
                                site_partition=site_config.get('partition'), site_rest_url=site_config.get('rest_url'),
                                site_rest_version=site_config.get('rest_api_version'),
@@ -1181,7 +1183,7 @@ def create_app():
     @app.get('/new')
     def new():
         existing = sorted(path.name for path in workflows.USER_RUNS.iterdir() if (path / 'Makefile').is_file()) if workflows.USER_RUNS.is_dir() else []
-        return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=None, editing=False,
+        return page('new.html', base=str(workflows.BASE), initial=None, editing=False,
                     known_hardware=known_hardware(), existing_names=existing)
 
     @app.get('/api/solver-configurations')
@@ -1243,7 +1245,7 @@ def create_app():
             data['limiter'] = workflows.copyable_limiter_configuration(path)['invocation']
             data['limiter_mode'] = 'inline'
             data['limiter_file'] = ''
-        return page('new.html', base=str(workflows.BASE), repo=str(REPO), initial=data,
+        return page('new.html', base=str(workflows.BASE), initial=data,
                     editing=True, directory=str(path), known_hardware=known_hardware(),
                     counts=workflow_counts(path))
 
@@ -1486,9 +1488,9 @@ def create_app():
         value = (request.get_json(silent=True) or {}).get('root')
         if not isinstance(value, str) or not value.strip() or '\x00' in value or len(value) > 4096:
             raise ValueError('Enter a folder for the downloads.')
-        root = Path(value.strip()).expanduser()
+        root = Path(slurmy_paths.expand_path(value.strip())).expanduser()
         if not root.is_absolute():
-            raise ValueError('Enter an absolute path (starting with / or ~).')
+            raise ValueError('Enter an absolute path (starting with / or ~), or a slurmy: path.')
         if root.exists() and not root.is_dir():
             raise ValueError(f'{root} is a file, not a folder.')
         job = job_snapshot(job_id)

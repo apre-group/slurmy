@@ -259,6 +259,8 @@ function jobActionControls(){
  for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-web-pages','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction);
 }
 function lockWorkflowActions(locked){if(page!=='workflow')return;for(const id of ['prepare','submit','submit-only','submit-menu-toggle']){const control=$('#'+id);if(control)control.disabled=locked;}}
+// Slurmy's own messages about downloads and prepared files; other output stays exactly as it was printed.
+function shortLogPaths(log){const root=document.body.dataset.repoRoot+'/';return log.split('\n').map(line=>/^(Downloaded |No new results |Local directory: |Prepared )/.test(line)?line.replace(root,'slurmy:'):line).join('\n');}
 function operationVisibility(){const pane=$('#operation');pane.hidden=operationHidden;const reopen=$('#show-operation');if(reopen)reopen.hidden=!currentOperationId||!operationHidden;}
 function updateOperationLog(value){
  const log=$('#operation-log');if(!log||log.textContent===value)return;
@@ -270,7 +272,7 @@ function updateOperationLog(value){
 async function watchOperation(id){
   clearTimeout(operationTimer);currentOperationId=id;operationVisibility();sessionStorage.setItem('slurmy-operation',id);
   try{
-    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',`${op.phase} · ${op.state}`);updateOperationLog(op.log||'Starting…');
+    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',`${op.phase} · ${op.state}`);updateOperationLog(shortLogPaths(op.log||'Starting…'));
     const match=op.log.match(/Slurmy job ID: ([A-Za-z0-9._-]+)/);
     $('#submitted-link')?.remove();
     if(match&&['prepare and dispatch SLURM job','dispatch prepared SLURM job'].includes(op.label)){announceJob(match[1],op.requested_name);if($('#jobs-body'))renderJobs();const node=link('View submitted job →','/jobs/'+encodeURIComponent(match[1])+'?'+params({}));node.id='submitted-link';$('#operation').append(node);refresh();}
@@ -533,7 +535,7 @@ function showGitVersions(records){
   const files=Number.isFinite(record.files)?` (${record.files.toLocaleString()} file${record.files===1?'':'s'})`:'';
   const row=el('tr'),commit=el('code',String(record.commit||'').slice(0,12));commit.title=record.commit||'';
   const cell=content=>{const td=el('td');td.append(content);return td;};
-  const where=el('span',record.repository||record.folder||'','path');where.title=record.folder||'';
+  const where=el('span',record.repository||slurmyPath(record.folder||''),'path');where.title=record.folder||'';
   row.append(cell(record.kind==='solver'?record.name:(record.kind==='axioms'?'Axioms':'Problems')+files),cell(commit),cell(record.tag||record.branch||'—'),
    cell(record.changes===true?'Yes':record.changes===false?'No':'Unknown'),cell(where));
   return row;
@@ -553,13 +555,13 @@ function pairHeading(task){
  return parts.filter(Boolean).join(' · ');
 }
 async function openOutput(task){
- const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;showPairHeading(task);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${task.directory}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
+ const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=false;showPairHeading(task);highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command||'Unavailable for this older job'}\nWorking directory: ${slurmyPath(task.directory)}`);$('#command').hidden=false;text('#output-info',task.problem);text('#output-text','Loading saved output…');selectedOutput=null;
  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/output/${task.id}?`+params({}));selectedOutput=data;if($('#stream').value==='solver_combined'&&!data.streams.solver_combined?.exists)$('#stream').value='solver';renderOutput();}catch(error){text('#output-text',error.message);}
 }
 async function openDiagnostic(task){
  const panel=$('#call-output');showOutputDialog(panel);$('#stream').closest('label').hidden=true;
  text('#output-title',`Solver-Problem Pair ${task.id} · Batch Diagnostic`);
- highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command}\nWorking directory: ${task.directory}`);
+ highlightShell($('#command'),`Solver command: ${task.command}\nLimiter command: ${task.limiter_command}\nWorking directory: ${slurmyPath(task.directory)}`);
  $('#command').hidden=false;text('#output-info',task.reason);
  text('#output-text',task.diagnostic||'No SLURM log is available for this batch yet.');
  selectedOutput=null;
@@ -672,7 +674,7 @@ $('#sync-web-pages')?.addEventListener('click',async event=>{closeSyncMenu();con
   // Optionally publish them with the user's own command and repeat time (both remembered per workflow), now and,
   // with a repeat time, again every so often until the job finishes.
   const key='slurmy-web-pages-copy:'+(jobData?.directory||jobData?.name||document.body.dataset.job);let saved=result.publish_command||'';if(!saved)try{saved=localStorage.getItem(key)||'';}catch{}
-  const answer=await SlurmyDialog.text({title:'Web Pages Saved',message:`Saved ${result.files.slice(0,-1).join(', ')} and ${result.files.at(-1)} in ${result.directory}. Open them in any web browser; they work without Slurmy. To publish them, enter a command that copies them from that folder to your web server, e.g. scp * user@server:public_html/results.`,
+  const answer=await SlurmyDialog.text({title:'Web Pages Saved',message:`Saved ${result.files.slice(0,-1).join(', ')} and ${result.files.at(-1)} in ${slurmyPath(result.directory)}. Open them in any web browser; they work without Slurmy. To publish them, enter a command that copies them from that folder to your web server, e.g. scp * user@server:public_html/results.`,
    acceptLabel:'Publish',cancelLabel:'Close',input:{label:'Publish command',value:saved,placeholder:'scp * user@server:public_html/results',maxLength:1000,code:true,empty:'Enter a publish command, or choose Close.'},
    number:{label:'Repeat export and publish every (seconds)',value:result.repeating?.interval||result.publish_repeat||0,help:'0 means no repeat. Otherwise at least 60; repeating stops when the job finishes, or when you publish again with 0.',validate:value=>value&&value<60?'Repeat every 0 seconds (no repeat) or at least 60.':''}});
   if(answer){
@@ -697,7 +699,7 @@ $('#publish-stop')?.addEventListener('click',async()=>{try{await api(`/api/jobs/
 async function showDownloadFolder(){
  const button=$('#sync');if(!button||!document.body.dataset.job)return null;
  try{const info=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/download-folder?`+params({}));
-  button.title=`Download to ${info.root}/standard/${info.folder}`;return info;}catch{return null;}
+  button.title=`Download to ${slurmyPath(info.root)}/standard/${info.folder}`;return info;}catch{return null;}
 }
 $('#sync-folder')?.addEventListener('click',async event=>{closeSyncMenu();const control=event.currentTarget;
  const info=await showDownloadFolder();if(!info)return;
@@ -706,14 +708,14 @@ $('#sync-folder')?.addEventListener('click',async event=>{closeSyncMenu();const 
   if(picked.cancelled)return;if(picked.path)chosen=picked.path;}catch{}
  if(!chosen){
   chosen=await SlurmyDialog.text({title:'Download Folder',
-   message:`Downloads of this job go to TOP/standard/${info.folder} (and TOP/debug/…, TOP/starexec/…, TOP/web-pages/… for the other kinds). After choosing another folder, the next download there is a full one. The default is ${info.default}.`,
-   acceptLabel:'Use this folder',input:{label:'Top-level download folder (TOP)',value:info.root,maxLength:4096,code:true,
-    validate:value=>/^(\/|~)/.test(value.trim())?'':'Enter an absolute path (starting with / or ~).'}});
+   message:`Downloads of this job go to TOP/standard/${info.folder} (and TOP/debug/…, TOP/starexec/…, TOP/web-pages/… for the other kinds). After choosing another folder, the next download there is a full one. The default is ${slurmyPath(info.default)}.`,
+   acceptLabel:'Use this folder',input:{label:'Top-level download folder (TOP)',value:slurmyPath(info.root),maxLength:4096,code:true,
+    validate:value=>/^(\/|~|slurmy:)/.test(value.trim())?'':'Enter an absolute path (starting with / or ~), or a slurmy: path.'}});
   if(chosen===null)return;
  }
  try{const result=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/download-folder?`+params({}),{root:chosen});
   await showDownloadFolder();
-  notice(result.root===info.root?`Downloads still go to ${result.root}.`:`Downloads now go to ${result.root}/standard/${result.folder} (and its debug, starexec and web-pages folders); the next download is a full one.`);}
+  notice(result.root===info.root?`Downloads still go to ${slurmyPath(result.root)}.`:`Downloads now go to ${slurmyPath(result.root)}/standard/${result.folder} (and its debug, starexec and web-pages folders); the next download is a full one.`);}
  catch(error){notice(error.message);}
 });
 if(document.body.dataset.page==='job')showDownloadFolder();
