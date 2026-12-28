@@ -58,7 +58,13 @@ def order_jobpairs(rows: list[dict], order: str) -> list[dict]:
     return result
 
 
+# Paths inside the local Slurmy folder can be written slurmy:workflows/…, and then survive moving it.
+SLURMY_PREFIX = 'slurmy:'
+
+
 def path_at(value: str, base: Path) -> Path:
+    if value.startswith(SLURMY_PREFIX):
+        value, base = value[len(SLURMY_PREFIX):].lstrip('/'), REPO
     path = Path(os.path.expanduser(value))
     return Path(os.path.abspath(path if path.is_absolute() else base / path))
 

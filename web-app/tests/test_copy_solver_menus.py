@@ -26,7 +26,7 @@ class CopySolverMenuTests(unittest.TestCase):
 
     def test_solvers_to_copy_are_sorted_like_the_solver_list(self):
         source = (Path(__file__).parents[1] / 'slurmy_web/static/builder.js').read_text()
-        self.assertIn("copyChoices=(data.configurations||[]).sort((a,b)=>compareSolverNames(", source)
+        self.assertIn("copyChoices=shortPaths(data.configurations||[]).sort((a,b)=>compareSolverNames(", source)
 
 
 if __name__ == '__main__':

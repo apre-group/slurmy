@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from slurmy import read_builds
-from . import workflows
+from . import slurmy_paths, workflows
 from .workflow_paths import ALIASES, workflow_file, canonical_name
 
 FILES = ('workflow.json', 'solver-problem-pairs.csv', 'solvers.csv', 'problem-globs.txt', 'problem-selection.json', 'axiom-globs.txt',
@@ -133,7 +133,7 @@ def replace(directory, name, content, progress=None):
             for filename, body in files.items():
                 target = directory / filename
                 stage = target.with_name('.' + target.name + '.slurmy-new')
-                stage.write_text(body, encoding='utf-8'); stage.replace(target)
+                stage.write_text(slurmy_paths.contract_file(filename, body), encoding='utf-8'); stage.replace(target)
                 if target.suffix == '.sh': target.chmod(0o755)
             # Drop obsolete derivatives and prevent dispatching stale prepared input.
             for filename in set(FILES) | set(ALIASES.values()) | {'submit.sh'}:

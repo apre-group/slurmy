@@ -17,7 +17,7 @@ class BrowseDirectoryTests(unittest.TestCase):
         program = '''const assert=require('assert');
 const saved={'slurmy-last-browser-directory':'/packages/Old'},browserLocationKey='slurmy-last-browser-directory';
 const localStorage={getItem:k=>saved[k]??null,setItem:(k,v)=>{saved[k]=v;}};
-let nativePickerUnavailable=false,reply;const api=async()=>reply;
+const fullPath=x=>x.replace('slurmy:','/s/'),shortPath=x=>x;let nativePickerUnavailable=false,reply;const api=async()=>reply;
 ''' + memory + pick + '''
 (async()=>{
 assert.equal(startDirectory('solver_directory'),'/packages/Old');

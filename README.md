@@ -249,7 +249,11 @@ Instead of adding solvers one by one, an existing `solvers.csv` or
 (every file in an archive is a problem). Each source has **Browse local…** and
 **Browse cluster…**. An absolute path always shows where it is: `local:` on your
 computer or `cluster:` on the cluster. The browsers fill this in; a path typed
-without it is local. Problems on the cluster, such as a TPTP library there (the site
+without it is local. In every field for a file or folder on your computer,
+`slurmy:` means the Slurmy folder, e.g. `slurmy:workflows/my-problems/*.p`. Slurmy
+writes paths inside its folder that way, on screen and in the saved files, so
+workflows still work after the folder is moved or copied to another computer.
+Problems on the cluster, such as a TPTP library there (the site
 file's `tptp_root`), are never uploaded. **Select and Order Specific
 Filenames (optional)** restricts a source to listed problem names, typed in or
 read from files; with files, **Show the N problem names** lists the names read,

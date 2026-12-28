@@ -19,7 +19,7 @@ import tempfile
 import time
 
 from slurmy import order_jobpairs, path_at, read_pairs, read_builds, read_axioms
-from . import workflows
+from . import slurmy_paths, workflows
 from .workflow_paths import workflow_file
 from slurmy_archives import tptp_collection_root, TPTP_DEFAULT_ROOT, TPTP_COLLECTION_BASES
 import site_config
@@ -437,6 +437,7 @@ def import_bundle(stream, name, selected_host=None):
             data.update(globs=[glob.escape(path) for path in ordered],problem_selections=[Path(path).name for path in ordered],_problem_order=ordered)
         data.pop('host',None)
         (staging/'workflow.json').write_text(json.dumps(data, indent=2))
+        slurmy_paths.contract_files(staging)
         # mkdir is the atomic name claim; never replace an existing workflow.
         destination.mkdir()
         try:

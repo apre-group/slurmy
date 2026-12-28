@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from slurmy_archives import expand_cluster_tptp_many, expand_cluster_paths_many
 import problem_selection
+from . import slurmy_paths
 from .workflow_paths import ALIASES, workflow_file
 
 import csv
@@ -18,7 +19,7 @@ import tempfile
 import threading
 import time
 
-from slurmy import COLUMNS, PAIR_ORDERS, generate, nonnegative, order_jobpairs, path_at, positive, read_builds, read_pairs
+from slurmy import COLUMNS, PAIR_ORDERS, SLURMY_PREFIX, generate, nonnegative, order_jobpairs, path_at, positive, read_builds, read_pairs
 from slurmy_archives import expand_axiom_pattern, expand_axiom_source, expand_problem_pattern, expand_cluster_tptp
 from check_threads import check_requested
 
@@ -259,6 +260,8 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
         raise ValueError('Enter a solver executable in the command.')
     executable = words[0]
     on_cluster = executable.startswith(CLUSTER_PREFIX)
+    if executable.startswith(SLURMY_PREFIX):
+        raise ValueError('slurmy: is for folders and files, not for the executable: write it relative to the folder above, for example ./solver.')
     if on_cluster:
         executable = executable[len(CLUSTER_PREFIX):]
         if not executable:
@@ -370,6 +373,7 @@ def validate_postprocessor_command(command, directory, allowed_roots=(), allow_e
     from slurmy import render
     render(command or '', {key:'value' for key in ('stdout','stderr','solver','problem','cpu_limit','wc_limit','cores','cpus','mem_limit','mem_limit_mib')})
     result = validate_solver_command(command, directory)
+    directory = slurmy_paths.expand_path(directory)
     root = Path(directory).resolve()
     if not isinstance(allowed_roots, (list, tuple)):
         raise ValueError('Postprocessor runtime resources must be a list of directories.')
@@ -428,7 +432,7 @@ def saved_selections(data):
 
 
 def specification(data, destination_override=None, progress=None):
-    data = dict(data)
+    data = slurmy_paths.expand(dict(data))
     if not isinstance(data.get('get_computer_info', True), bool):
         raise ValueError('Computer information setting must be true or false.')
     data.setdefault('get_computer_info', True)
@@ -681,7 +685,7 @@ def write_definitions(source, files, destination=None):
         for filename, body in files.items():
             original = source / filename
             prepared = stage / filename
-            prepared.write_text(body, encoding='utf-8')
+            prepared.write_text(slurmy_paths.contract_file(filename, body), encoding='utf-8')
             if original.exists(): shutil.copymode(original, prepared)
             if prepared.suffix == '.sh': prepared.chmod(0o755)
         if destination != source:
@@ -702,7 +706,7 @@ def write_definitions(source, files, destination=None):
 
 
 def save(data, destination=None, progress=None):
-    data = dict(data)
+    data = slurmy_paths.expand(dict(data))
     if '_created_at' not in data:
         data['_created_at'] = time.time()
     destination, files, count = specification(data, destination, progress)
@@ -735,7 +739,7 @@ def relocate_paths(value, source, destination):
 
 def rename_and_save(data, source, progress=None):
     """Validate, rename, and update a workflow while retaining its former paths."""
-    data = dict(data)
+    data = slurmy_paths.expand(dict(data))
     manifest = definition_path(source)
     saved = json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
     data['_created_at'] = saved.get('_created_at', source.stat().st_ctime)
@@ -781,8 +785,10 @@ def rename_workflow(source,name):
     data=remap(data);data['name']=name
     data['_previous_directories']=list(dict.fromkeys([*data.get('_previous_directories',[]),old]))
     path_pattern=re.compile(re.escape(old.lstrip('/').encode())+rb'''(?=[/\x00\s\x22\x27]|$)''')
+    inside_pattern=re.compile(re.escape(slurmy_paths.contract_path(old).encode())+rb'''(?=[/\x00\s\x22\x27]|$)''')
     def rewrite(body):
-        return path_pattern.sub(lambda _:new.lstrip('/').encode(),body)
+        body=path_pattern.sub(lambda _:new.lstrip('/').encode(),body)
+        return inside_pattern.sub(lambda _:slurmy_paths.contract_path(new).encode(),body)
     candidates=[path for path in source.iterdir() if path.is_file() and not path.is_symlink()
                 and (path.name=='Makefile' or path.suffix in {'.json','.jsonl','.csv','.txt','.mk','.sh'})]
     assets=source/'submit.sh.files'
@@ -795,7 +801,7 @@ def rename_workflow(source,name):
         body=path.read_bytes();changed=rewrite(body)
         if changed!=body:updates[path.relative_to(source)]=(body,changed)
     manifest=source/'workflow.json'
-    updates[Path('workflow.json')]=(manifest.read_bytes() if manifest.is_file() else None,(json.dumps({key:value for key,value in data.items() if key!='host'},indent=2,sort_keys=True)+'\n').encode())
+    updates[Path('workflow.json')]=(manifest.read_bytes() if manifest.is_file() else None,(json.dumps(slurmy_paths.contract({key:value for key,value in data.items() if key!='host'}),indent=2,sort_keys=True)+'\n').encode())
     # Bundles contain the same shell files as calls/, and must move with them.
     import io
     import tarfile
@@ -1022,7 +1028,7 @@ def decisions(directory, check_paths=True):
     """Load saved builder decisions, reconstructing older workflows when necessary."""
     manifest = definition_path(directory)
     if manifest.is_file():
-        data = json.loads(manifest.read_text(encoding='utf-8'))
+        data = slurmy_paths.expand(json.loads(manifest.read_text(encoding='utf-8')))
         data['name'] = directory.name
         data['postprocessor'] = workflow_postprocessor(data, directory, check_paths=False)
         for row in data.get('configurations', []):
@@ -1234,6 +1240,7 @@ def duplicate(source, name):
         for filename,key in [('problem-globs.txt','globs'),('axiom-globs.txt','axiom_globs')]:
             if workflow_file(source, filename).is_file():
                 (destination/filename).write_text('\n'.join(data.get(key,[]))+'\n',encoding='utf-8')
+        slurmy_paths.contract_files(destination)
     except Exception:
         shutil.rmtree(destination)
         raise

@@ -876,6 +876,14 @@ appear as `cluster:` paths when opened in the editor. Remote problems are used i
 place, while selected custom axioms are assembled on the cluster. Portable
 workflow downloads include selected remote files so imports can use local copies.
 
+Local paths inside the Slurmy folder are saved as `slurmy:` paths, relative to that
+folder. `path_at()` in `slurmy.py` resolves them, so the command-line tools accept
+them too; `web-app/slurmy_web/slurmy_paths.py` writes them. They are used in
+`workflow.json`, `building.json`, `solvers.csv`, `solver-problem-pairs.csv`,
+`problem-globs.txt`, `axiom-globs.txt` and `resource-limiter.txt`, but not in solver
+commands, environment variables or Bash build commands. Absolute and relative paths
+work as before. Slurmy 1.1.0 and earlier cannot read `slurmy:` paths.
+
 ## Making a Release
 
 Slurmy's version is its latest GitHub release; there is no version number to edit.

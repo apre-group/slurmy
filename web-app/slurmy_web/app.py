@@ -36,7 +36,7 @@ import site_config
 from .monitor import RemoteCollector, summarize_results, ResultRecord, result_status
 from .cluster import fetch_status
 from .launcher import web_version
-from . import workflows
+from . import slurmy_paths, workflows
 from .local_runtime import python_environment, workflow_environment
 from .recovery_watch import RecoveryWatch
 from .snapshot_cache import SnapshotCache
@@ -1112,7 +1112,7 @@ def create_app():
                 chosen = []
             files = [str(part.get('name') or Path(part.get('path', '')).name) for part in (name_files[index] if index < len(name_files) and isinstance(name_files[index], list) else [])
                      if isinstance(part, dict)] if index < len(modes) and modes[index] == 'files' else []
-            return dict(source=source, selected=len(chosen), name_files=[name for name in files if name and name != 'Saved names'])
+            return dict(source=slurmy_paths.contract_path(source), selected=len(chosen), name_files=[name for name in files if name and name != 'Saved names'])
         return jsonify(name=path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name,
                        example=path.parent != workflows.USER_RUNS, created=created_label(path),
                        solver_count=counts.get('solvers'), problem_count=counts.get('problems'),
@@ -1120,7 +1120,7 @@ def create_app():
                        more_solvers=max(0, len(data.get('configurations') or []) - 12),
                        problems=[problem_source(index, source) for index, source in enumerate(globs[:6])], more_problems=max(0, len(globs) - 6),
                        explicit_pairs=data.get('mode') == 'jobpairs',
-                       axioms=list(data.get('axiom_globs') or [])[:4],
+                       axioms=slurmy_paths.contract({'axiom_globs': list(data.get('axiom_globs') or [])[:4]})['axiom_globs'],
                        limiter=limiter_name, partition=data.get('partition') or '', max_tasks=max_tasks_label(data),
                        account=data.get('account') or '', reservation=data.get('reservation') or '',
                        batch_size=data.get('batch_size') or '', pair_order=data.get('pair_order') or '',
@@ -2031,8 +2031,7 @@ def create_app():
     @app.post('/api/browse-path')
     def browse_path():
         data = request.get_json() or {}
-        path = Path(data.get('directory') or workflows.BASE).expanduser()
-        path = (workflows.BASE / path).resolve() if not path.is_absolute() else path.resolve()
+        path = workflows.path_at(str(data.get('directory') or workflows.BASE), workflows.BASE).resolve()
         if not path.is_dir():
             raise ValueError(f'Not an existing directory: {path}')
         try:
