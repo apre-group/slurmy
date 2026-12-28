@@ -56,13 +56,15 @@
       if (!index) { const th = node('th', label); th.rowSpan = rows.length; tr.append(th); }
       const td = node('td'); for (const [text, cls] of cells) td.append(node(cls ? 'small' : 'span', text, cls)); tr.append(td); sources.append(tr);
     });
+    // As in the editor: absolute paths show whether they are on this computer or on the cluster.
+    const located = source => document.body.dataset.host !== 'local' && /^[/~]/.test(source) ? 'local:' + source : source;
     const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
     if (data.explicit_pairs) sourceRows('Problems', [[['From an explicit solver-problem pairs file.']]]);
     else if (data.problems.length) sourceRows('Problems', [
-      ...data.problems.map(problem => [[problem.source], ...(problem.selected ? [[`${plural(problem.selected, 'problem')} selected, in the order given` + (problem.name_files.length ? ` (names from ${problem.name_files.join(', ')})` : '') + '.', 'workflow-summary-selection']] : [])]),
+      ...data.problems.map(problem => [[located(problem.source)], ...(problem.selected ? [[`${plural(problem.selected, 'problem')} selected, in the order given` + (problem.name_files.length ? ` (names from ${problem.name_files.join(', ')})` : '') + '.', 'workflow-summary-selection']] : [])]),
       ...(data.more_problems ? [[[`… and ${plural(data.more_problems, 'more source')}`]]] : [])]);
     else sourceRows('Problems', [[['No problem sources yet.']]]);
-    sourceRows('Axioms', data.axioms.length ? data.axioms.map(source => [[source]]) : [[['None']]]);
+    sourceRows('Axioms', data.axioms.length ? data.axioms.map(source => [[located(source)]]) : [[['None']]]);
     pane.append(sources);
     const settings = node('table', undefined, 'workflow-summary-settings workflow-summary-group');
     row(settings, 'Limiter', data.limiter);

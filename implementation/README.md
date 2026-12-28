@@ -865,15 +865,14 @@ retain the effective processor and any solver overrides.
 Cluster Problem and Axiom Paths
 ------------------------------
 
-Each source in the workflow editor has a Local/Cluster choice. Cluster sources
-use ordinary absolute paths, including globs, and the browser can navigate any
+In the workflow editor an absolute source path starts with `local:` or `cluster:`.
+Cluster sources use ordinary absolute paths, including globs, and the browser can navigate any
 directory your SSH account can access. The default collection is
 `TPTP-v10.0.0` in the site file's `tptp_root`. Local browsing still uses your own computer.
 
 The saved text files tag cluster globs as `cluster:/absolute/path` to distinguish
-them from local paths. The editor adds/removes that tag automatically; do not
-type it in the path field. Existing `tptp://` workflows remain supported and
-appear as absolute paths when opened in the editor. Remote problems are used in
+them from local paths, which have no tag there. Existing `tptp://` workflows remain supported and
+appear as `cluster:` paths when opened in the editor. Remote problems are used in
 place, while selected custom axioms are assembled on the cluster. Portable
 workflow downloads include selected remote files so imports can use local copies.
 

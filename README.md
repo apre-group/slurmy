@@ -247,9 +247,9 @@ Instead of adding solvers one by one, an existing `solvers.csv` or
 
 **3 · Problems.** **Problem Sources** are paths, globs, or ZIP/tar archives
 (every file in an archive is a problem). Each source has **Browse local…** and
-**Browse cluster…**: the browser you choose decides whether the problems are on
-your computer or on the cluster (when typing, prefix the path with `local:` or
-`cluster:`). Problems on the cluster, such as a TPTP library there (the site
+**Browse cluster…**. An absolute path always shows where it is: `local:` on your
+computer or `cluster:` on the cluster. The browsers fill this in; a path typed
+without it is local. Problems on the cluster, such as a TPTP library there (the site
 file's `tptp_root`), are never uploaded. **Select and Order Specific
 Filenames (optional)** restricts a source to listed problem names, typed in or
 read from files; with files, **Show the N problem names** lists the names read,

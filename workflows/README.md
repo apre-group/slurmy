@@ -161,9 +161,9 @@ and retained when a stopped job resumes. CLI workflows can set
 
 To use only problems that are already on the cluster, add cluster sources and no
 local ones. Each problem source has **Browse local…** and **Browse cluster…**
-buttons; the browser you pick from decides where the source lives. Choose a file,
-or select a directory to form an editable recursive `/**/*.p` glob. When typing a
-path instead, prefix it with `cluster:` or `local:`. The older
+buttons, which mark the path with `local:` or `cluster:`. Choose a file,
+or select a directory to form an editable recursive `/**/*.p` glob. A path
+typed without a mark is local. The older
 `tptp://TPTP-v10.0.0/Problems/AGT/*.p` form is still accepted and means
 `TPTP-v10.0.0/Problems/AGT/*.p` in the site file's `tptp_root`. A shared TPTP problem uses
 its version's axiom library unless custom axioms or `SLURMY_TPTP_ROOT` override
