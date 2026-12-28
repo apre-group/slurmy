@@ -31,6 +31,12 @@ def label() -> str:
     return f'{later[1]} + {later[2]} commit{"" if later[2] == "1" else "s"}' if later else text
 
 
+def tag() -> str:
+    """The latest release's git tag, e.g. v1.1.0, or ''."""
+    text = re.sub(r'-\d+-g[0-9a-f]+$', '', version())
+    return '' if text == UNRELEASED else 'v' + text
+
+
 def revision() -> str:
     """The short commit identifier, or ''."""
     if not ARCHIVE_REVISION.startswith('$'):

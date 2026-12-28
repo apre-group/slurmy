@@ -698,6 +698,8 @@ def create_app():
     @app.after_request
     def headers(response):
         response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        if request.path == '/about':  # Only this page asks GitHub, for the release's title.
+            response.headers['Content-Security-Policy'] += "; connect-src 'self' https://api.github.com"
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'same-origin'
         response.headers['Cache-Control'] = 'no-store'
@@ -1248,7 +1250,7 @@ def create_app():
     @app.get('/about')
     def about():
         import version
-        return page('about.html', version=version.label(), revision=version.revision())
+        return page('about.html', version=version.label(), revision=version.revision(), release_tag=version.tag())
 
     @app.get('/logo.svg')
     def logo():

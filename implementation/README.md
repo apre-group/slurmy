@@ -885,10 +885,14 @@ On GitHub choose **Releases → Draft a new release**, enter a new tag such as
 notes, and publish. Then run `git fetch --tags` in your own clone, or `git pull`.
 
 `implementation/version.py` reads the version from the git tags, and counts the
-commits made after the release, e.g. "1.1.0 + 3 commits". It is shown on the About
-page and recorded with each job as `slurmy_version`. In a `.zip` or `.tar.gz` from
-GitHub, which has no tags, git fills in the version when it makes the archive (see
-`.gitattributes`). Without either, the version is "unreleased".
+commits made after the release, e.g. "1.1.0 + 3 commits". It is shown on the
+About page and recorded with each job as `slurmy_version`. The About page also
+shows the release's title, which it asks GitHub for; without a connection the
+title last seen is shown, or none.
+
+In a `.zip` or `.tar.gz` from GitHub, which has no tags, git fills in the
+version when it makes the archive (see `.gitattributes`). Without either, the
+version is "unreleased".
 
 ## Notes on the Web App's Internals
 

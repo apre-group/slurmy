@@ -1,6 +1,8 @@
 """About credits and version information need no cluster connection or git install."""
 import _bootstrap  # noqa: F401
 from pathlib import Path
+import shutil
+import subprocess
 import unittest
 from unittest.mock import patch
 import version
@@ -34,7 +36,34 @@ class AboutTests(unittest.TestCase):
 
     def test_version_is_the_latest_release_and_counts_later_commits(self):
         for tag,shown in [('v1.1.0','1.1.0'),('v1.1.0-1-ga6f1e32','1.1.0 + 1 commit'),('v2.0.0-rc1-12-ga6f1e32','2.0.0-rc1 + 12 commits'),('','unreleased')]:
-            with patch('git_versions._output',return_value=tag):self.assertEqual(version.label(),shown)
+            with patch('git_versions._output',return_value=tag):
+                self.assertEqual(version.label(),shown)
+                self.assertEqual(version.tag(),{'':'','v1.1.0-1-ga6f1e32':'v1.1.0','v2.0.0-rc1-12-ga6f1e32':'v2.0.0-rc1'}.get(tag,tag))
+
+    def test_only_the_about_page_may_ask_github_for_the_release_title(self):
+        with patch('git_versions._output',side_effect=lambda top,command,*rest:'v1.1.0-3-ga6f1e32' if command=='describe' else 'a6f1e32'):
+            response=self.client.get('/about')
+        self.assertIn('data-tag="v1.1.0" hidden',response.text);self.assertIn('release-title.js',response.text)
+        self.assertLess(response.text.index('id="release-title"'),response.text.index('Version <code>'))
+        self.assertIn("connect-src 'self' https://api.github.com",response.headers['Content-Security-Policy'])
+        self.assertNotIn('github',self.client.get('/workflows').headers['Content-Security-Policy'])
+
+    @unittest.skipUnless(shutil.which('node'),'Node is optional')
+    def test_release_title_is_remembered_and_never_required(self):
+        script=(Path(__file__).parents[1]/'slurmy_web/static/release-title.js').read_text()
+        program='''const assert=require('assert'),vm=require('vm'),script=process.argv[1];
+async function run(fetch,saved={}){const line={dataset:{tag:'v1.1.0'},hidden:true,textContent:''};
+ vm.runInNewContext(script,{document:{getElementById:()=>line},localStorage:{getItem:k=>saved[k]??null,setItem:(k,v)=>{saved[k]=v;}},fetch});
+ await new Promise(r=>setTimeout(r,5));return [line.hidden,line.textContent];}
+(async()=>{const saved={},reply=(name,ok=true)=>async url=>{assert(url.endsWith('/releases/tags/v1.1.0'));return {ok,json:async()=>({name})};},offline=async()=>{throw Error('offline');};
+assert.deepEqual(await run(offline,saved),[true,'']);
+assert.deepEqual(await run(reply('A <b>title</b>'),saved),[false,'A <b>title</b>']);
+assert.deepEqual(await run(offline,saved),[false,'A <b>title</b>']);
+assert.deepEqual(await run(reply('',false),saved),[false,'A <b>title</b>']);
+assert.deepEqual(await run(reply('v1.1.0'),{}),[true,'']);
+})().catch(e=>{console.error(e);process.exit(1);});'''
+        result=subprocess.run(['node','-e',program,script],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
 
     def test_archive_from_github_has_its_version_without_git(self):
         with patch('git_versions._output',side_effect=AssertionError),patch.object(version,'ARCHIVE_VERSION','v1.1.0'),patch.object(version,'ARCHIVE_REVISION','a6f1e32'):

@@ -684,6 +684,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .sidebar-footer-link > img { width: 18px; height: 18px; object-fit: contain; flex: none; }
 .about-identity { display: flex; align-items: center; gap: 24px; }
 .about-identity > img { flex: none; }
+.release-title { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
 @media (max-width: 520px) { .about-identity { align-items: flex-start; gap: 16px; } .about-identity > img { width: 56px; height: 56px; } }
 
 .problem-name-file-list li { cursor:grab; touch-action:none; }
