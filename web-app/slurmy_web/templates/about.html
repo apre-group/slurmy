@@ -4,11 +4,72 @@
 {% block scripts %}<script defer src="{{ url_for('static', filename='release-title.js') }}"></script>{% endblock %}
 {% block content %}
 <section class="panel" data-collapsible-ready="true">
-  <div class="about-identity"><img src="/logo.svg" alt="Slurmy logo" width="96" height="96"><div><p id="release-title" class="release-title" data-tag="{{ release_tag }}" hidden></p><p>Version <code>{{ version }}</code>{% if revision %} · revision <code>{{ revision }}</code>{% endif %}</p><p class="muted">Define solver workflows, run them on a SLURM cluster, and inspect their results.</p></div></div>
+<table class="about-table" role="presentation">
 
-  <h2>Credits</h2>
-  <a href="https://www.tuwien.at/" target="_blank" rel="noopener noreferrer"><img src="{{ url_for('static', filename='tu-wien.svg') }}" alt="TU Wien" width="96" height="96"></a>
-  <p>Developed by <a href="https://github.com/jackeown" target="_blank" rel="noopener noreferrer">Jack McKeown</a>.</p>
-  <p>With thanks to <a href="https://www.it.tuwien.ac.at/en/services/network-and-servers/datalab" target="_blank" rel="noopener noreferrer">TU Wien dataLAB</a> for cluster infrastructure, and to <a href="https://www.forsyte.tuwien.ac.at/" target="_blank" rel="noopener noreferrer">FORSYTE</a> and <a href="https://apre-group.github.io/" target="_blank" rel="noopener noreferrer">APRe</a>.</p>
+  <!-- 1. Slurmy. release-title.js adds the title of the release. -->
+  <tr>
+    <td class="about-image"><img src="/logo.svg" alt="Slurmy logo" width="96" height="96"></td>
+    <td>
+      <h2>Slurmy</h2>
+      <p>Define solver workflows, run them on a SLURM cluster, and see their results.</p>
+      <p>Version <code>{{ version }}</code>{% if revision %} · revision <code>{{ revision }}</code>{% endif %}<span id="release-title" data-tag="{{ release_tag }}" hidden></span></p>
+    </td>
+  </tr>
+
+  <!-- 2. The developers -->
+  <tr>
+    <td class="about-image"><img src="{{ url_for('static', filename='about/developers.png') }}" alt="The developers" width="96" height="96"></td>
+    <td>
+      <h2>Developers</h2>
+      <p>Slurmy was developed by
+         <a href="https://github.com/jackeown" target="_blank" rel="noopener noreferrer">Jack McKeown</a> and
+         <a href="https://www.tptp.org/" target="_blank" rel="noopener noreferrer">Geoff Sutcliffe</a>.</p>
+    </td>
+  </tr>
+
+  <!-- 3. APRe -->
+  <tr>
+    <td class="about-image"><a href="https://apre-group.github.io/" target="_blank" rel="noopener noreferrer"><img src="{{ url_for('static', filename='about/apre.png') }}" class="about-light" alt="APRe" width="96" height="96"></a></td>
+    <td>
+      <h2>APRe</h2>
+      <p>Slurmy was developed in the
+         <a href="https://apre-group.github.io/" target="_blank" rel="noopener noreferrer">Automated Program Reasoning (APRe)</a>
+         group, led by Laura Kovács. The group works on theory and tools for proving properties of programs automatically.</p>
+    </td>
+  </tr>
+
+  <!-- 4. FORSYTE -->
+  <tr>
+    <td class="about-image"><a href="https://www.forsyte.tuwien.ac.at/" target="_blank" rel="noopener noreferrer"><img src="{{ url_for('static', filename='about/forsyte.png') }}" class="about-light" alt="FORSYTE"></a></td>
+    <td>
+      <h2>FORSYTE</h2>
+      <p>APRe is hosted by
+         <a href="https://www.forsyte.tuwien.ac.at/" target="_blank" rel="noopener noreferrer">FORSYTE</a>,
+         the Formal Methods in Systems Engineering research unit of the Faculty of Informatics at TU Wien.</p>
+    </td>
+  </tr>
+
+  <!-- 5. dataLAB -->
+  <tr>
+    <td class="about-image"><a href="https://www.it.tuwien.ac.at/en/services/network-and-servers/datalab" target="_blank" rel="noopener noreferrer"><img src="{{ url_for('static', filename='about/datalab.png') }}" alt="TU Wien dataLAB" width="40" height="40"></a></td>
+    <td>
+      <h2>dataLAB</h2>
+      <p>With thanks to
+         <a href="https://www.it.tuwien.ac.at/en/services/network-and-servers/datalab" target="_blank" rel="noopener noreferrer">TU Wien dataLAB</a>,
+         the research computing platform of TU Wien's Campus IT, for the cluster infrastructure and support.</p>
+    </td>
+  </tr>
+
+  <!-- 6. TU Wien -->
+  <tr>
+    <td class="about-image"><a href="https://www.tuwien.at/" target="_blank" rel="noopener noreferrer"><img src="{{ url_for('static', filename='about/tu-wien.svg') }}" alt="TU Wien" width="96" height="96"></a></td>
+    <td>
+      <h2>TU Wien</h2>
+      <p><a href="https://www.tuwien.at/" target="_blank" rel="noopener noreferrer">TU Wien</a>,
+         "where we dare to reason", is the home of APRe, FORSYTE and dataLAB.</p>
+    </td>
+  </tr>
+
+</table>
 </section>
 {% endblock %}
