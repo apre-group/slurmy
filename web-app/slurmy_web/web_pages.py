@@ -67,7 +67,7 @@ def summary_data(outcomes):
     return dict(statuses=statuses, solvers=solvers, counts=counts, times=times)
 
 
-def matrix_data(matrix, problem_name):
+def matrix_data(matrix, problem_name, problem_path):
     """The Solver-Problem Pairs table: every problem and solver, with cells as [kind index, CPU, WC], followed by
     the postprocessor's display text if it reported one."""
     kinds, index = [], {}
@@ -91,17 +91,17 @@ def matrix_data(matrix, problem_name):
     for kind in kinds:
         if kind['outcome'] not in outcomes:
             outcomes.append(kind['outcome'])
-    return dict(problems=[dict(path=path, name=problem_name(path)) for path in matrix['problems']],
+    return dict(problems=[dict(path=problem_path(path), name=problem_name(path)) for path in matrix['problems']],
                 solvers=list(matrix['solvers']), kinds=kinds, rows=rows,
                 outcomes=[dict(label=label, source=source, name=full_label(label, source)) for label, source in outcomes])
 
 
-def write_pages(directory: Path, job_name, job_id, outcomes, matrix, problem_name, counts, running=False, view=None):
+def write_pages(directory: Path, job_name, job_id, outcomes, matrix, problem_name, problem_path, counts, running=False, view=None):
     """Write both pages into DIRECTORY and return their paths."""
     directory.mkdir(parents=True, exist_ok=True)
     directory.chmod(0o755)
     now = datetime.now()
-    summary, pairs = summary_data(outcomes), matrix_data(matrix, problem_name)
+    summary, pairs = summary_data(outcomes), matrix_data(matrix, problem_name, problem_path)
     # The data's fingerprint tells whether anything changed since the last save; if not, the
     # pages keep the earlier "last changed" time, and viewers' pages do not reload.
     digest = hashlib.sha256(json.dumps([summary, pairs, bool(running), job_name, counts], sort_keys=True).encode()).hexdigest()[:24]

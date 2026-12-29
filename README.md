@@ -377,8 +377,9 @@ A job's page updates while the job runs.
   ordered by decreasing Success count, ties by average time. It can be sorted,
   searched by problem name or path, filtered and paged, and downloaded with
   **Download as CSV**. **Show full paths** shows each problem's full path instead
-  of its file name. Unfinished pairs show as `INP` with their queued, pending or
-  running state.
+  of its file name, marked `local:`, `cluster:` or `slurmy:` as in the workflow
+  editor. Unfinished pairs show as `INP` with their queued, pending or running
+  state.
 - **Solver-Problem Pair Output** shows a pair's output streams: the solver's
   stdout and stderr, the postprocessor's output, the limiter's output and
   measurements, and Slurmy's diagnostics.

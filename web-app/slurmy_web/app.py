@@ -311,11 +311,11 @@ def matching_problems(matrix, problems, selected, solvers=None):
 
 
 def searched_problems(problems):
-    """Problems whose path (and so name) contains the search query argument, ignoring case."""
+    """Problems whose shown path (and so name) contains the search query argument, ignoring case."""
     text = request.args.get('search', '').strip().casefold()
     if len(text) > 500:
         abort(400, 'Search text is too long.')
-    return [path for path in problems if text in str(path).casefold()] if text else problems
+    return [path for path in problems if text in problem_path(path).casefold()] if text else problems
 
 
 def wanted_outcomes(selected):
@@ -351,6 +351,16 @@ def filtered_summary(matrix, selected, solvers=None):
 
 def problem_name(path):
     return PurePosixPath(str(path).removeprefix('tptp:')).name or str(path)
+
+
+def problem_path(path):
+    """A problem's path as the workflow editor writes its sources: cluster:/… on the cluster,
+    slurmy:… in the Slurmy folder, and local:/… elsewhere on this computer."""
+    path = str(path)
+    if path.startswith('tptp:'):
+        return 'cluster:' + path[len('tptp:'):]
+    shown = slurmy_paths.contract_path(path)
+    return 'local:' + path if shown == path and path.startswith('/') else shown
 
 
 # The order of the statuses in a job's Results Overview, and in its overview on the Jobs page.
@@ -1389,7 +1399,7 @@ def create_app():
         problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
         summary = filtered_summary(matrix, selected, solvers)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
-        rows = [dict(problem=path, name=problem_name(path),
+        rows = [dict(problem=problem_path(path), name=problem_name(path),
                      cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
         return jsonify(solvers=solvers, success=[counts['success'] for counts in summary], summary=summary, rows=rows,
                        all_solvers=len(matrix['solvers']),
@@ -1517,7 +1527,7 @@ def create_app():
             job._pair_matrix = pair_matrix(job)
         directory = web_pages_directory(job)
         written = write_pages(directory, job_name_parts(job)[2], job_id, job._view_outcomes, job._pair_matrix,
-                              problem_name, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES,
+                              problem_name, problem_path, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES,
                               view=saved_view_settings(job))
         return directory, written
 
@@ -1731,7 +1741,7 @@ def create_app():
             times_row += ['', *padding, number(counts.get('success_cpu')), number(counts.get('success_wall'))]
         writer.writerow(times_row)
         for path in problems:
-            row = [problem_name(path), path]
+            row = [problem_name(path), problem_path(path)]
             for solver in solvers:
                 cell = matrix['cells'].get((path, solver))
                 shown = [cell.get('display', '')] if displays and cell else padding
