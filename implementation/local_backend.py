@@ -159,7 +159,7 @@ def prepare(workflow):
         for name,content in files.items():(stage/name).write_text(content)
         generate(stage/'solver-problem-pairs.csv',stage/'building.json',stage/'resource-limiter.txt',
                  stage/'axiom-globs.txt' if 'axiom-globs.txt' in files else None,
-                 int(data.get('batch_size') or 1),host='local',partition='local',get_computer_info=data.get('get_computer_info',True))
+                 int(data.get('batch_size') or 1),host='local',partition='local',get_computer_info=data.get('get_computer_info',True),report=True)
         assets=stage/'submit.sh.files'
         from slurmy_archives import TPTP_DEFAULT_VERSION
         tptp=Path(settings()['tptp_root'])/TPTP_DEFAULT_VERSION

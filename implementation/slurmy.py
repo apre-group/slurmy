@@ -401,7 +401,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
              axioms_file: Path | None = None, batch_size: int = 1, progress=None,
              max_outstanding: int = 50, pair_order: str | None = None,
              materialize_calls: bool = True, host=None, partition=None,
-             get_computer_info: bool = True) -> Path:
+             get_computer_info: bool = True, report: bool = False) -> Path:
     tasks = read_pairs(jobpairs, host, partition)
     positive(str(batch_size), 'batch size')
     nonnegative(str(max_outstanding), 'maximum submitted SLURM tasks')
@@ -511,7 +511,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         for folders in solver_folders.values():
             folders.update([build.source for build in builds if build.source and build.root in folders])
         metadata['git_versions'] = git_versions.collect(solver_folders, problems, axiom_destinations)
-        for record in metadata['git_versions']:
+        for record in metadata['git_versions'] if report else ():
             print(git_versions.describe(record), flush=True)
         (assets / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
         (assets / "manifest.jsonl").write_text("".join(json.dumps(t) + "\n" for t in tasks))
@@ -747,7 +747,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                           args.axioms_file.resolve() if args.axioms_file else None, args.batch_size,
                           max_outstanding=args.max_outstanding, pair_order=args.pair_order,
                           materialize_calls=args.materialize_calls,progress=report,
-                          get_computer_info=not args.no_computer_info)
+                          get_computer_info=not args.no_computer_info, report=True)
     except (SlurmyError, OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"Prepared {output}. Inspect its companion files, then run it to build and submit.")
