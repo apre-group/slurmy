@@ -11,10 +11,10 @@ separately. Saving does not run anything.
 <blockquote>
 
 - [`example-workflows/`](example-workflows/README.md) contains ready-to-run
-  example workflows for Vampire and E.
+  example workflows for Vampire, E, and PyCheck.
 - [`example-solvers/`](example-solvers/README.md) contains the solvers they
-  use: prebuilt Vampire and E binaries, and E's CASC scripts for building it
-  on the cluster.
+  use: prebuilt Vampire and E binaries, E's CASC scripts for building it on
+  the cluster, and the PyCheck proof checker.
 - [`example-problems/`](example-problems/README.md) contains small sample TPTP
   problems.
 - [`my-workflows/`](my-workflows/README.md) contains workflows created in the

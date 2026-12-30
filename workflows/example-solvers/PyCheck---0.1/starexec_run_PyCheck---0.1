@@ -1,0 +1,24 @@
+#!/bin/bash
+
+HERE=$(dirname "$0")
+export TPTP="${TPTP:-$(dirname "$1")}"
+
+#----Limits: under StarExec (STAREXEC_WALLCLOCK_LIMIT is set) use its environment variables,
+#----otherwise the wall clock limit must be given as $2. A limit that is not known is
+#----reported as 0.
+if [[ -n "$STAREXEC_WALLCLOCK_LIMIT" ]]; then
+    CPU_LIMIT="${STAREXEC_CPU_LIMIT:-0}"
+    WALLCLOCK_LIMIT="$STAREXEC_WALLCLOCK_LIMIT"
+    MEM_LIMIT="${STAREXEC_MAX_MEM:-0}"
+    GET_COMPUTER_INFO="/home/starexec/bin/GetComputerInfo"
+    if [[ -f "$GET_COMPUTER_INFO" && -x "$GET_COMPUTER_INFO" ]]; then
+        "$GET_COMPUTER_INFO" -p THIS \
+Model CPUModel RAMPerCPU OS CPULimit WCLimit MemLimit DateTime \
+--prefix '% ' --cpu-limit "$CPU_LIMIT" --wc-limit "$WALLCLOCK_LIMIT" --mem-limit "$MEM_LIMIT"
+    fi
+else
+    CPU_LIMIT="$2"
+    WALLCLOCK_LIMIT="$2"
+fi
+
+"$HERE/run_PyCheck" "$1" "$WALLCLOCK_LIMIT"

@@ -1,0 +1,26 @@
+#!/bin/bash
+
+HERE=$(dirname "$0")
+export TPTP="${TPTP:-$(dirname "$1")}"
+
+cleanup() {
+    echo "% PyCheck exiting"
+}
+#----Clean up once, at exit. A signal (e.g., StarExec's TERM at the time limit) just exits,
+#----which runs cleanup, rather than running cleanup and then carrying on.
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+Problem=$1
+TimeLimit=$2
+# Mode=$3
+#----If a detailed SPC is needed
+# ProblemSPC=$("$HERE/SPCForProblem" "$Problem")
+
+Information="Running derivation verification"
+Command=("$HERE/pycheck.py" -e "$HERE/eprover" "$Problem")
+
+echo "% Command  : ${Command[*]}"
+echo "% $Information"
+"${Command[@]}"

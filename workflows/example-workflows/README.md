@@ -10,6 +10,7 @@ work wherever the repository is cloned.
 | [example-vampire](example-vampire/) | Vampire 5.1.1 (prebuilt binary) on the easy and hard example problems. |
 | [example-build-e](example-build-e/) | E 3.5, built on the cluster by its CASC `build_E` script, on the basic example problems. |
 | [example-e-and-vampire](example-e-and-vampire/) | E 3.5 and Vampire 5.1.1 (both prebuilt) on the basic example problems and the problems in `ATPSystemsProblems.tgz`. |
+| [example-e-pycheck](example-e-pycheck/) | E 3.5, with each of its proofs checked by PyCheck 0.1, on the same problems as `example-e-and-vampire`. |
 
 The solvers are in [example-solvers](../example-solvers/README.md) and the
 problems in [example-problems](../example-problems/README.md). Every solver
@@ -59,13 +60,21 @@ a SLURM build job and runs `build_E` there; the script downloads E 3.5, compiles
 copied back into `E---3.5-build` and packaged with each job. The compute node
 needs internet access to download E.
 
-The other two examples run prebuilt binaries and build nothing.
+The other examples run prebuilt solvers and build nothing.
+
+## 🔗 Using one solver's results in another
+
+`example-e-pycheck` shows how one solver can work on the results of another.
+PyCheck's invocation contains `{{stdout(E---3.5)}}`, which becomes the path of
+the file with E's output for the same problem. Slurmy puts the two pairs for a
+problem in the same batch, and runs E first. PyCheck is a Python program, so the
+compute node needs `python3`.
 
 ## 📁 What to edit
 
 - `solvers.csv`: solver names, commands, folders, limits, and core/socket/node choices.
 - `problem-globs.txt`: problem sources (`example-build-e` sets its problem glob in the Makefile).
-- `axiom-globs.txt`: axiom sources for TPTP `include` directives (`example-e-and-vampire` only).
+- `axiom-globs.txt`: axiom sources for TPTP `include` directives (`example-e-and-vampire` and `example-e-pycheck` only).
 - `building.json`: runtime roots, optional source directories, build recipes, and expected executables.
 - `resource-limiter.txt`: limiter invocation.
 - `Makefile`: batch size, SLURM settings, and optional `PAIR_ORDER`

@@ -1,0 +1,1 @@
+tptp://TPTP-v10.0.0/Axioms/**/*.ax
