@@ -37,6 +37,7 @@ from .monitor import RemoteCollector, summarize_results, ResultRecord, result_st
 from .cluster import fetch_status
 from .launcher import web_version
 from . import slurmy_paths, workflows
+from .slurmy_paths import download_path, problem_path, problem_source
 from .local_runtime import python_environment, workflow_environment
 from .recovery_watch import RecoveryWatch
 from .snapshot_cache import SnapshotCache
@@ -218,8 +219,9 @@ def pair_matrix(job):
         if not definition:
             continue
         solvers.add(definition.solver)
-        problems.setdefault(definition.problem, len(problems))
-        key = (definition.problem, definition.solver)
+        problem = problem_source(definition)
+        problems.setdefault(problem, len(problems))
+        key = (problem, definition.solver)
         if key in cells:
             continue
         solver_problems[definition.solver] += 1
@@ -346,23 +348,6 @@ def filtered_summary(matrix, problems, selected, solvers=None):
 
 def problem_name(path):
     return PurePosixPath(str(path).removeprefix('tptp:')).name or str(path)
-
-
-def problem_path(path):
-    """A problem's path as the workflow editor writes its sources: cluster:/… on the cluster,
-    slurmy:… in the Slurmy folder, and local:/… elsewhere on this computer."""
-    path = str(path)
-    if path.startswith('tptp:'):
-        return 'cluster:' + path[len('tptp:'):]
-    shown = slurmy_paths.contract_path(path)
-    return 'local:' + path if shown == path and path.startswith('/') else shown
-
-
-def download_path(path):
-    """A problem's path in downloads, which are used outside Slurmy: a full path for a problem on this
-    computer, and cluster:/… for one on the cluster."""
-    path = str(path)
-    return 'cluster:' + path[len('tptp:'):] if path.startswith('tptp:') else path
 
 
 # The order of the statuses in a job's Results Overview, and in its overview on the Jobs page.
@@ -577,7 +562,7 @@ def task_rows(job,task_ids=None):
             if progress and progress.state == 'running' and state == 'running':
                 wall = max(0, time.time() - progress.started_epoch) if progress.started_epoch else None
         yield dict(id=task_id,finished=bool(result and result.complete), solver=definition.solver if definition else '',
-                   problem=definition.problem if definition else '',
+                   problem=problem_path(problem_source(definition)) if definition else '',
                    command=definition.command if definition else '',
                    limiter_command=definition.limiter_command if definition else '',
                    directory=definition.solver_root if definition else '',
@@ -1951,7 +1936,7 @@ def create_app():
             content,truncated=app.config.get('COLLECTOR',RemoteCollector)(host(),10).fetch_problem_text(job_id,path)
             problem_text_cache[key]=(time.monotonic(),content,truncated)
             if len(problem_text_cache)>32:problem_text_cache.pop(next(iter(problem_text_cache)))
-        return jsonify(problem=path,text=content,truncated=truncated,total=job.task_count,percent=job.percent,tasks=rows,matched=matched, refresh=g.snapshot_refresh)
+        return jsonify(problem=problem_path(problem_source(definition)),text=content,truncated=truncated,total=job.task_count,percent=job.percent,tasks=rows,matched=matched, refresh=g.snapshot_refresh)
 
     @app.post('/api/validate-path')
     def validate_path():

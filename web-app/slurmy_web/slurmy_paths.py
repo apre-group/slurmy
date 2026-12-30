@@ -100,3 +100,27 @@ def contract_files(directory):
             if contracted != body:
                 with file.open('w', encoding='utf-8', newline='') as stream:
                     stream.write(contracted)
+
+
+def problem_source(definition):
+    """The problem of a job's solver-problem pair, marked tptp: when it is on the cluster. Jobs record the
+    plain path, and separately whether it is there."""
+    path = str(definition.problem)
+    return 'tptp:' + path if getattr(definition, 'remote_problem', False) is True and not path.startswith('tptp:') else path
+
+
+def problem_path(path):
+    """A problem's path as the workflow editor writes its sources: cluster:/… on the cluster,
+    slurmy:… in the Slurmy folder, and local:/… elsewhere on this computer."""
+    path = str(path)
+    if path.startswith('tptp:'):
+        return 'cluster:' + path[len('tptp:'):]
+    shown = contract_path(path)
+    return 'local:' + path if shown == path and path.startswith('/') else shown
+
+
+def download_path(path):
+    """A problem's path in downloads, which are used outside Slurmy: a full path for a problem on this
+    computer, and cluster:/… for one on the cluster."""
+    path = str(path)
+    return 'cluster:' + path[len('tptp:'):] if path.startswith('tptp:') else path

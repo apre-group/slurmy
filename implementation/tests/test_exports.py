@@ -172,7 +172,7 @@ class ExportTests(unittest.TestCase):
 
     def test_summary_has_full_paths_and_marks_problems_on_the_cluster(self):
         manifest = self.root / 'manifest.jsonl'
-        manifest.write_text(manifest.read_text().replace('/problems/SET/SET002+3.p', 'tptp:/shared/SET002+3.p'))
+        manifest.write_text(manifest.read_text().replace('"/problems/SET/SET002+3.p"', '"/shared/SET002+3.p", "remote_problem": true'))
         remote_export.export(self.root)
         with (self.root / 'exports/study_results-summary.csv').open(newline='') as source:
             self.assertEqual([row['problem'] for row in csv.DictReader(source)][:2], ['cluster:/shared/SET002+3.p', '/problems/SET/SET002^3.p'])

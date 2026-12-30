@@ -5,6 +5,7 @@ import io
 import json
 from .batches import batch_members, batch_summaries
 from .monitor import JobSnapshot, TaskDefinition
+from .slurmy_paths import download_path, problem_path, problem_source
 
 
 @lru_cache(maxsize=2)
@@ -18,7 +19,7 @@ def _read(directory, metadata_stamp, manifest_stamp):
         for line in stream:
             item=json.loads(line);task=int(item['task_id'])
             job.tasks[task]=TaskDefinition(task,solver=item.get('solver') or item.get('system',''),
-                problem=item.get('problem',''),command=item.get('remote_command') or item.get('command',''))
+                problem=item.get('problem',''),remote_problem=item.get('remote_problem') is True,command=item.get('remote_command') or item.get('command',''))
     if any(task not in job.tasks for batch in metadata['planned_batch_tasks'] for task in batch):
         raise ValueError('The prepared batch plan is incomplete. Run Prepare only again.')
     return job
@@ -48,7 +49,7 @@ def pairs(job,batch,page,size):
     if batch not in members:raise ValueError('Batch not found in the prepared plan.')
     ids=members[batch];start=page*size
     return dict(id=batch,total=len(ids),membership_estimated=False,tasks=[
-        dict(id=task,position=position,solver=job.tasks[task].solver,problem=job.tasks[task].problem,command=job.tasks[task].command)
+        dict(id=task,position=position,solver=job.tasks[task].solver,problem=problem_path(problem_source(job.tasks[task])),command=job.tasks[task].command)
         for position,task in enumerate(ids[start:start+size],start+1)])
 
 
@@ -59,5 +60,5 @@ def csv_rows(job):
     for batch,ids in sorted(batch_members(job)[0].items()):
         for position,task in enumerate(ids,1):
             stream.seek(0);stream.truncate(0);definition=job.tasks[task]
-            writer.writerow([batch,position,task,definition.solver,definition.problem,definition.command])
+            writer.writerow([batch,position,task,definition.solver,download_path(problem_source(definition)),definition.command])
             yield stream.getvalue()

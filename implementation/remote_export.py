@@ -229,9 +229,9 @@ def export(root: Path, task_ids: set[int] | None = None):
                                 target.addfile(info, content)
                                 if field is not None:
                                     row[field] = 'true'
-                    # Jobs record a problem on the cluster as tptp:/…; everything the user sees says cluster:/….
-                    if str(row['problem']).startswith('tptp:/'):
-                        row['problem'] = 'cluster:' + row['problem'][len('tptp:'):]
+                    # Jobs record the plain path; one on the cluster is marked, as it is not on the user's computer.
+                    if definition.get('remote_problem') is True:
+                        row['problem'] = 'cluster:' + str(row['problem'])
                     writer.writerow({field: row.get(field, '') for field in fields})
                     progress(done, len(selected))
             publish(staging, directory, names, wanted)

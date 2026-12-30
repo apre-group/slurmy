@@ -640,6 +640,7 @@ class TaskDefinition:
     command: str = ""
     limiter_command: str = ""
     solver_root: str = ""
+    remote_problem: bool = False  # PROBLEM is a path on the cluster, used in place; otherwise on this computer.
 
 
 @dataclass
@@ -1311,6 +1312,7 @@ def parse_snapshot(host: str, data: bytes) -> ClusterSnapshot:
                     command=str(item.get("remote_command") or item.get("command", "")),
                     limiter_command=str(item.get("limiter_command", "")),
                     solver_root=str(item.get("solver_root", "")),
+                    remote_problem=item.get("remote_problem") is True,
                 )
             for task_id, result in results.items():
                 definition = job.tasks.setdefault(task_id, TaskDefinition(task_id))

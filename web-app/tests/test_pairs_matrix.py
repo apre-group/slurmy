@@ -298,6 +298,15 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertIn('id="matrix-search"', html)
         self.assertIn('>Show full paths</button>', html)
 
+    def test_cluster_problems_are_recognised_as_jobs_record_them(self):
+        from slurmy_web.monitor import TaskDefinition
+        # A job's manifest has the plain path, and "remote_problem": true for one on the cluster.
+        tasks = {0: TaskDefinition(0, solver='E', problem='/share/A.p', remote_problem=True), 1: TaskDefinition(1, solver='E', problem='/share/A.p')}
+        matrix = pair_matrix(NS(tasks=tasks, results={0: result('Theorem')}, call_progress={}))
+        self.assertEqual([problem_path(path) for path in matrix['problems']], ['cluster:/share/A.p', 'local:/share/A.p'])
+        self.assertEqual([download_path(path) for path in matrix['problems']], ['cluster:/share/A.p', '/share/A.p'])
+        self.assertEqual([problem_name(path) for path in matrix['problems']], ['A.p', 'A.p'])
+
     def test_problem_paths_say_where_the_problem_is(self):
         from slurmy import REPO
         self.assertEqual(problem_path('tptp:/home/me/TPTP/A.p'), 'cluster:/home/me/TPTP/A.p')
