@@ -119,6 +119,10 @@ The sidebar has the **Workflows**, **Jobs** and **Cluster Status** pages, a
 **Help** link to this manual, an **Issues** link for reporting problems, and
 **Themes**.
 
+Explanations of the pages and their fields are behind an **ⓘ** next to the heading
+or label. Rest the pointer on it for a second to read them, or click it to open
+them at once and keep them open; Escape or a click elsewhere closes them.
+
 </blockquote>
 </details>
 

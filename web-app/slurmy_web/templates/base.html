@@ -1,3 +1,4 @@
+{% from '_help.html' import help, info_icon %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -12,6 +13,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='action-icons.css') }}">
   <script src="{{ url_for('static', filename='action-icons.js') }}" defer></script>
   <script src="{{ url_for('static', filename='shell.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='help.js') }}" defer></script>
   <script src="{{ url_for('static', filename='pie-tooltip.js') }}" defer></script>
   <script src="{{ url_for('static', filename='dialog.js') }}" defer></script>
   <script src="{{ url_for('static', filename='background-image.js') }}" defer></script>
@@ -43,15 +45,14 @@
   <button id="custom-theme-button" class="secondary custom-theme-launch" type="button">✧ Custom theme <small>Colors, fonts, textures, motion &amp; shadows</small></button>
 </div>
 <div id="custom-theme-editor" class="custom-theme-editor" popover="manual" role="dialog" aria-labelledby="custom-theme-title">
-  <div class="custom-theme-header"><div><h2 id="custom-theme-title" tabindex="-1">Custom Theme</h2><p>Every change previews live across the site.</p></div><button id="close-custom-theme" class="secondary" type="button" aria-label="Discard custom theme changes">✕</button></div>
+  <div class="custom-theme-header"><div><h2 id="custom-theme-title" tabindex="-1">Custom Theme{% call help('custom themes') %}Every change previews live across the site. Saving with an existing name updates that theme. Downloads include background images.{% endcall %}</h2></div><button id="close-custom-theme" class="secondary" type="button" aria-label="Discard custom theme changes">✕</button></div>
   <div class="custom-theme-body">
     <label>Theme name<input id="custom-theme-name" type="text" maxlength="80" placeholder="My Theme"></label>
     <label>Saved themes<select id="custom-theme-saved"><option value="">Choose a saved theme</option></select></label>
     <div class="theme-transfer"><button id="download-custom-theme" class="secondary" type="button">↓ Download theme</button><label class="button secondary">↑ Upload theme<input id="upload-custom-theme" type="file" accept=".json,application/json"></label></div>
-    <p class="muted">Saving with an existing name updates that theme. Downloads include background images.</p>
     <label>Start from a preset<select id="custom-theme-base"><option value="">Current settings</option></select></label>
     <div id="custom-theme-fields"></div>
-    <details open class="custom-theme-section"><summary>Background Image</summary><p class="muted">Images up to 20 MB are optimized locally to fit browser storage. Save custom theme to keep the image.</p><label class="theme-image-upload">Choose an image<input id="custom-theme-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"></label><p id="custom-image-error" class="error" role="alert" hidden></p><p id="custom-image-name" class="muted" role="status">No background image</p><button id="clear-custom-image" class="secondary" type="button">Remove image</button></details>
+    <details open class="custom-theme-section"><summary>Background Image{% call help('the background image') %}Images up to 20 MB are optimized locally to fit browser storage. Save custom theme to keep the image.{% endcall %}</summary><label class="theme-image-upload">Choose an image<input id="custom-theme-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"></label><p id="custom-image-error" class="error" role="alert" hidden></p><p id="custom-image-name" class="muted" role="status">No background image</p><button id="clear-custom-image" class="secondary" type="button">Remove image</button></details>
     <p id="custom-theme-contrast" class="muted" role="status"></p><p id="custom-theme-error" class="error" role="alert" hidden></p>
   </div>
   <div class="custom-theme-footer"><button id="discard-custom-theme" class="secondary" type="button">Discard changes</button><button id="save-custom-theme" type="button">Save custom theme</button></div>
@@ -59,23 +60,18 @@
 <main>
   <header class="topbar"><div class="topbar-title">{% block page_heading %}<h1>Slurmy</h1>{% endblock %}</div></header>
   <div id="connection-settings" popover role="dialog" aria-labelledby="connection-title" class="connection-settings">
-    <div class="section-heading"><h2 id="connection-title">{{ 'Local Execution' if host == 'local' else 'Cluster Connection' }}</h2><button type="button" class="secondary" popovertarget="connection-settings" popovertargetaction="hide">Close</button></div>
-    <form id="host-form" class="connection-host"><label for="host">SSH host</label><input id="host" name="host" value="{{ '' if host == 'local' else host }}" placeholder="(local backend)" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"><button class="secondary">Connect</button></form>
-    <p class="muted connection-host-help">Leave the SSH host empty for the local backend.</p>
+    <div class="section-heading"><h2 id="connection-title">{{ 'Local Execution' if host == 'local' else 'Cluster Connection' }}{% if host == 'local' %}{% call help('local execution') %}Runs on this computer without SSH or SLURM. Keep this computer awake while jobs run. Native execution supports Linux and macOS. {% if local_platform == 'Darwin' %}macOS uses core slots to limit Slurmy concurrency and sets solver parallelism variables; it does not pin processes to particular CPUs. CPU and memory accounting is sampled across the process tree. {% endif %}CPU and memory budgets are shared across local Slurmy jobs. Dedicated cluster CPU/node settings reserve the full local Slurmy CPU budget. Other applications can still use this computer; local execution cannot reserve hardware against them.{% endcall %}{% endif %}</h2><button type="button" class="secondary" popovertarget="connection-settings" popovertargetaction="hide">Close</button></div>
+    <form id="host-form" class="connection-host"><label for="host"><span class="path-label">SSH host{% call help('the SSH host') %}Leave the SSH host empty for the local backend.{% endcall %}</span></label><input id="host" name="host" value="{{ '' if host == 'local' else host }}" placeholder="(local backend)" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"><button class="secondary">Connect</button></form>
     <div id="connection-cluster-fields"{% if host == 'local' %} hidden{% endif %}>
-    <p class="muted">Settings for <strong id="connection-host"></strong>. Some operations will always use SSH.</p>
-    <label>Live scheduler operations<select id="connection-mode"><option value="ssh">SSH commands</option><option value="rest">SLURM REST API</option></select></label>
+    <p class="muted">Settings for <strong id="connection-host"></strong></p>
+    <label><span class="path-label">Live scheduler operations{% call help('live scheduler operations') %}REST uses HTTP requests for live scheduler status, topology checks, batch submission and cancellation. Slurmy obtains a short-lived token through SSH and renews it when needed. Tokens stay in local server memory and are never sent to your browser. The API server may be reachable only from the cluster’s own network or VPN. Some operations will always use SSH. Submission waits on this computer between short waves. Keep the local server running and the computer awake until all batches are accepted. Already submitted SLURM tasks continue if you disconnect.{% endcall %}</span><select id="connection-mode"><option value="ssh">SSH commands</option><option value="rest">SLURM REST API</option></select></label>
     <div id="connection-api-fields"><label>API server URL (including port)<input id="connection-url" type="url" placeholder="{{ site_rest_url or 'http://slurmapi.example.org:6820' }}"></label><label>API version<input id="connection-version" value="{{ site_rest_version }}"></label></div>
-    <p class="muted">REST uses HTTP requests for live scheduler status, topology checks, batch submission and cancellation. Slurmy obtains a short-lived token through SSH and renews it when needed. Tokens stay in local server memory and are never sent to your browser. Datalab’s HTTP address requires your trusted cluster network/VPN.</p>
-    <p class="muted">Submission waits on this computer between short waves. Keep the local server running and the computer awake until all batches are accepted. Already submitted SLURM tasks continue if you disconnect.</p>
     </div>
     <div id="connection-local-fields"{% if host != 'local' %} hidden{% endif %}>
-      <p>Runs on this computer without SSH or SLURM. Keep this computer awake while jobs run. Native execution supports Linux and macOS.</p>
       <label>Physical cores available to Slurmy<input id="local-max-cores" type="number" min="1" step="1"></label>
       <label>Maximum concurrent batches<input id="local-max-batches" type="number" min="1" step="1"></label>
       <label>Memory budget (MiB)<input id="local-memory" type="number" min="1" step="1"></label>
-      <label>Local TPTP directory<input id="local-tptp-root" placeholder="/home/you/TPTP"><small>Contains version folders such as TPTP-v10.0.0. You can also use ordinary local problem and axiom sources.</small></label>
-      <p class="muted">{% if local_platform == 'Darwin' %}macOS uses core slots to limit Slurmy concurrency and sets solver parallelism variables; it does not pin processes to particular CPUs. CPU and memory accounting is sampled across the process tree. {% endif %}CPU and memory budgets are shared across local Slurmy jobs. Dedicated cluster CPU/node settings reserve the full local Slurmy CPU budget. Other applications can still use this computer; local execution cannot reserve hardware against them.</p>
+      <label><span class="path-label">Local TPTP directory{% call help('the local TPTP directory') %}Contains version folders such as TPTP-v10.0.0. You can also use ordinary local problem and axiom sources.{% endcall %}</span><input id="local-tptp-root" placeholder="/home/you/TPTP"></label>
     </div>
     <p id="connection-status" role="status"></p><div class="tools"><button id="connection-save" type="button">Save connection</button><button id="connection-test" class="secondary" type="button">Test saved connection</button></div>
   </div>

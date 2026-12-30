@@ -235,9 +235,10 @@ function initCollapsibles(){
   if(!header)return;
   const caption=header.matches('h2,h3,strong')?header:header.querySelector('h2, h3, strong');
   if(!caption)return;
+  const captionText=()=>[...caption.childNodes].filter(node=>!node.classList?.contains('path-info')).map(node=>node.textContent).join('').trim(); // Without its help text.
   section.dataset.collapsibleReady='true';header.classList.add('collapse-header');caption.classList.add('collapse-caption');
-  const control=el('button',undefined,'collapse-toggle');control.type='button';control.setAttribute('aria-expanded','true');control.setAttribute('aria-label',`Collapse ${caption.textContent.trim()}`);control.title='Collapse section';
-  const toggle=()=>{const collapsed=window.SlurmySections?!window.SlurmySections.isCollapsed(section):!section.classList.contains('collapsed');if(window.SlurmySections)window.SlurmySections.toggle(section,collapsed);else section.classList.toggle('collapsed',collapsed);control.setAttribute('aria-expanded',String(!collapsed));control.setAttribute('aria-label',`${collapsed?'Expand':'Collapse'} ${caption.textContent.trim()}`);control.title=`${collapsed?'Expand':'Collapse'} section`;};
+  const control=el('button',undefined,'collapse-toggle');control.type='button';control.setAttribute('aria-expanded','true');control.setAttribute('aria-label',`Collapse ${captionText()}`);control.title='Collapse section';
+  const toggle=()=>{const collapsed=window.SlurmySections?!window.SlurmySections.isCollapsed(section):!section.classList.contains('collapsed');if(window.SlurmySections)window.SlurmySections.toggle(section,collapsed);else section.classList.toggle('collapsed',collapsed);control.setAttribute('aria-expanded',String(!collapsed));control.setAttribute('aria-label',`${collapsed?'Expand':'Collapse'} ${captionText()}`);control.title=`${collapsed?'Expand':'Collapse'} section`;};
   control.addEventListener('click',event=>{event.stopPropagation();toggle();});
   header.addEventListener('click',event=>{if(event.target.closest('button, a, input, select, textarea, label, summary'))return;toggle();});
   caption.prepend(control);
@@ -415,7 +416,7 @@ function etaDuration(seconds){
  const minutes=Math.max(1,Math.ceil(seconds/60)),days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),remaining=minutes%60;
  return [days?`${days}d`:'',hours?`${hours}h`:'',remaining?`${remaining}m`:''].filter(Boolean).join(' ');
 }
-// The (i) of every help; the same drawing as info_icon in new.html.
+// The (i) of every help; the same drawing as info_icon in _help.html.
 const INFO_ICON='<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><circle cx="10" cy="10" r="8.7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11.4" cy="5.5" r="1.3" fill="currentColor"/><path d="M8.6 8.6h2.9l-1.6 5.6c-.15.5.1.7.5.5.4-.2.8-.6 1.2-1.1l.5.4c-.8 1.2-1.7 2-2.9 2-1 0-1.4-.6-1.1-1.6l1.3-4.7c.1-.4-.2-.5-.9-.5z" fill="currentColor"/></svg>';
 function renderJobCompletion(data,node=$('#job-completion')){
  node.replaceChildren(document.createTextNode(`${data.refresh?.stale?'Saved status: ':''}${jobCompletionLabel(data)}`));
@@ -425,7 +426,7 @@ function renderJobCompletion(data,node=$('#job-completion')){
  node.append(document.createTextNode(` · ${estimate} `));
  const help=el('span',undefined,'path-info eta-help-wrap');
  const control=el('button',undefined,'path-info-icon');control.innerHTML=INFO_ICON;control.type='button';control.setAttribute('aria-label','About the ETA');control.setAttribute('aria-describedby','eta-explanation');
- const explanation=el('span','This is a naive estimate based on the average WC time of finished solver-problem pairs and the number of currently running batches. It assumes solver-problem pairs are uniformly distributed in difficulty, so finished pairs represent those remaining, and that current parallelism stays the same.','eta-explanation');
+ const explanation=el('span','This is a naive estimate based on the average WC time of finished solver-problem pairs and the number of currently running batches. It assumes solver-problem pairs are uniformly distributed in difficulty, so finished pairs represent those remaining, and that current parallelism stays the same.','path-info-text');
  explanation.id='eta-explanation';explanation.setAttribute('role','tooltip');
  control.addEventListener('keydown',event=>{if(event.key==='Escape')control.blur();});
  help.append(control,explanation);node.append(help);

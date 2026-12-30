@@ -21,7 +21,7 @@ class IssueUIFixTests(unittest.TestCase):
                 'Solver-problem pairs (<code>solver-problem-pairs.csv</code>)','Resource limiter (<code>resource-limiter.txt</code>)',
                 'Solver and limiter builds (<code>building.json</code>)','Workflow (<code>workflow.json</code>)',
                 '<code>Makefile</code> (for hardcore users)','Prepared Batches (for SLURM Monitoring)']
-        self.assertIn('<details id="generated-workflow-files" class="panel"><summary>Generated Workflow Files (for advanced users)</summary>',html)
+        self.assertIn('<details id="generated-workflow-files" class="panel"><summary>Generated Workflow Files (for advanced users)<span class="path-info">',html)
         positions=[html.index(label) for label in labels]
         self.assertEqual(positions,sorted(positions))
         for name in names:

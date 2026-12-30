@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_help.html' import help, info_icon %}
 {% block page_heading %}{% endblock %}
 {% block title %}Jobs{% endblock %}
 {% block data %}data-page="jobs"{% endblock %}
@@ -8,8 +9,7 @@
 <div class="table-scroll"><table data-sort-table="jobs"><thead><tr><th data-sort="name">Job</th><th data-sort="percent">Status / Progress</th><th data-sort="created">Created</th><th>Actions</th></tr></thead><tbody id="jobs-body"><tr class="loading-row"><td colspan="4"><span class="spinner"></span> Loading jobs from {{ host }}…</td></tr></tbody></table></div><div class="pagination"><button id="jobs-previous" class="secondary" disabled>← Previous</button><span id="jobs-page-label">Waiting for job data…</span><label class="page-jump">Page <input id="jobs-page" type="number" min="1" value="1" aria-label="Go to jobs page"> of <span id="jobs-page-count">—</span></label><button id="jobs-next" class="secondary" disabled>Next →</button></div>
 <p id="empty" class="empty" hidden>No matching jobs. Submit a workflow, or check your SSH host.</p></section>
 <dialog id="job-archive-dialog" class="recovery-dialog" aria-labelledby="job-archive-title">
-  <div class="section-heading"><h2 id="job-archive-title">Recovery Archive</h2><button id="close-job-archive" class="secondary" type="button">Close</button></div>
-  <p class="muted">Archived jobs are hidden from the job lists; their cluster files and downloads are kept. Restore puts a job back in the Jobs list. Delete permanently deletes its cluster files.</p>
+  <div class="section-heading"><h2 id="job-archive-title">Recovery Archive{% call help('the recovery archive') %}Archived jobs are hidden from the job lists; their cluster files and downloads are kept. Restore puts a job back in the Jobs list. Delete permanently deletes its cluster files.{% endcall %}</h2><button id="close-job-archive" autofocus class="secondary" type="button">Close</button></div>
   <p id="job-archive-message" role="status"></p><div id="job-archive-entries"></div>
 </dialog>
 {% endblock %}

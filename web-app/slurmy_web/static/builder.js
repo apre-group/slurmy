@@ -73,7 +73,7 @@ if(document.body.dataset.page==='new'){
  let resourceOrder=0;
  // One menu for whether and how often to build; it stands for the build's mode and policy.
  function buildSettings(card){return {choice:$('.build-choice',card),mode:card.querySelector('[name="build_mode"],[name="mode"]'),policy:card.querySelector('[name="build_policy"]')};}
- function showBuildChoice(card){const {choice,mode,policy}=buildSettings(card);choice.value=mode.value==='none'?'none':policy.value||'always';$('.build-reuse-note',card).hidden=choice.value!=='changed';$('.build-only-note',card).hidden=choice.value!=='build-only';}
+ function showBuildChoice(card){const {choice,mode,policy}=buildSettings(card);choice.value=mode.value==='none'?'none':policy.value||'always';}
  form.addEventListener('change',event=>{
   if(!event.target.matches('.build-choice'))return;
   const card=event.target.closest('.configuration,.resource'),{choice,mode,policy}=buildSettings(card);
@@ -91,7 +91,7 @@ if(document.body.dataset.page==='new'){
   // Same field order as a solver's build: Source directory, Invocation, then the limiter's executable.
   const buildFields=$('[data-resource-build]',node),sourceLabel=buildFields.querySelector('[name="source"]').closest('label');
   sourceLabel.after(node.querySelector('[data-recipe="script"]'),node.querySelector('[data-recipe="commands"]'));
-  const artifactLabel=buildFields.querySelector('[name="artifact"]').closest('label');if(artifactLabel.firstChild.nodeType===3)artifactLabel.firstChild.textContent='Expected executable relative to the limiter root';
+  const artifactLabel=buildFields.querySelector('[name="artifact"]').closest('label');labelTextNode(artifactLabel).textContent='Expected executable relative to the limiter root';
   $('#limiter-invocation-section .solver-section-body').prepend(rootLabel);
   updateLimiterStatus();
  }return node;}
