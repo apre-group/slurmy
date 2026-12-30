@@ -20,7 +20,8 @@ in `Vampire---5.1.1/LICENCE`, with its `AUTHORS`, and E's (GNU GPL 2.0 or later,
 or LGPL 2.1 or later) in `E---3.5/COPYING`. E's source code is available from the
 address in the table above, which is also what `build_E` downloads. PyCheck is
 under the GNU GPL 2.0 or later (`PyCheck---0.1/COPYING`, copied from PyRes). Its
-`formulas.py` was changed on 2026-12-30 to fix crashes in
-`collectFreeVarsOrdered`, `replaceVar`, and `applySkolem`. Its
+`pycheck.py`, `formulas.py`, `derivations.py`, and `fofspec.py` were changed on
+2026-12-30 to fix crashes, to accept input clauses whose literals E has
+reordered, and to report `Unknown` for steps that it cannot check. Its
 `eprover` has E's licence, given in `E---3.5/COPYING`, and its source code is
 available from https://github.com/eprover/eprover.

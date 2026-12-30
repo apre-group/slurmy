@@ -67,6 +67,7 @@ from formulas import Formula, WFormula, clauseToFormula
 from formulacnf import formulaVarNormalize
 from clausesets import ClauseSet
 from fofspec import FOFSpec
+from terms import termFunc, termArgs, termIsVar
 from checkutil import VerificationStatus
 
 eprover = "eprover"
@@ -127,6 +128,8 @@ async def run_prover(step, formulas):
     res_err = res_err.decode('utf-8')
     # print(res_out, res_err)
     mo = res_match_re.search(res_out)
+    if not mo:
+        VerificationStatus(f"Unknown : No result from E for '{step.name}'")
     res = mo.groups()[0]
     if res == "ResourceOut":
         VerificationStatus(f"Unknown : Verifying '{step.name}' hit resource limit")
@@ -154,6 +157,58 @@ def checkConjectureStructConstraints(step, problem):
                                +f" used weirdly by {f.name}")
 
 
+def renameTerm(term, other, renaming):
+    """
+    Try to extend the variable renaming (a dictionary) such that it
+    makes term equal to other. Different variables must be renamed to
+    different variables. Return the extended renaming, or None if that
+    is impossible. The original renaming is unchanged.
+    """
+    if termIsVar(term) or termIsVar(other):
+        if not (termIsVar(term) and termIsVar(other)):
+            return None
+        if term in renaming:
+            return renaming if renaming[term] == other else None
+        if other in renaming.values():
+            return None
+        return {**renaming, term:other}
+    if termFunc(term) != termFunc(other) or \
+       len(termArgs(term)) != len(termArgs(other)):
+        return None
+    for s,t in zip(termArgs(term), termArgs(other)):
+        renaming = renameTerm(s, t, renaming)
+        if renaming == None:
+            return None
+    return renaming
+
+
+def areClauseVariants(lits, others, renaming=None):
+    """
+    Return True if the two lists of literals are equal up to the order
+    of the literals, the direction of equations, and a renaming of the
+    variables. Each literal is used exactly once.
+    """
+    if renaming == None:
+        renaming = {}
+    if len(lits) != len(others):
+        return False
+    if not lits:
+        return True
+    lit = lits[0]
+    for i,other in enumerate(others):
+        if lit.isNegative() != other.isNegative():
+            continue
+        atoms = [other.atom]
+        if termFunc(other.atom) == "=":
+            atoms.append(["=", other.atom[2], other.atom[1]])
+        for atom in atoms:
+            extended = renameTerm(lit.atom, atom, renaming)
+            if extended != None and \
+               areClauseVariants(lits[1:], others[:i]+others[i+1:], extended):
+                return True
+    return False
+
+
 def checkInputStep(step, problem, filecache):
     print(f"% Verifying input step '{step.name}'")
     filename, name = step.derivation.parents
@@ -161,6 +216,13 @@ def checkInputStep(step, problem, filecache):
     if premise == None:
         VerificationStatus(f"VerifiedBad : Step '{step.name}' is not in the input file")
     # print(f"Input: {premise}")
+    if isinstance(step, Clause) and isinstance(premise, Clause):
+        # The order of the literals in a clause does not matter, and E
+        # changes it.
+        if not areClauseVariants(step.literals, premise.literals):
+            VerificationStatus(f"VerifiedBad : Step '{step.name}' is not a variant of {premise.name}")
+        print(f"% Verified step '{step.name}'")
+        return
     if isinstance(step, Clause):
         stepf = clauseToFormula(step)
     else:
@@ -193,6 +255,10 @@ def checkSkolemizationStep(step, problem):
     parent = parents[0]
     pform = parent.formula
     scope = pform.findQuantifierScope("?", var)
+    if scope == None:
+        VerificationStatus(f"VerifiedBad : Skolemization step "
+                           +f"'{step.name}' Skolemizes a variable that is"
+                           +" not existentially quantified in its parent")
     newvars = []
     for (q,v) in scope:
         if q!="!":
@@ -266,9 +332,13 @@ async def checkProofStep(step, problem, filecache):
         elif "status(esa)" in statuses:
             print(f"# Verifying esa/skolemize step '{step.name}'")
             if not step.derivation.operator == "skolemize":
-                VerificationStatus(f"Unknown : Cannot handle {step.operator} "
-                                   + "with status(esa) in '{step.name}'")
+                VerificationStatus(f"Unknown : Cannot handle {step.derivation.operator} "
+                                   + f"with status(esa) in '{step.name}'")
             checkSkolemizationStep(step, problem)
+        else:
+            # Never accept a step that has not been checked.
+            VerificationStatus(f"Unknown : Cannot check step '{step.name}' "
+                               +f"with {', '.join(sorted(statuses)) or 'no status'}")
 
 
 async def checkProofSteps(problem):

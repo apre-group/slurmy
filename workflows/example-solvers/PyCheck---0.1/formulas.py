@@ -416,15 +416,17 @@ class Formula(object):
         elif self.isLiteral():
             return None
         elif self.isQuantified():
-            return set([(self.op,
-                         self.child1)])|self.child2.findQuantifierScope(quantifier,
-                                                                        variable)
+            res = self.child2.findQuantifierScope(quantifier, variable)
+            if res == None:
+                return None
+            return set([(self.op, self.child1)])|res
         else:
             res = self.child1.findQuantifierScope(quantifier, variable)
             if res!=None:
                 return res
             if self.isBinary():
                 return self.child2.findQuantifierScope(quantifier, variable)
+            return None
 
     def replaceVar(self, var, term):
         """

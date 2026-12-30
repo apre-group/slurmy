@@ -10,7 +10,7 @@ work wherever the repository is cloned.
 | [example-vampire](example-vampire/) | Vampire 5.1.1 (prebuilt binary) on the easy and hard example problems. |
 | [example-build-e](example-build-e/) | E 3.5, built on the cluster by its CASC `build_E` script, on the basic example problems. |
 | [example-e-and-vampire](example-e-and-vampire/) | E 3.5 and Vampire 5.1.1 (both prebuilt) on the basic example problems and the problems in `ATPSystemsProblems.tgz`. |
-| [example-e-pycheck](example-e-pycheck/) | E 3.5, with each of its proofs checked by PyCheck 0.1, on the same problems as `example-e-and-vampire`. |
+| [example-e-pycheck](example-e-pycheck/) | E 3.5, with each of its proofs checked by PyCheck 0.1, on the basic and hard example problems. |
 
 The solvers are in [example-solvers](../example-solvers/README.md) and the
 problems in [example-problems](../example-problems/README.md). Every solver
@@ -74,7 +74,7 @@ compute node needs `python3`.
 
 - `solvers.csv`: solver names, commands, folders, limits, and core/socket/node choices.
 - `problem-globs.txt`: problem sources (`example-build-e` sets its problem glob in the Makefile).
-- `axiom-globs.txt`: axiom sources for TPTP `include` directives (`example-e-and-vampire` and `example-e-pycheck` only).
+- `axiom-globs.txt`: axiom sources for TPTP `include` directives (`example-e-and-vampire` only).
 - `building.json`: runtime roots, optional source directories, build recipes, and expected executables.
 - `resource-limiter.txt`: limiter invocation.
 - `Makefile`: batch size, SLURM settings, and optional `PAIR_ORDER`

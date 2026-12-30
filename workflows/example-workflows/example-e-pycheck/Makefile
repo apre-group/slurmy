@@ -1,4 +1,3 @@
-AXIOMS := axiom-globs.txt
 REPO_ROOT := ../../..
 BATCH_SIZE := 10
 SLURMY_MAX_OUTSTANDING := 50

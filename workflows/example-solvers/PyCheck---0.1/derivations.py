@@ -285,7 +285,9 @@ class Derivation(object):
             return []
         elif self.operator == "reference":
             assert(len(self.parents)==1)
-            return self.parents
+            # Return a copy, so that callers can extend the list without
+            # changing the derivation.
+            return list(self.parents)
         elif self.operator == "quasi_ref":
             return []
         else:
