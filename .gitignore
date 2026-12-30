@@ -17,6 +17,7 @@ __pycache__/
 /workflows/my-workflows/*/
 /workflows/my-workflows/.deleted-workflows/
 /workflows/my-workflows/.problem-archives/
+/workflows/uncompressed-problems/
 
 
 # Local build-reuse receipts and process locks

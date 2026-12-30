@@ -130,6 +130,8 @@ def main(argv=None):
         from . import create_app
         app = create_app()
         app.config['PREFETCH_HARDWARE']()
+        from .uncompressed import migrate
+        migrate()
         # Logs of earlier operations (prepare, dispatch, download, …) accumulate, one per operation.
         try:
             from .app import STATE

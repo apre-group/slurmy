@@ -108,7 +108,7 @@ class ClusterSettingsTests(unittest.TestCase):
                         globs=[str(archive)], building_mode='create',
                         resources=[dict(root=str(root), mode='none', role='solver')],
                         limiter_mode='inline', limiter=f'{root}/limiter {{{{solver_command}}}}')
-            with patch.object(workflows, 'check_requested'), patch('slurmy_archives.CACHE', root/'cache'):
+            with patch.object(workflows, 'check_requested'), patch('slurmy_archives.UNCOMPRESSED', root/'cache'):
                 destination, files, count = workflows.specification(data, root/'workflow')
             self.assertEqual(count, 2858)
             rows = list(csv.DictReader(io.StringIO(files['solver-problem-pairs.csv'])))

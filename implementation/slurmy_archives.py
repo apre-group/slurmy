@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import stat
 import subprocess
@@ -19,7 +20,8 @@ ARCHIVE_SUFFIXES = ('.zip', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.ta
 # Problem and axiom files may have any name: every file a source matches is used.
 PROBLEM_SUFFIXES = ()
 AXIOM_SUFFIXES = ()
-CACHE = Path(__file__).resolve().parents[1] / 'workflows/my-workflows' / '.problem-archives'
+# The files of the ZIP and tar archives used as problem or axiom sources, one folder per archive (ARCHIVE_NAME-CODE).
+UNCOMPRESSED = Path(__file__).resolve().parents[1] / 'workflows/uncompressed-problems'
 import site_config
 # The cluster's shared TPTP collection (folders TPTP-vX.Y.Z), from the site file; empty
 # when the site has none. Older locations still found in saved job paths are legacy roots.
@@ -222,11 +224,32 @@ def _members(path: Path, suffixes=PROBLEM_SUFFIXES):
         raise ValueError(f'Not a supported ZIP or tar archive: {path}')
 
 
+def uncompressed_code(path: Path, suffixes: tuple[str, ...], label: str) -> str:
+    """Identifies this version of an archive: a changed archive is unpacked again, into another folder."""
+    # The accepted names are part of the identity, so archives unpacked under older rules are read again.
+    identity = f'{label}:{",".join(suffixes) or "any"}:{path.resolve()}:{path.stat().st_size}:{path.stat().st_mtime_ns}'
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def uncompressed_name(path: Path, code: str) -> str:
+    name = path.name
+    for suffix in sorted(ARCHIVE_SUFFIXES, key=len, reverse=True):
+        if name.lower().endswith(suffix):
+            name = name[:-len(suffix)]
+            break
+    return (re.sub(r'[^A-Za-z0-9._-]+', '_', name).strip('._-')[:60] or 'archive') + '-' + code[:8]
+
+
+def uncompressed_folder(path: Path, suffixes: tuple[str, ...], label: str) -> Path:
+    code = uncompressed_code(path, suffixes, label)
+    folder = UNCOMPRESSED / uncompressed_name(path, code)
+    # One moved from the older hidden folder may have got another name, as only its code was known.
+    return folder if folder.exists() else next(iter(UNCOMPRESSED.glob(f'*-{code[:8]}')), folder)
+
+
 def _archive_files(path: Path, materialize: bool, suffixes: tuple[str, ...], label: str,
                    progress=None) -> list[Path]:
-    # The accepted names are part of the identity, so archives cached under older rules are read again.
-    identity = f'{label}:{",".join(suffixes) or "any"}:{path.resolve()}:{path.stat().st_size}:{path.stat().st_mtime_ns}'
-    destination = CACHE / hashlib.sha256(identity.encode()).hexdigest()[:20]
+    destination = uncompressed_folder(path, suffixes, label)
     index = destination / '.members.json'
     if (destination / '.complete').is_file() and index.is_file():
         try:
@@ -252,8 +275,8 @@ def _archive_files(path: Path, materialize: bool, suffixes: tuple[str, ...], lab
     if len(names) != len(set(names)):
         raise ValueError(f'Archive contains duplicate {label.lower()} paths: {path}')
     if materialize and not (destination / '.complete').is_file():
-        CACHE.mkdir(parents=True, exist_ok=True)
-        temporary = Path(tempfile.mkdtemp(prefix='.extract-', dir=CACHE))
+        UNCOMPRESSED.mkdir(parents=True, exist_ok=True)
+        temporary = Path(tempfile.mkdtemp(prefix='.extract-', dir=UNCOMPRESSED))
         try:
             completed_bytes = 0
             if progress:
@@ -271,7 +294,7 @@ def _archive_files(path: Path, materialize: bool, suffixes: tuple[str, ...], lab
             (temporary / '.members.json').write_text(json.dumps([str(name) for name in names]), encoding='utf-8')
             if destination.exists():
                 if not (destination / '.complete').is_file():
-                    raise ValueError(f'Incomplete archive cache: {destination}')
+                    raise ValueError(f'Incomplete uncompressed archive: {destination}')
                 shutil.rmtree(temporary)
             else:
                 temporary.rename(destination)

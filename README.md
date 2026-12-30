@@ -250,7 +250,8 @@ Instead of adding solvers one by one, an existing `solvers.csv` or
 `solver-problem-pairs.csv` can be imported.
 
 **3 · Problems.** **Problem Sources** are paths, globs, or ZIP/tar archives
-(every file in an archive is a problem). Each source has **Browse local…** and
+(every file in an archive is a problem). Slurmy keeps an archive's files in
+`workflows/uncompressed-problems/`, in a folder named after the archive. Each source has **Browse local…** and
 **Browse cluster…**. An absolute path always shows where it is: `local:` on your
 computer or `cluster:` on the cluster. The browsers fill this in; a path typed
 without it is local. In every field for a file or folder on your computer,

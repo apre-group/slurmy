@@ -21,8 +21,8 @@ also supports `make`, `make build`, `make prepare-submit` (refresh and dispatch)
 `REPO_ROOT := ../../..` in its Makefile.
 
 Deleted workflows are retained under `.deleted-workflows/`; **Recovery archive**
-on the Workflows page restores them. Archives extracted from problem sources are
-cached under `.problem-archives/`.
+on the Workflows page restores them. The files of ZIP and tar archives used as
+problem or axiom sources are kept in `workflows/uncompressed-problems/`.
 
 See the [main README](../../README.md) for setup and the web interface, the
 [workflow guide](../README.md) for the files and Makefile, and the
