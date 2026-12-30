@@ -32,6 +32,7 @@ from flask import Flask, Request, Response, abort, g, jsonify, redirect, render_
 from werkzeug.exceptions import HTTPException
 from slurmy_archives import is_archive, TPTP_DEFAULT_VERSION, TPTP_DEFAULT_ROOT, TPTP_ROOT
 import site_config
+import solver_inputs
 
 from .monitor import RemoteCollector, summarize_results, ResultRecord, result_status
 from .cluster import fetch_status
@@ -209,7 +210,7 @@ def pair_matrix(job):
     Problems keep the order in which the workflow lists them (first appearance in
     pair order). A pair counts as Success when its solver-reported status is in
     the SZS Success ontology, as in the Results Overview."""
-    problems, cells, success, solvers = {}, {}, Counter(), set()
+    problems, cells, success, solvers, uses = {}, {}, Counter(), {}, {}
     no_success, solver_problems = Counter(), Counter()
     outcomes, shown = job_outcomes(job), {}
     success_times = defaultdict(lambda: [0.0, 0, 0.0, 0])  # per solver: CPU sum, count, WC sum, count
@@ -218,7 +219,9 @@ def pair_matrix(job):
         definition = job.tasks.get(task_id)
         if not definition:
             continue
-        solvers.add(definition.solver)
+        solvers.setdefault(definition.solver, None)
+        for used in getattr(definition, 'uses', ()):
+            uses.setdefault(definition.solver, {})[used] = None
         problem = problem_source(definition)
         problems.setdefault(problem, len(problems))
         key = (problem, definition.solver)
@@ -269,6 +272,7 @@ def pair_matrix(job):
     ordered_solvers = sorted(solvers, key=lambda name: (-success[name], name.casefold()))
     return dict(problems=sorted(problems, key=problems.get), solvers=ordered_solvers,
                 success=[success[name] for name in ordered_solvers], cells=cells,
+                added=list(solvers), uses={name: list(used) for name, used in uses.items()},
                 summary=[dict(success=success[name], no_success=no_success[name], problems=solver_problems[name],
                               **average_success_times(success_times.get(name))) for name in ordered_solvers])
 
@@ -283,11 +287,22 @@ def selected_outcomes():
     return set(zip(outcomes, origins))
 
 
+SOLVER_ORDERS = ('added', 'name', 'dependency-name', 'dependency-added')
+
+
+def natural_name(name):
+    """Alphabetical, ignoring letter case, with numbers by value (3.5 before 3.10), as in the workflow editor."""
+    return [(1, int(part), '') if part.isdigit() else (0, 0, part) for part in re.findall(r'\d+|\D+', name.casefold())], name
+
+
 def ordered_solvers(matrix):
     """Solvers by decreasing Success count; equal counts by increasing average CPU or WC time
-    of their successful pairs (the tie query argument), then by name. With columns=name, by name only."""
-    if request.args.get('columns') == 'name':
-        return sorted(matrix['solvers'], key=lambda solver: (solver.casefold(), solver))
+    of their successful pairs (the tie query argument), then by name. The columns argument asks for one of the
+    workflow editor's orders instead: added, name, dependency-added or dependency-name."""
+    columns = request.args.get('columns')
+    if columns in SOLVER_ORDERS:
+        order = matrix['added'] if columns.endswith('added') else sorted(matrix['solvers'], key=natural_name)
+        return solver_inputs.by_dependency(order, matrix['uses']) if columns.startswith('dependency-') else order
     which = 'wall' if request.args.get('tie') == 'wall' else 'cpu'
     summary = dict(zip(matrix['solvers'], matrix['summary']))
     def key(solver):
@@ -1389,7 +1404,7 @@ def create_app():
         rows = [dict(problem=problem_path(path), name=problem_name(path),
                      cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
         return jsonify(solvers=solvers, success=[counts['success'] for counts in summary], summary=summary, rows=rows,
-                       all_solvers=len(matrix['solvers']),
+                       all_solvers=len(matrix['solvers']), linked=bool(matrix['uses']),
                        total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
 
     # Downloads go to TOP/TYPE/JOB: TOP is the job's top-level download folder (job-results
@@ -1618,7 +1633,7 @@ def create_app():
     # How the results tables were last sorted for a workflow (in the app or the saved pages),
     # so that the workflow's next jobs and their web pages start the same way.
     VIEW_CHOICES = {'summaryTie': ('cpu', 'wall'), 'matrixTie': ('cpu', 'wall'),
-                    'matrixSolvers': ('successes', 'name'), 'matrixProblems': ('workflow', 'name')}
+                    'matrixSolvers': ('successes', *SOLVER_ORDERS), 'matrixProblems': ('workflow', 'name')}
 
     def clean_view_settings(value):
         value = value if isinstance(value, dict) else {}

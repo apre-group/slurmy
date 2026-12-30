@@ -384,7 +384,8 @@ A job's page updates while the job runs.
 - **Solver-Problem Pairs** has one row per problem and one column per
   solver, each entry giving the status and CPU/WC time, and a postprocessor's
   short display text if it reports one (e.g. `O(n^2), certified`). Solvers are
-  ordered by decreasing Success count, ties by average time. It can be sorted,
+  ordered by decreasing Success count, ties by average time, or as chosen under
+  **Sort solvers**, which has the same orders as the workflow editor. It can be sorted,
   searched by problem name or path, filtered and paged, and downloaded with
   **Download as CSV**. **Show full paths** shows each problem's full path instead
   of its file name, marked `local:`, `cluster:` or `slurmy:` as in the workflow

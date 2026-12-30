@@ -908,12 +908,23 @@ $('#connection-test')?.addEventListener('click',async()=>{
 (()=>{const pane=$('#pairs-matrix');if(!pane)return;
  // Columns with equal Success counts are ordered by average CPU or WC time (faster first), as chosen.
  // Solver columns are sorted by successes (with the tie-break) or by name.
- let matrixColumns='successes';try{if(localStorage.getItem('slurmy-matrix-columns')==='name')matrixColumns='name';}catch{}
- const columnsButton=$('#matrix-columns');
- function showMatrixColumns(){if(columnsButton)columnsButton.textContent=matrixColumns==='name'?'Sort solvers by successes':'Sort solvers by name';const tie=$('#matrix-tiebreak')?.closest('label');if(tie)tie.hidden=matrixColumns==='name';}
- columnsButton?.addEventListener('click',()=>{matrixColumns=matrixColumns==='name'?'successes':'name';try{localStorage.setItem('slurmy-matrix-columns',matrixColumns);}catch{}window.saveJobView?.({matrixSolvers:matrixColumns});showMatrixColumns();page=0;load();});
+ // The same orders as Sort solvers in the workflow editor, and by successes. Those by dependency are offered only
+ // when a solver of this job uses the results of another.
+ const MATRIX_ORDERS=['successes','added','name','dependency-name','dependency-added'];let matrixLinked=false;
+ let matrixColumns='successes';try{const saved=localStorage.getItem('slurmy-matrix-columns');if(MATRIX_ORDERS.includes(saved))matrixColumns=saved;}catch{}
+ const columnsSelect=$('#matrix-columns');
+ function showMatrixColumns(){
+  if(columnsSelect){
+   const offered=columnsSelect.querySelector('[value="dependency-name"]');
+   if(matrixLinked&&!offered)for(const [value,label] of [['dependency-name','By dependency – alphabetically'],['dependency-added','By dependency – in the order added']]){const option=el('option',label);option.value=value;columnsSelect.append(option);}
+   if(!matrixLinked&&offered)columnsSelect.querySelectorAll('[value^="dependency-"]').forEach(option=>option.remove());
+   columnsSelect.value=matrixLinked?matrixColumns:matrixColumns.replace('dependency-','');
+  }
+  const tie=$('#matrix-tiebreak')?.closest('label');if(tie)tie.hidden=matrixColumns!=='successes';
+ }
+ columnsSelect?.addEventListener('change',()=>{matrixColumns=columnsSelect.value;try{localStorage.setItem('slurmy-matrix-columns',matrixColumns);}catch{}window.saveJobView?.({matrixSolvers:matrixColumns});showMatrixColumns();page=0;load();});
  const matrixTieBreak=$('#matrix-tiebreak');showMatrixColumns();try{const saved=localStorage.getItem('slurmy-matrix-tiebreak');if(matrixTieBreak&&['cpu','wall'].includes(saved))matrixTieBreak.value=saved;}catch{}
- const table=$('#pairs-matrix-table'),orderButton=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
+ const table=$('#pairs-matrix-table'),orderSelect=$('#matrix-order'),size=$('#matrix-page-size'),label=$('#matrix-page-label'),previous=$('#matrix-previous'),next=$('#matrix-next');
  const searchField=$('#matrix-search'),pathsButton=$('#matrix-paths');
  let order='workflow',page=0,request=0,lastPage=0,lastData=null;
  // Problems are shown by file name, or by full path when chosen (remembered in this browser).
@@ -973,7 +984,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
  const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;
-  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+query({order,page,per_page:perPage()}));if(mine===request){lastData=data;render(data);}}
+  try{const data=await api(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/matrix?`+query({order,page,per_page:perPage()}));if(mine===request){lastData=data;if(matrixLinked!==Boolean(data.linked)){matrixLinked=Boolean(data.linked);showMatrixColumns();}render(data);}}
   catch(error){if(mine===request)label.textContent=error.message;}
  }
  async function openPair(cellNode){
@@ -984,13 +995,13 @@ $('#connection-test')?.addEventListener('click',async()=>{
  table.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const target=event.target.closest('td[data-task-id]');if(target){event.preventDefault();openPair(target);}}});
  pane.addEventListener('toggle',()=>{if(pane.open)load();});
  matrixTieBreak?.addEventListener('change',()=>{try{localStorage.setItem('slurmy-matrix-tiebreak',matrixTieBreak.value);}catch{}window.saveJobView?.({matrixTie:matrixTieBreak.value});page=0;load();});
- orderButton.addEventListener('click',()=>{order=order==='workflow'?'name':'workflow';try{localStorage.setItem('slurmy-matrix-problem-order',order);}catch{}window.saveJobView?.({matrixProblems:order});showProblemOrder();page=0;load();});
+ orderSelect.addEventListener('change',()=>{order=orderSelect.value;try{localStorage.setItem('slurmy-matrix-problem-order',order);}catch{}window.saveJobView?.({matrixProblems:order});showProblemOrder();page=0;load();});
  // The problem order is remembered across visits, like the solver order.
- function showProblemOrder(){orderButton.textContent=order==='workflow'?'Sort problems by name':'Sort problems in workflow order';}
+ function showProblemOrder(){orderSelect.value=order;}
  try{if(localStorage.getItem('slurmy-matrix-problem-order')==='name')order='name';}catch{}showProblemOrder();
  // The workflow's last sort order (see applyJobView) replaces this browser's when the job loads.
  window.addEventListener('slurmy-job-view',event=>{const view=event.detail||{};
-  if(['successes','name'].includes(view.matrixSolvers))matrixColumns=view.matrixSolvers;
+  if(MATRIX_ORDERS.includes(view.matrixSolvers))matrixColumns=view.matrixSolvers;
   if(matrixTieBreak&&['cpu','wall'].includes(view.matrixTie))matrixTieBreak.value=view.matrixTie;
   if(['workflow','name'].includes(view.matrixProblems))order=view.matrixProblems;
   showMatrixColumns();showProblemOrder();page=0;if(pane.open)load();});

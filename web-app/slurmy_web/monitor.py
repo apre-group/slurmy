@@ -631,6 +631,10 @@ class ResultRecord:
     slurm_id: str = ""
 
 
+def used_solvers(row):
+    return tuple(dict.fromkeys(str(item.get('solver', '')) for item in row.get('inputs') or [] if isinstance(item, dict)))
+
+
 @dataclass
 class TaskDefinition:
     task_id: int
@@ -641,6 +645,7 @@ class TaskDefinition:
     limiter_command: str = ""
     solver_root: str = ""
     remote_problem: bool = False  # PROBLEM is a path on the cluster, used in place; otherwise on this computer.
+    uses: tuple = ()  # The solvers whose results this one uses.
 
 
 @dataclass
@@ -1313,6 +1318,7 @@ def parse_snapshot(host: str, data: bytes) -> ClusterSnapshot:
                     limiter_command=str(item.get("limiter_command", "")),
                     solver_root=str(item.get("solver_root", "")),
                     remote_problem=item.get("remote_problem") is True,
+                    uses=used_solvers(item),
                 )
             for task_id, result in results.items():
                 definition = job.tasks.setdefault(task_id, TaskDefinition(task_id))

@@ -9,6 +9,7 @@
 <meta name="slurmy-running" content="{{ 'yes' if job_running else 'no' }}">
 <title>{% block title %}{% endblock %} · {{ job_name }}</title>
 <style>
+[hidden] { display: none !important; }
 :root { --ink: #1d302c; --muted: #69766f; --line: #dfe5df; --paper: #f5f7f3; --white: #fff; --accent: #257758; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 24px 28px 40px; background: var(--paper); color: var(--ink);

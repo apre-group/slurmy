@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 from datetime import datetime
 from local_backend import jobs, job_path, read_json, alive, root
-from .monitor import (JobSnapshot,ClusterSnapshot,TaskDefinition,BatchProgress,SlurmRecord,
+from .monitor import (used_solvers,JobSnapshot,ClusterSnapshot,TaskDefinition,BatchProgress,SlurmRecord,
                       parse_csv_results,summarize_results)
 
 
@@ -27,7 +27,7 @@ def collect(detail=None):
         if detail:
             for line in (path/'manifest.jsonl').read_text().splitlines():
                 row=json.loads(line);task=row['task_id']
-                job.tasks[task]=TaskDefinition(task_id=task,task_key=row.get('task_key',''),solver=row.get('solver',''),problem=row.get('problem',''),command=row.get('command',''),limiter_command=row.get('limiter_command',''),solver_root=row.get('solver_root',''))
+                job.tasks[task]=TaskDefinition(task_id=task,task_key=row.get('task_key',''),solver=row.get('solver',''),problem=row.get('problem',''),command=row.get('command',''),limiter_command=row.get('limiter_command',''),solver_root=row.get('solver_root',''),uses=used_solvers(row))
         for result in (path/'results').glob('batch_*_task_*.csv'):
             job.results.update(parse_csv_results(result.read_text()))
         summarize_results(job,job.results)

@@ -46,7 +46,7 @@ class PairsMatrixTests(unittest.TestCase):
         html = app.test_client().get('/jobs/example?host=local').text
         self.assertIn('<details id="pairs-matrix" class="panel"><summary>Solver-Problem Pairs<span class="path-info">', html)
         self.assertLess(html.index('id="pairs-matrix"'), html.index('id="remote-data"'))
-        self.assertIn('>Sort problems by name</button>', html)
+        self.assertIn('Sort problems <select id="matrix-order">', html)
 
 
     def test_interrupted_pairs_are_szs_stopped(self):
@@ -297,6 +297,23 @@ class PairsMatrixTests(unittest.TestCase):
         html = client.get('/jobs/example?host=testcluster').text
         self.assertIn('id="matrix-search"', html)
         self.assertIn('>Show full paths</button>', html)
+
+    def test_solver_orders_of_the_workflow_editor(self):
+        from slurmy_web import app as app_module
+        from slurmy_web.monitor import TaskDefinition, used_solvers
+        self.assertEqual(used_solvers({'inputs': [dict(kind='data', solver='E', field='a'), dict(kind='stdout', solver='E'), dict(kind='stdout', solver='V')]}), ('E', 'V'))
+        names = [('Check', ('E---3.10', 'Vampire')), ('Zebra', ()), ('E---3.10', ()), ('Vampire', ()), ('E---3.5', ())]
+        tasks = {i: TaskDefinition(i, solver=name, problem='/T/A.p', uses=uses) for i, (name, uses) in enumerate(names)}
+        matrix = pair_matrix(NS(tasks=tasks, results={1: result('Theorem')}, call_progress={}))
+        app = app_module.Flask('test')
+        def order(columns):
+            with app.test_request_context(f'/?columns={columns}'):
+                return app_module.ordered_solvers(matrix)
+        self.assertEqual(order('added'), [name for name, _ in names])
+        self.assertEqual(order('name'), ['Check', 'E---3.5', 'E---3.10', 'Vampire', 'Zebra'])
+        self.assertEqual(order('dependency-name'), ['E---3.5', 'E---3.10', 'Vampire', 'Check', 'Zebra'])
+        self.assertEqual(order('dependency-added'), ['Zebra', 'E---3.10', 'Vampire', 'Check', 'E---3.5'])
+        self.assertEqual(order('successes')[0], 'Zebra')
 
     def test_cluster_problems_are_recognised_as_jobs_record_them(self):
         from slurmy_web.monitor import TaskDefinition
