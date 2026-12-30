@@ -36,7 +36,7 @@
   if(!event.target.closest?.('.path-info-text')||event.target.closest('a'))return;
   event.preventDefault();event.stopPropagation();
  },true);
- if(!canPopover)return;
+ if(!canPopover){document.documentElement.classList.add('no-popover');return;}
  const infoAt=target=>target?.closest?.('.path-info');
  document.addEventListener('pointerover',event=>{
   const info=infoAt(event.target);

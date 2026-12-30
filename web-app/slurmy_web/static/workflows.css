@@ -864,7 +864,7 @@ summary > .path-info { margin-left: 0; }
 .path-info-text { display: none; position: absolute; z-index: 30; left: 0; top: calc(100% + 6px); width: max-content; max-width: min(560px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; margin: 0; padding: 11px 14px; border: 0; border-radius: var(--radius, 7px); background: var(--dark); color: var(--sidebar-ink, #fff); box-shadow: 0 4px 16px #0003; font-size: 12.5px; font-weight: 400; line-height: 1.55; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal; cursor: auto; }
 .path-info-text[popover] { position: fixed; inset: auto; }
 .path-info-text:popover-open { display: block; }
-.path-info:hover > .path-info-text:not([popover]), .path-info:focus-within > .path-info-text:not([popover]) { display: block; }
+.no-popover .path-info:hover > .path-info-text, .no-popover .path-info:focus-within > .path-info-text { display: block; } /* Older browsers: at once. */
 .path-info-text code { color: inherit; background: #ffffff1f; overflow-wrap: anywhere; }
 .cluster-core-panel > summary > #cluster-core-chart-title { margin-right: 0; }
 .cluster-core-panel > summary > .path-info { margin-right: auto; }
