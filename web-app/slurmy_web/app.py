@@ -322,30 +322,25 @@ def wanted_outcomes(selected):
     return selected | {(szs.canonical(label), source) for label, source in selected if source == 'solver'}
 
 
-def filtered_summary(matrix, selected, solvers=None):
-    """Summary per solver. With statuses selected, Successes/NoSuccesses count only that solver's
-    pairs with a selected status (over all problems); the number of problems is unchanged."""
+def filtered_summary(matrix, problems, selected, solvers=None):
+    """Summary per solver of the displayed PROBLEMS (those left by the search and the selected statuses,
+    on all pages). With statuses selected, Successes/NoSuccesses count only pairs with a selected status."""
     solvers = solvers or matrix['solvers']
-    base = dict(zip(matrix['solvers'], matrix['summary']))
-    if not selected:
+    if not selected and len(problems) == len(matrix['problems']):
+        base = dict(zip(matrix['solvers'], matrix['summary']))
         return [base[solver] for solver in solvers]
     wanted = wanted_outcomes(selected)
-    if '_by_solver' not in matrix:
-        grouped = {}
-        for (path, name), cell in matrix['cells'].items():
-            grouped.setdefault(name, []).append(cell)
-        matrix['_by_solver'] = grouped
     summary = []
     for solver in solvers:
-        counts = base[solver]
-        chosen = [cell for cell in matrix['_by_solver'].get(solver, ()) if tuple(cell['outcome']) in wanted]
+        cells = [cell for cell in (matrix['cells'].get((path, solver)) for path in problems) if cell]
+        chosen = [cell for cell in cells if not selected or tuple(cell['outcome']) in wanted]
         totals = [0.0, 0, 0.0, 0]
         for cell in chosen:
             if cell['success']:
                 add_success_times(totals, cell['cpu'], cell['wall'])
         summary.append(dict(success=sum(cell['success'] for cell in chosen),
                             no_success=sum(cell['finished'] and not cell['success'] for cell in chosen),
-                            problems=counts['problems'], **average_success_times(totals)))
+                            problems=len(cells), **average_success_times(totals)))
     return summary
 
 
@@ -361,6 +356,13 @@ def problem_path(path):
         return 'cluster:' + path[len('tptp:'):]
     shown = slurmy_paths.contract_path(path)
     return 'local:' + path if shown == path and path.startswith('/') else shown
+
+
+def download_path(path):
+    """A problem's path in downloads, which are used outside Slurmy: a full path for a problem on this
+    computer, and cluster:/… for one on the cluster."""
+    path = str(path)
+    return 'cluster:' + path[len('tptp:'):] if path.startswith('tptp:') else path
 
 
 # The order of the statuses in a job's Results Overview, and in its overview on the Jobs page.
@@ -1397,7 +1399,7 @@ def create_app():
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
         problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
-        summary = filtered_summary(matrix, selected, solvers)
+        summary = filtered_summary(matrix, problems, selected, solvers)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=problem_path(path), name=problem_name(path),
                      cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
@@ -1527,7 +1529,7 @@ def create_app():
             job._pair_matrix = pair_matrix(job)
         directory = web_pages_directory(job)
         written = write_pages(directory, job_name_parts(job)[2], job_id, job._view_outcomes, job._pair_matrix,
-                              problem_name, problem_path, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES,
+                              problem_name, download_path, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES,
                               view=saved_view_settings(job))
         return directory, written
 
@@ -1721,7 +1723,7 @@ def create_app():
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
         problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
-        summary = filtered_summary(matrix, selected, solvers)
+        summary = filtered_summary(matrix, problems, selected, solvers)
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
         # A display column per solver only when a postprocessor reported display texts.
@@ -1741,7 +1743,7 @@ def create_app():
             times_row += ['', *padding, number(counts.get('success_cpu')), number(counts.get('success_wall'))]
         writer.writerow(times_row)
         for path in problems:
-            row = [problem_name(path), problem_path(path)]
+            row = [problem_name(path), download_path(path)]
             for solver in solvers:
                 cell = matrix['cells'].get((path, solver))
                 shown = [cell.get('display', '')] if displays and cell else padding

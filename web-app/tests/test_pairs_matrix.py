@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import slurmy_web as web
-from slurmy_web.app import pair_matrix, problem_name, problem_path
+from slurmy_web.app import download_path, pair_matrix, problem_name, problem_path
 
 
 def result(szs='', status='ok', cpu=1.0, wall=0.5):
@@ -232,8 +232,8 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual(rows[0], ['Problem', 'Path', 'E status', 'E CPU (s)', 'E WC (s)', 'V status', 'V CPU (s)', 'V WC (s)'])
         self.assertEqual(rows[1], ['Summary', 'Successes/NoSuccesses/problems', '1/1/2', '', '', '0/1/2', '', ''])
         self.assertEqual(rows[2], ['Success CPU/WC', 'Average CPU and WC seconds of successful pairs', '', '0.176', '0.124', '', '', ''])
-        self.assertEqual(rows[3], ['A.p', 'local:/T/A.p', 'GUP', '1.25', '1.5', 'INP', '', ''])
-        self.assertEqual(rows[4], ['B+Eq.p', 'local:/T/B+Eq.p', 'THM', '0.176', '0.124', 'TMO', '60', '60'])
+        self.assertEqual(rows[3], ['A.p', '/T/A.p', 'GUP', '1.25', '1.5', 'INP', '', ''])
+        self.assertEqual(rows[4], ['B+Eq.p', '/T/B+Eq.p', 'THM', '0.176', '0.124', 'TMO', '60', '60'])
 
     def test_one_pair_row_for_the_output_overlay(self):
         data = self.client().get('/api/jobs/example/tasks/0?host=testcluster').get_json()
@@ -253,14 +253,16 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual([row[0] for row in rows[3:]], ['A.p'])
 
 
-    def test_summary_counts_only_selected_statuses_but_keeps_problem_count(self):
+    def test_summary_counts_only_selected_statuses_of_the_displayed_problems(self):
         client = self.client()
         query = 'host=testcluster&outcome=Theorem&origin=solver&outcome=Time+limit&origin=resource+limiter'
         data = client.get('/api/jobs/example/matrix?' + query).get_json()
-        self.assertEqual(data['summary'], [dict(success=1, no_success=0, problems=2, success_cpu=0.176, success_wall=0.124),
-                                           dict(success=0, no_success=1, problems=2, success_cpu=None, success_wall=None)])
+        self.assertEqual(data['summary'], [dict(success=1, no_success=0, problems=1, success_cpu=0.176, success_wall=0.124),
+                                           dict(success=0, no_success=1, problems=1, success_cpu=None, success_wall=None)])
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?' + query).get_data(as_text=True))))
-        self.assertEqual(rows[1][2:], ['1/0/2', '', '', '0/1/2', '', ''])
+        self.assertEqual(rows[1][2:], ['1/0/1', '', '', '0/1/1', '', ''])
+        one = client.get('/api/jobs/example/matrix?host=testcluster&outcome=GaveUp&origin=solver').get_json()  # only A.p
+        self.assertEqual([(item['success'], item['no_success'], item['problems']) for item in one['summary']], [(0, 1, 1), (0, 0, 1)])
         unfiltered = client.get('/api/jobs/example/matrix?host=testcluster').get_json()
         self.assertEqual(unfiltered['summary'], [dict(success=1, no_success=1, problems=2, success_cpu=0.176, success_wall=0.124),
                                                  dict(success=0, no_success=1, problems=2, success_cpu=None, success_wall=None)])
@@ -285,6 +287,8 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual((data['total_problems'], data['all_problems']), (1, 2))
         # the directory matches too, so every problem under /T/ is found
         self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=/t/').get_json()['total_problems'], 2)
+        # the Summary is of the problems found
+        self.assertEqual([(item['success'], item['no_success'], item['problems']) for item in data['summary']], [(1, 0, 1), (0, 1, 1)])
         # combined with a status filter: A.p has GaveUp but does not match the search
         self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=eq&outcome=GaveUp&origin=solver').get_json()['total_problems'], 0)
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=testcluster&search=A.p').get_data(as_text=True))))
@@ -304,7 +308,9 @@ class PairsMatrixTests(unittest.TestCase):
                          {'local:/T/B+Eq.p', 'local:/T/A.p'})
         self.assertEqual(client.get('/api/jobs/example/matrix?host=testcluster&search=local:/t/a').get_json()['total_problems'], 1)
         rows = list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=testcluster&search=A.p').get_data(as_text=True))))
-        self.assertEqual(rows[3][:2], ['A.p', 'local:/T/A.p'])
+        self.assertEqual(rows[3][:2], ['A.p', '/T/A.p'])  # downloads have full paths
+        self.assertEqual(download_path('tptp:/home/me/TPTP/A.p'), 'cluster:/home/me/TPTP/A.p')
+        self.assertEqual(download_path(f'{REPO}/problems/A.p'), f'{REPO}/problems/A.p')
 
 
 if __name__ == '__main__':

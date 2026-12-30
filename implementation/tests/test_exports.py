@@ -170,6 +170,13 @@ class ExportTests(unittest.TestCase):
         self.assertEqual([Path(row['problem']).name for row in rows], self.problems)
         self.assertTrue(all(row['has_solver_stdout'] == row['has_solver_stderr'] == 'true' for row in rows))
 
+    def test_summary_has_full_paths_and_marks_problems_on_the_cluster(self):
+        manifest = self.root / 'manifest.jsonl'
+        manifest.write_text(manifest.read_text().replace('/problems/SET/SET002+3.p', 'tptp:/shared/SET002+3.p'))
+        remote_export.export(self.root)
+        with (self.root / 'exports/study_results-summary.csv').open(newline='') as source:
+            self.assertEqual([row['problem'] for row in csv.DictReader(source)][:2], ['cluster:/shared/SET002+3.p', '/problems/SET/SET002^3.p'])
+
     def test_verbose_export_matches_compact_archive_naming(self):
         sync.consolidate_solver_streams(self.root, self.records)
         self.assert_archives(self.root)

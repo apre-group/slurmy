@@ -945,7 +945,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const jobId=encodeURIComponent(document.body.dataset.job);
   const head=el('thead'),headRow=el('tr'),corner=el('th','Problem');corner.scope='col';headRow.append(corner);
   for(const solver of data.solvers){const th=el('th',solver);th.scope='col';headRow.append(th);}
-  const successRow=el('tr','', 'matrix-success-row'),successLabel=el('th','Summary');successLabel.scope='row';successLabel.title='Successes/NoSuccesses/number of problems for each solver, over all problems';
+  const successRow=el('tr','', 'matrix-success-row'),successLabel=el('th','Summary');successLabel.scope='row';successLabel.title='Successes/NoSuccesses/number of problems for each solver, for the problems found by the search and the selected statuses (on all pages)';
   successRow.append(successLabel,...data.solvers.map((solver,index)=>{const counts=data.summary?.[index]||{success:data.success[index],no_success:0,problems:0};const th=el('th',`${counts.success.toLocaleString()}/${counts.no_success.toLocaleString()}/${counts.problems.toLocaleString()}`,'matrix-total');th.title=`${solver}: ${counts.success} Success, ${counts.no_success} NoSuccess, ${counts.problems} problems`;return th;}));
   // Average CPU/WC time of each solver's successful pairs (those counted in the Summary row).
   const timesRow=el('tr','','matrix-success-row matrix-times-row'),timesLabel=el('th','Success CPU/WC');timesLabel.scope='row';timesLabel.title='Average CPU/WC time of each solver’s successful solver-problem pairs';
