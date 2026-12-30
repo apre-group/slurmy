@@ -753,7 +753,9 @@ html[data-theme="dark"] .workflow-defaults .workflow-default-group[data-state="i
 .computer-info-option { margin-top: 18px; }
 
 .shell-editor.one-line textarea, .shell-editor.one-line .shell-overlay { white-space: pre; overflow: hidden; }
-.shell-editor.one-line textarea { resize: none; }
+/* It can scroll, without showing a scrollbar: with overflow hidden, dragging a selection past the end would stop there. */
+.shell-editor.one-line textarea { resize: none; overflow-x: auto; scrollbar-width: none; }
+.shell-editor.one-line textarea::-webkit-scrollbar { display: none; }
 /* Solver-Problem Pairs table: compact problems × solvers matrix, one line per entry. */
 .matrix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 14px 0 6px; }
 .matrix-tools .page-size-control { margin: 0; }
