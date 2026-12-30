@@ -326,8 +326,8 @@ def expand_axiom_pattern(pattern: str, materialize: bool = True, progress=None) 
     for path in files:
         if is_archive(path):
             for source in archive_axioms(path, materialize, progress):
-                # The cache key is the first directory below CACHE.
-                member = source.relative_to(CACHE / source.relative_to(CACHE).parts[0])
+                # The archive's own folder is the first one below UNCOMPRESSED.
+                member = Path(*source.relative_to(UNCOMPRESSED).parts[1:])
                 parts = member.parts
                 relative = Path(*parts[parts.index('Axioms') + 1:]) if 'Axioms' in parts else member
                 result.append((source, relative))
