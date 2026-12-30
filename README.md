@@ -135,7 +135,7 @@ them at once and keep them open; Escape or a click elsewhere closes them.
    small example problems.
 3. Press **Prepare & dispatch job**. Slurmy prepares the job, uploads what it
    needs and submits it to SLURM; the progress is shown on the page.
-4. The new job appears under **Jobs Created from This Workflow** (and on the
+4. The new job appears under **Jobs Created from this Workflow** (and on the
    **Jobs** page). Open it to watch the results arrive.
 
 The other examples are described in
@@ -179,7 +179,7 @@ was created. For your own workflows it is the first of six tabs: **1 · Jobs**
 which opens the workflow editor at that step. Rename, copy, download and delete a
 workflow on the Workflows page. The page has:
 - **Job name** and **Prepare & dispatch job**; see **Running a job** below.
-- **Jobs Created from This Workflow** lists its jobs.
+- **Jobs Created from this Workflow** lists its jobs.
 - **Generated Workflow Files (for advanced users)** shows the files that define
   the workflow (`solvers.csv`, `problem-globs.txt`, `resource-limiter.txt`,
   `building.json` and the `Makefile`), each of which can be downloaded or

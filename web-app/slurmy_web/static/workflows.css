@@ -875,7 +875,8 @@ summary > .path-info { margin-left: 0; }
 .cluster-core-panel > summary > #cluster-core-chart-title { margin-right: 0; }
 .cluster-core-panel > summary > .path-info { margin-right: auto; }
 .cluster-status-row.controls-only { justify-content: flex-end; }
-.dispatch-controls > .path-info { align-self: flex-end; margin: 0 0 12px; }
+#show-operation { display: block; margin: 0 0 24px; }
+.dispatch-controls > .path-info { align-self: flex-end; display: inline-flex; align-items: center; height: var(--control-height, 40px); margin: 0; }
 .path-label .path-info { margin-block: -3px; } /* The same height as a label without one. */
 /* Order of the solvers in the workflow editor, on the Configure Solvers line. */
 .collapsed > .section-heading > .solver-sort { display: none; }
