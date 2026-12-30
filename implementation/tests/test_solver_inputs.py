@@ -1,0 +1,113 @@
+"""A solver's command can use the results of other solvers for the same problem."""
+import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import csv
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import solver_inputs
+from slurmy import COLUMNS, SlurmyError, generate
+
+
+class PlaceholderTests(unittest.TestCase):
+    def test_references_and_quoted_variables(self):
+        self.assertEqual(solver_inputs.references('run {{stdout(E---3.2)}} {{ data(A, b (c), status) }} {{stdout(E---3.2)}} {{problem}}'), [
+            dict(kind='stdout', solver='E---3.2', field=''), dict(kind='data', solver='A, b (c)', field='status')])
+        self.assertEqual(solver_inputs.substitute('./run -s={{data(E,status)}} "in {{data(E,note)}}" {{stderr(E)}} {{problem}}'),
+                         './run -s="${SLURMY_1_data_E_status}" "in ${SLURMY_2_data_E_note}" "${SLURMY_3_stderr_E}" {{problem}}')
+        self.assertEqual(solver_inputs.substitute("./run it\\'s {{problem}}"), "./run it\\'s {{problem}}")
+
+    def test_mistakes_are_explained(self):
+        for command, message in (('{{status(E)}}', r'data\(E,status\)'), ('{{data(E)}}', 'SOLVER,FIELD'), ('{{stdout()}}', 'name of a solver'),
+                                 ("'{{stdout(E)}}'", 'single quotes'), ('{{file(E)}}', 'Unknown placeholder')):
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, message):
+                solver_inputs.substitute(command)
+
+    def test_missing_values(self):
+        value = solver_inputs._value
+        self.assertEqual(value(dict(status='time-limit', postprocess_data='{}'), 'status'), 'Timeout')
+        self.assertEqual(value(dict(status='memory-limit', postprocess_data=''), 'status'), 'MemoryOut')
+        self.assertEqual(value(dict(status='unknown', postprocess_data='{}'), 'status'), 'Unknown')
+        self.assertEqual(value(dict(status='time-limit', postprocess_data='{"status":"Theorem"}'), 'status'), 'Theorem')
+        self.assertEqual(value(dict(status='time-limit', postprocess_data='{}'), 'output'), '')
+
+
+class LinkedPairTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve(); self.tools = self.root / 'tools'; self.tools.mkdir()
+        self.script('limit', 'shift\nexec "$@"')
+        for name in ('A.p', 'B.p'):
+            (self.root / name).write_text('')
+
+    def script(self, name, body):
+        path = self.tools / name; path.write_text('#!/bin/bash\n' + body + '\n'); path.chmod(0o755)
+
+    def prepare(self, solvers, problems=('A.p', 'B.p'), batch_size=1, order=None):
+        rows = [dict(dict(solver_name=name, command=command, solver_directory=str(self.tools), problem=str(self.root / problem), wc_limit=5,
+                          cpu_limit=0, mem_limit='100MiB', cores=1, threads_per_core=1, cpus='auto', exclusive_cpu='false', exclusive_node='false'), **extra)
+                for name, command, extra in solvers for problem in problems]
+        with (self.root / 'jobpairs.csv').open('w', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=COLUMNS); writer.writeheader(); writer.writerows(rows)
+        (self.root / 'building.txt').write_text(str(self.tools) + '\n\n')
+        (self.root / 'limiter.txt').write_text(f'{self.tools}/limit {{{{wc_limit}}}} {{{{solver_command}}}}')
+        for old in (self.root / 'submit.sh', self.root / 'submit.sh.files'):
+            subprocess.run(['rm', '-rf', str(old)], check=True)
+        generate(self.root / 'jobpairs.csv', self.root / 'building.txt', self.root / 'limiter.txt', get_computer_info=False, batch_size=batch_size, pair_order=order)
+        return self.root / 'submit.sh.files'
+
+    def batches(self, job):
+        return json.loads((job / 'metadata.json').read_text())['planned_batch_tasks']
+
+    def test_linked_pairs_share_a_batch_in_the_order_of_their_results(self):
+        # The user comes first in the list: C needs B, which needs A. D is not linked.
+        solvers = [('C', './c {{stdout(B)}}', {}), ('B', './b {{data(A,status)}} {{stdout(A)}}', {}), ('A', './a {{problem}}', {}), ('D', './d', {})]
+        self.assertEqual(self.batches(self.prepare(solvers)), [[4, 2, 0], [5, 3, 1], [6], [7]])  # A group may exceed the batch size,
+        self.assertEqual(self.batches(self.prepare(solvers, batch_size=4)), [[4, 2, 0], [5, 3, 1, 6], [7]])  # and is never split.
+
+    def test_impossible_links_are_refused(self):
+        a = ('A', './a', {})
+        for solvers, message in (
+                ([a, ('B', './b {{stdout(X)}}', {})], 'refers to the solver X, which'), ([a, ('B', './b {{stdout(a)}}', {})], 'Did you mean A'),
+                ([('A', './a {{stdout(A)}}', {})], 'its own results'), ([('A', './a {{stdout(B)}}', {}), ('B', './b {{stdout(A)}}', {})], 'in a circle: A, B'),
+                ([a, ('B', './b {{stdout(A)}}', dict(cores=2, threads_per_core=2))], 'physical cores, threads per core')):
+            with self.subTest(message=message), self.assertRaisesRegex(SlurmyError, message):
+                self.prepare(solvers)
+
+    def call(self, job, task, batch):
+        for folder in ('results/index', 'progress'):
+            (job / folder).mkdir(parents=True, exist_ok=True)
+        mirrored = job / 'rootfs' / str(self.tools).lstrip('/')
+        if not mirrored.exists():
+            mirrored.parent.mkdir(parents=True); mirrored.symlink_to(self.tools)
+        result = subprocess.run(['bash', str(job / 'call.sh'), str(task), str(batch)], env={**os.environ, 'JOB_DIR': str(job)}, capture_output=True, text=True, timeout=30)
+        path = job / f'results/batch_{batch:06d}_task_{task:09d}.csv'
+        row = next(csv.DictReader(path.open(newline=''))) if path.is_file() else None
+        return result, row
+
+    def test_a_checker_reads_the_status_and_the_proof(self):
+        # The note tries to run a command and to be several arguments.
+        self.script('prove', 'echo "SZS status Theorem"; echo "SZS output start Proof"; echo "step 1"; echo "SZS output end Proof"\n'
+                             'echo "SZS data note = a  b; touch $PWD/hacked \\$(touch $PWD/hacked) \\"x\\" * $PWD"; echo warning >&2')
+        self.script('check', '[[ $# == 6 ]] || { echo "wrong number of arguments: $#"; exit; }\n'
+                             'echo "SZS data seen = $1|$2|$3|$4"; grep -q "step 1" "$5" && [[ "$(cat "$6")" == warning ]] && echo "SZS status Success"')
+        self.script('post.py', '')
+        (self.tools / 'post.py').write_text('import sys\nfor line in open(sys.argv[1]): print(line, end="")\n')
+        post = dict(postprocessor_mode='custom', postprocessor_directory=str(self.tools), postprocessor_command='python3 post.py {{stdout}} {{stderr}}', postprocessor_timeout=20)
+        job = self.prepare([('Checker', './check {{data(P,status)}} {{data(P,output)}} {{data(P,missing)}} {{data(P,note)}} {{stdout(P)}} {{stderr(P)}}', post),
+                            ('P', './prove', post)], problems=('A.p',))
+        self.assertEqual(self.batches(job), [[1, 0]])
+        result, row = self.call(job, 0, 0)  # Before the prover: nothing is recorded, so that Resume runs it later.
+        self.assertEqual(result.returncode, 1); self.assertIsNone(row); self.assertIn('P has no complete result', result.stderr)
+        result, row = self.call(job, 1, 0); self.assertEqual(result.returncode, 0, result.stderr)
+        result, row = self.call(job, 0, 0); self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(row['szs_status'], 'Success', row)
+        self.assertTrue(json.loads(row['postprocess_data'])['seen'].startswith('Theorem|Proof||a  b; touch '))
+        self.assertFalse((self.tools / 'hacked').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

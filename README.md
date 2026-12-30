@@ -205,8 +205,10 @@ still needs setup.
 **2 · Solvers.** **Workflow Defaults** holds the starting values for every
 solver: the solver-problem pair resources and the result postprocessor. Then add
 solvers with **＋ Add solver**, or **Copy solver from existing workflow**. **Sort
-solvers** lists them in the order added or alphabetically; it changes only the
-list, and they are always saved and run in the order added. Each solver has:
+solvers** lists them in the order added or alphabetically. If a solver uses the
+results of others, it also offers both orders **By dependency**, with each solver
+below those it uses. This changes only the list; the solvers are always saved in
+the order added. Each solver has:
 - **Solver name**, which identifies its pairs and results.
 - **Solver root directory**: the folder with the executable and everything else
   it needs at run time. Slurmy copies this folder to the cluster.
@@ -215,9 +217,12 @@ list, and they are always saved and run in the order added. Each solver has:
   `./vampire --mode casc --cores {{cores}} --time_limit {{wc_limit}} {{problem}}`.
   The placeholders are `{{problem}}` (the problem file), `{{cpu_limit}}` and
   `{{wc_limit}}` (seconds), `{{mem_limit}}` (decimal MB) or `{{mem_limit_mib}}`
-  (MiB), and `{{cores}}`. Expand **Placeholders for This Invocation** for
-  details. Software already installed on the cluster is written with a `cluster:`
-  prefix, e.g. `cluster:/home/me/bin/swipl`.
+  (MiB), and `{{cores}}`. `{{stdout(SOLVER)}}`, `{{stderr(SOLVER)}}` and
+  `{{data(SOLVER,FIELD)}}` give a solver the results of another one for the same
+  problem, e.g. to check its proof. Under **Placeholders for this Invocation**,
+  click one to add it, or read what it means behind its ⓘ. Software already
+  installed on the cluster is written with a `cluster:` prefix, e.g.
+  `cluster:/home/me/bin/swipl`.
 - **Environment variables (optional)**, e.g. `THREADS={{cores}}`.
 - **Build on the Cluster (optional)**: **No build — use the solver root as-is**,
   **Only build on first job or when source changes**, **Build for every job**,

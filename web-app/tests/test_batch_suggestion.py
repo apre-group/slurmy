@@ -137,6 +137,18 @@ class BatchSuggestionTests(unittest.TestCase):
             plan=batch.submission_fit(configurations,[1,1],100,'solver-major',32,self.nodes)
             self.assertEqual(plan['estimated_batches'],1,field)
 
+    def test_linked_solvers_are_counted_as_whole_groups(self):
+        solvers = [config(solver_name='A', command='./a'), config(solver_name='B', command='./b {{stdout(A)}}'), config(solver_name='C', command='./c')]
+        linked = batch.workflows.linked_solvers(solvers); self.assertEqual(linked, [[0, 1]])
+        count = lambda size: batch.submission_fit(solvers, [10, 10, 10], size, 'solver-major', 100, self.nodes, linked=linked)['estimated_batches']
+        self.assertEqual([count(size) for size in (1, 2, 3, 4)], [20, 15, 13, 8])
+        # As the planner makes them in solver-major order.
+        with patch.object(batch, 'partition_nodes', return_value=self.nodes), patch.object(batch.workflows, 'problem_glob', return_value=('', [f'{i}.p' for i in range(101)])):
+            data = dict(host='h', partition='p', mode='interactive', globs=['x'], max_outstanding=100)
+            for configurations, unit in ((solvers, 2), (solvers[:1] + solvers[2:], 1)):
+                result = batch.suggest({**data, 'configurations': [dict(row, wc_limit=10, cpu_limit=10) for row in configurations]})
+                self.assertEqual(result['linked_pairs'], unit); self.assertEqual(result['batch_size'] % unit, 0)
+
     def test_submission_fit_respects_window_and_impossible_number_of_configurations(self):
         configurations=[config(index+1,solver_name=str(index),command='./solver {{problem}}') for index in range(51)]
         plan=batch.submission_fit(configurations,[1]*51,100,'solver-major',100,self.nodes)

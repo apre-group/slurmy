@@ -34,7 +34,7 @@ const threadChecks=new WeakMap([[input,thread]]),ensureCoreTopology=()=>{topolog
 
     def test_core_range_and_legacy_values(self):
         source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        controls=source[source.index(' function syncPlacement(card){'):source.index(' function updateSolverStatus(card){')]
+        controls=source[source.index(' function syncPlacement(card){'):source.index(' // Commands that use other solvers')]
         code=r'''
 const assert=require('assert');let change;let state={topology:{sockets:2,cores_per_socket:32}};
 const core={value:'12',dataset:{coreRequest:'12'},replaceChildren(...options){this.options=options;},setAttribute(){}};

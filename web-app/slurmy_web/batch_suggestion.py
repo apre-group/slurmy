@@ -137,8 +137,14 @@ def suggest(data):
     balance = result['batch_size']
     options = (data.get('pair_order') or 'solver-major', data.get('max_outstanding', 50), nodes,
                getattr(nodes, 'active_tasks', None))
-    fit = submission_fit(configurations, group_counts, data.get('batch_size') or balance, *options, account_submit_limit=submit_limit)
-    target = max(balance, fit['recommended_batch_size'] or 1)
+    try:
+        linked = workflows.linked_solvers(configurations)
+    except ValueError:
+        linked = []  # The editor and saving explain what is wrong.
+    # Pairs that use each other's results are never split, so only whole groups of them fill a batch.
+    unit = max(map(len, linked), default=1)
+    fit = submission_fit(configurations, group_counts, data.get('batch_size') or balance, *options, account_submit_limit=submit_limit, linked=linked)
+    target = -(-max(balance, fit['recommended_batch_size'] or 1) // unit) * unit
     wall_limits = [int(config.get('wc_limit', 1)) for config in configurations]
     overhead = 80 if data.get('get_computer_info', True) else 30
     policy = wall_time_policy(host, partition, account)
@@ -150,9 +156,10 @@ def suggest(data):
     max_post = max(post_budgets)
     max_pair_budget = max(wall + overhead + post for wall, post in zip(wall_limits, post_budgets))
     time_capacity = None if unknown or wall_limit is None else (wall_limit-60)//max_pair_budget
-    selected = min(target, max(1,time_capacity)) if time_capacity is not None else target
-    suggestion = submission_fit(configurations, group_counts, selected, *options, account_submit_limit=submit_limit)
+    selected = min(target, max(unit,time_capacity//unit*unit)) if time_capacity is not None else target
+    suggestion = submission_fit(configurations, group_counts, selected, *options, account_submit_limit=submit_limit, linked=linked)
     result.update(fit)
+    result['linked_pairs'] = unit
     result.update(batch_size=selected, balance_batch_size=balance,
                   fit_batch_size=fit['recommended_batch_size'],
                   suggested_batches=suggestion['estimated_batches'],
@@ -164,9 +171,9 @@ def suggest(data):
                   configuration_wall_seconds=wall_limits,
                   max_pair_budget_seconds=max_pair_budget,
                   wall_time_unknown=unknown, wall_time_capacity=time_capacity,
-                  wall_single_pair_fits=None if unknown or time_capacity is None else time_capacity>=1,
+                  wall_single_pair_fits=None if unknown or time_capacity is None else time_capacity>=unit,
                   unconstrained_batch_size=target,
-                  selected_size_exceeds_wall=(wall_limit is not None and (604800>wall_limit if unknown else int(data.get('batch_size') or selected)>time_capacity)))
+                  selected_size_exceeds_wall=(wall_limit is not None and (604800>wall_limit if unknown else max(int(data.get('batch_size') or selected),unit)>time_capacity)))
     # One recommendation is used by the field, explanation and submission warning.
     result.update(configuration_count=len(configurations), problem_count=None if mode=='jobpairs' else len(problems),
                   configuration_names=[str(c.get('solver_name') or f'Solver {i+1}') for i,c in enumerate(configurations)],
@@ -176,11 +183,13 @@ def suggest(data):
     return result
 
 
-def submission_fit(configurations, counts, batch_size, pair_order, maximum_outstanding, nodes, active_tasks=None, account_submit_limit=50):
+def submission_fit(configurations, counts, batch_size, pair_order, maximum_outstanding, nodes, active_tasks=None, account_submit_limit=50, linked=()):
     """Count the same homogeneous batches the core planner creates."""
     from collections import Counter
     groups = Counter()
-    for configuration, count in zip(configurations, counts):
+    units = {}  # Per allocation: the sizes of the groups of linked pairs, and how many there are of each.
+    group_of = {index: group for group in linked for index in group}
+    for index, (configuration, count) in enumerate(zip(configurations, counts)):
         core_text = str(configuration.get('cores') or '1')
         dedicated_cpu = boolean(str(configuration.get('exclusive_cpu') or ''), 'dedicated CPU')
         dedicated_node = boolean(str(configuration.get('exclusive_node') or ''), 'dedicated node')
@@ -194,12 +203,25 @@ def submission_fit(configurations, counts, batch_size, pair_order, maximum_outst
         allocation = (cores, int(configuration.get('threads_per_core') or 1),
                       0 if cpus.lower() == 'auto' else int(cpus), dedicated_cpu, dedicated_node)
         groups[allocation] += count
+        group = group_of.get(index, [index])
+        if index == min(group):
+            units.setdefault(allocation, []).append((len(group), count))
     size = positive(str(batch_size), 'solver-problem pairs per batch')
     window = nonnegative(str(maximum_outstanding), 'maximum submitted SLURM tasks') or None
     free = (max(0, account_submit_limit-active_tasks) if active_tasks is not None else account_submit_limit) if account_submit_limit is not None else None
     # None: neither the job nor the account has a limit, so every batch can be submitted at once.
     budget = min((limit for limit in (free, window) if limit is not None), default=None)
-    def count_batches(size): return sum((count+size-1)//size for count in groups.values())
+    def count_batches(size):
+        if not linked: return sum((count+size-1)//size for count in groups.values())
+        batches = 0
+        for members in units.values():
+            free_pairs = 0  # In the open batch; a group that does not fit starts another one, as in the planner.
+            for length, count in members:
+                fitting = min(count, free_pairs//length); count -= fitting; free_pairs -= fitting*length
+                if count:
+                    per_batch = max(1, size//length); more = -(-count//per_batch)
+                    batches += more; free_pairs = max(0, size - (count-(more-1)*per_batch)*length)
+        return batches
     batches = count_batches(size)
     recommendation = None
     if budget is None:

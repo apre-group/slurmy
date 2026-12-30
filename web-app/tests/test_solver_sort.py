@@ -16,7 +16,8 @@ const sort={value:'added'};
 const list={cards:[],moves:0,querySelectorAll(){return this.cards;},append(...cards){this.moves++;this.cards=cards;}};
 const document={querySelectorAll:()=>list.cards},$=id=>id==='#solver-sort'?sort:list;
 ''' + functions + '''
-const card=name=>{const item={name,_added:solversAdded++,querySelector:()=>({value:item.name})};list.cards.push(item);return item;};
+const usedSolvers=item=>new Map((item.uses||[]).map(name=>[name,false]));
+const card=(name,...uses)=>{const item={name,uses,_added:solversAdded++,querySelector:()=>({value:item.name})};list.cards.push(item);return item;};
 const shown=()=>list.cards.map(item=>item.name),saved=()=>solverCards().map(item=>item.name);
 for(const name of ['vampire','E---3.10','','LEO-II','E---3.5'])card(name);
 sortSolvers();assert.equal(list.moves,0);
@@ -29,6 +30,12 @@ const source=list.cards.find(item=>item.name==='E---3.10');solverAddedAfter(sour
 assert.equal(shown()[0],'A copy');assert.deepEqual(saved(),['vampire','E---3.10','A copy','','LEO-II','E---3.5']);
 card('last');sort.value='added';sortSolvers();
 assert.deepEqual(shown(),['vampire','E---3.10','A copy','','LEO-II','E---3.5','last']);
+// By dependency: a solver comes after those whose results it uses, also through another one.
+list.cards=[];for(const [name,...uses] of [['Checker','Vampire','E'],['Report','Checker','Missing'],['Zebra'],['Vampire'],['E'],['Alpha']])card(name,...uses);
+sort.value='dependency-added';sortSolvers();assert.deepEqual(shown(),['Zebra','Vampire','E','Checker','Report','Alpha']);
+sort.value='dependency-name';sortSolvers();assert.deepEqual(shown(),['Alpha','E','Vampire','Checker','Report','Zebra']);
+assert.deepEqual(saved(),['Checker','Report','Zebra','Vampire','E','Alpha']);
+list.cards=[];card('A','B');card('B','A');card('C');sortSolvers();assert.deepEqual(shown().sort(),['A','B','C']); // A circle: nothing is lost.
 '''
         result = subprocess.run(['node', '-e', program], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

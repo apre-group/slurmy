@@ -41,7 +41,9 @@ include `{{problem}}`, `{{wc_limit}}`, `{{cpu_limit}}`, `{{mem_limit}}` (decimal
 MB), `{{mem_limit_mib}}` (MiB), and `{{cores}}`. Explicit numeric socket counts
 also permit `{{cpus}}`. Leave path placeholders unquoted: the runner quotes
 them. Commands without placeholders are valid, but their hard-coded limits
-should agree with the row's limits.
+should agree with the row's limits. `{{stdout(SOLVER)}}`, `{{stderr(SOLVER)}}` and
+`{{data(SOLVER,FIELD)}}` give a command the results of another solver; see
+[below](#using-the-results-of-another-solver).
 
 `building.json` is normally a JSON list. Each item declares a local runtime
 `root` and, optionally, a `source` directory, Bash `recipe`, and executable
@@ -171,6 +173,10 @@ and rows retain their order within each allocation type. Solver-major ordering
 still tends to keep a solver's pairs together, but its final partial batch can
 be filled by another compatible solver. Ordering controls which compatible rows
 fill batches first; it does not introduce extra configuration boundaries.
+
+Pairs linked by `{{stdout(SOLVER)}}` and the like are the exception: they are placed
+in one batch, in the order in which they need each other's results, and such a group
+is never split, even if it is larger than the batch size.
 
 For a dispatched job, expand **Batches** on its job page, then expand a batch to
 see its solver-problem pairs in execution order, statuses, and output links. The
@@ -754,6 +760,38 @@ The unique scheduler identity and log name use the parent **and** element index
 stop/resume continue to use each batch's original identity. Resume upgrades the
 small scheduler helper scripts for older jobs and preserves completed results.
 
+
+## Using the Results of Another Solver
+
+A solver's command can use the results of other solvers of the workflow for the same
+problem, e.g. to check a proof:
+
+```bash
+./check_proof {{data(E---3.2,status)}} {{data(E---3.2,output)}} {{stdout(E---3.2)}} {{problem}}
+```
+
+| Placeholder | Value |
+| --- | --- |
+| `{{stdout(SOLVER)}}`, `{{stderr(SOLVER)}}` | The path of a file with what SOLVER printed. |
+| `{{data(SOLVER,FIELD)}}` | The FIELD reported by SOLVER's postprocessor (`SZS data FIELD=VALUE`), as one argument. |
+
+SOLVER is a solver's name, exactly as in the workflow. `status` is never empty: if none
+was reported it is `Timeout` or `MemoryOut` when SOLVER reached that limit, and otherwise
+`Unknown`. `output` includes the form taken from an `SZS output end` line. Any other
+field that was not reported is empty; Slurmy cannot tell a misspelled field from a
+missing one. Leave the placeholders unquoted, or in double quotes. The values are put
+into shell variables, so nothing in them is run as a command. They cannot be used in
+environment variables, limiter or postprocessor commands.
+
+For each problem, SOLVER and its postprocessor finish before the solver that uses them
+starts, which then always runs, whatever SOLVER found. It has its own limits, measured
+times and results. Both must have the same core, thread and dedicated CPU/node
+settings, because they run in the same batch. A solver can use several others, and
+chains are possible, but not circles; the order of the solvers in the workflow does not
+matter. If SOLVER was interrupted, the solver that uses it does not start, and
+**Resume** runs both. Only stdout, stderr and postprocessor data are available, not
+other files that SOLVER writes: print a proof to stdout, if necessary with a wrapper
+script. `implementation/solver_inputs.py` implements all this.
 
 ## Postprocessing Solver Output
 

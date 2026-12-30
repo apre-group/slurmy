@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from slurmy_archives import expand_cluster_tptp_many, expand_cluster_paths_many
 import problem_selection
+import solver_inputs
 from . import slurmy_paths
 from .workflow_paths import ALIASES, workflow_file
 
@@ -253,7 +254,7 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
     also looked for on the cluster; when found, the returned command carries the
     cluster: prefix so the builder can show where it runs."""
     root = existing(directory, 'directory')
-    words = shlex.split(command or '')
+    words = shlex.split(solver_inputs.substitute(command or ''))  # Other solvers' names may contain any character.
     while words and (re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=.*', words[0]) or words[0] == 'exec'):
         words.pop(0)
     if not words:
@@ -431,6 +432,17 @@ def saved_selections(data):
     return result
 
 
+def linked_solvers(rows):
+    """The groups of ROWS (as indexes) whose commands use each other's results. The rows are solvers, or pairs when
+    they have a problem. An impossible combination is a ValueError."""
+    groups = solver_inputs.link([dict(
+        task_id=index, solver=str(row.get('solver_name') or ''), command=row.get('command') or '', problem=str(row.get('problem') or ''),
+        remote_problem=False, cores=str(row.get('cores') or 1), threads_per_core=str(row.get('threads_per_core') or 1), cpus='',
+        exclusive_cpu=str(row.get('exclusive_cpu') or False).lower(), exclusive_node=str(row.get('exclusive_node') or False).lower())
+        for index, row in enumerate(rows)])
+    return [[task['task_id'] for task in group] for group in groups]
+
+
 def specification(data, destination_override=None, progress=None):
     data = slurmy_paths.expand(dict(data))
     if not isinstance(data.get('get_computer_info', True), bool):
@@ -495,6 +507,8 @@ def specification(data, destination_override=None, progress=None):
         for row in configs:
             row.update(effective_postprocessor(row, data, check_paths=True))
             validate_post(row)
+        # Solvers that use each other's results, as if on one problem, before expanding large archives.
+        linked_solvers(configs)
         if mode == 'interactive':
             data['configurations'] = configs
         # Validate against the selected cluster before expanding large archives
@@ -570,7 +584,7 @@ def specification(data, destination_override=None, progress=None):
                     raise ValueError(f'No solver configuration uses build root {root}')
                 candidates = set()
                 for row in matching:
-                    words = shlex.split(row['command'])
+                    words = shlex.split(solver_inputs.substitute(row['command']))
                     if not words:
                         raise ValueError('Solver command is empty.')
                     executable = path_at(words[0], root)
@@ -1003,7 +1017,7 @@ def resource_roles(data):
                 for config in data.get('configurations', []):
                     if path_at(config.get('solver_directory', ''), BASE) != root:
                         continue
-                    words = shlex.split(config.get('command', ''))
+                    words = shlex.split(solver_inputs.substitute(config.get('command', '')))
                     if words:
                         executable = path_at(words[0], root)
                         break
@@ -1113,7 +1127,7 @@ def copyable_solver_configurations(directory):
         card['postprocessor_override'] = True
         card['threads_per_core'] = card['threads_per_core'] or '1'
         if not card['solver_name']:
-            card['solver_name'] = Path(shlex.split(card['command'])[0].removeprefix(CLUSTER_PREFIX)).name if card['command'].strip() else 'Solver'
+            card['solver_name'] = Path(shlex.split(solver_inputs.substitute(card['command']))[0].removeprefix(CLUSTER_PREFIX)).name if card['command'].strip() else 'Solver'
         card['solver_directory'] = str(path_at(card['solver_directory'], directory))
         key = tuple(card.values())
         if key in seen:

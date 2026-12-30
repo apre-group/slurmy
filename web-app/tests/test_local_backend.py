@@ -79,6 +79,32 @@ class LocalBackendTests(unittest.TestCase):
         self.assertEqual({path.name:path.read_bytes() for path in dated.iterdir()},before)
         self.assertEqual(download.list_jobs(host='local')[0].id,identifier)
 
+    def linked_workflow(self):
+        # The checker, listed first, reads the status and the output of the prover for the same problem.
+        self.solver.write_text('#!/bin/sh\necho "% SZS status Theorem"\necho "% SZS output start Proof"\necho "step for $1"\necho "% SZS output end Proof"\n')
+        checker=self.runtime/'checker';checker.write_text('#!/bin/sh\n[ "$1$2$3" = TheoremProof ] && grep -q "step for $5" "$4" && echo "% SZS status Success"\n');checker.chmod(0o755)
+        rows=[dict(solver_name=name,solver_directory=str(self.runtime),command=command,problem=str(self.problem),cores=1,threads_per_core=1,wc_limit=5,cpu_limit=5,mem_limit='64MiB',cpus='auto',exclusive_cpu='false',exclusive_node='false')
+              for name,command in [('Checker','./checker {{data(E---3.2,status)}} {{data(E---3.2,output)}} {{data(E---3.2,none)}} {{stdout(E---3.2)}} {{problem}}'),('E---3.2','./solver {{problem}}')]]
+        (self.workflow/'solver-problem-pairs.csv').write_text(workflows.csv_text(rows))
+
+    def test_a_solver_uses_the_results_of_another(self):
+        self.linked_workflow()
+        identifier=self.run_job();self.wait_state(identifier,{'done','incomplete'})
+        job=collect(identifier).find_job(identifier)
+        self.assertEqual({task:result.szs_status for task,result in job.results.items()},{0:'Success',1:'Theorem'},job.controller_log)
+
+    def test_a_solver_uses_the_results_of_another_with_the_mac_runner(self):
+        import portable_runtime
+        self.linked_workflow();local.prepare(self.workflow)
+        job=self.directory/'job';shutil.copytree(self.workflow/'submit.sh.files',job)
+        mirrored=job/'rootfs'/str(self.runtime).lstrip('/');mirrored.parent.mkdir(parents=True);shutil.copytree(self.runtime,mirrored)
+        shutil.copy2(self.problem,job/'rootfs'/str(self.problem).lstrip('/'))
+        for name in ['progress','results/index']:(job/name).mkdir(parents=True,exist_ok=True)
+        rows={row['task_id']:row for row in map(json.loads,(job/'manifest.jsonl').read_text().splitlines())}
+        self.assertFalse(portable_runtime.run_pair(job,rows[0],0));self.assertEqual(local.results(job),{})  # Not before the prover.
+        for task in json.loads((job/'metadata.json').read_text())['planned_batch_tasks'][0]:self.assertTrue(portable_runtime.run_pair(job,rows[task],0))
+        self.assertEqual(local.results(job)[0]['szs_status'],'Success')
+
     def test_stop_resume_preserves_finished_pairs_and_committed_inputs(self):
         self.solver.write_text('#!/bin/sh\nsleep .3\necho "% SZS status Theorem"\n')
         identifier=self.run_job()

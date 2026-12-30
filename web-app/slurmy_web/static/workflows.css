@@ -364,10 +364,13 @@ summary::before { flex: 0 0 auto; color: var(--muted); }
 summary:hover::before { color: var(--green); }
 summary .count { margin-left: auto; }
 
-.limiter-placeholders > p { margin: 10px 0 14px; color: var(--muted); }
-.limiter-placeholders > details { margin: 0 0 6px 18px; border-left: 1px solid var(--line); padding: 5px 0 5px 14px; }
-.limiter-placeholders > details > summary { cursor: pointer; font-weight: 600; }
-.limiter-placeholders > details > p { margin: 9px 0 8px 17px; line-height: 1.6; }
+.command-field :is(.command-validation, .postprocessor-validation) { min-height: 1.5em; } /* So that the placeholders below stay in place. */
+/* The placeholders of an invocation: click one to add it, with its meaning behind the (i). */
+.placeholder-list { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 0 4px 17px; }
+.placeholder-item { display: inline-flex; align-items: center; }
+.placeholder-item .placeholder-insert.placeholder-insert { width: auto; min-height: 0; height: auto; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); box-shadow: none; color: #9655b8; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: 0; text-transform: none; }
+.placeholder-item .placeholder-insert.placeholder-insert:hover { border-color: currentColor; }
+html[data-theme="dark"] .placeholder-item .placeholder-insert.placeholder-insert { color: #c995ec; }
 
 @media (prefers-reduced-motion: reduce) {
   .collapse-toggle::before, summary::before { transition: none; }
@@ -855,6 +858,7 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .workflow-summary-group { margin-top: 12px; }
 /* Every explanatory text is behind an (i) next to its heading or label (templates/_help.html, static/help.js),
    so that it takes no space once it is known. */
+.command-links.warning { color: var(--orange); }
 .path-label { display: block; }
 .path-info { position: relative; display: inline-block; flex: none; margin-left: 5px; vertical-align: -2px; line-height: 0; }
 .path-info > .path-info-icon.path-info-icon.path-info-icon { display: inline-block; width: auto; min-width: 0; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none !important; box-shadow: none !important; filter: none; color: var(--muted); line-height: 0; cursor: help; }

@@ -36,12 +36,22 @@ publish_progress() {
     csv_row "$1" "$TASK_ID" "$started" "$(date +%s)" 0 > "$batch_progress.tmp"
     mv "$batch_progress.tmp" "$batch_progress"
 }
+inputs=
+trap 'rm -rf -- "$work" ${inputs:+"$inputs"}' EXIT
+# Results of other solvers for the same problem that this solver's command uses (see solver_inputs.py).
+if [[ -n ${SLURMY_INPUTS:-} ]]; then
+    inputs=$(mktemp -d "${SLURM_TMPDIR:-${TMPDIR:-/tmp}}/slurmy-inputs.XXXXXXXX")
+    if ! python3 "$JOB_DIR/solver_inputs.py" "$JOB_DIR" "$BATCH_ID" "$inputs" "$SLURMY_INPUTS" > "$inputs/exports.sh"; then
+        printf 'Solver-problem pair %s did not start.\n' "$TASK_ID" >&2
+        exit 1
+    fi
+    source "$inputs/exports.sh"
+fi
 publish_progress running
 active=
 interrupted=0
 stop() { interrupted=1; [[ -z "$active" ]] || kill -TERM -- "-$active" 2>/dev/null || true; }
 trap stop TERM INT
-trap 'rm -rf -- "$work"' EXIT
 cd "$JOB_DIR/rootfs/$SOLVER_ROOT_REL"
 # Collect host information outside the solver's measured time and limits.
 # Runsolver truncates solver-data, so prepend this report after it finishes.

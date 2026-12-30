@@ -89,6 +89,7 @@ def main():
                         ('remote_submit.sh', templates/'remote_submit.sh'), ('call.sh', templates/'call.sh'),
                         ('batch.sh', templates/'batch.sh'),
                         ('postprocessing.py', templates.with_name('postprocessing.py')),
+                        ('solver_inputs.py', templates.with_name('solver_inputs.py')),
                         ('default_postprocessor.py', templates.parent/'postprocessors/SZS.py'),
                         ('szs.py', templates.with_name('szs.py')))}
                     from szs import shell_library

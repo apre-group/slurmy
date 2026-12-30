@@ -5,7 +5,7 @@ function slurmyPath(value){const root=document.body.dataset.repoRoot+'/';return 
 // Tokens are always inserted as text nodes: workflow commands are untrusted input.
 function highlightShell(node, source) {
  node.replaceChildren();
- const token = /\{\{[a-z_]+\}\}|\$\{[A-Za-z_][\w]*\}|\$[A-Za-z_][\w]*|"(?:\\.|[^"\\])*"|'[^']*'|(?:^|\s)#[^\n]*|--?[A-Za-z][\w-]*(?:=[^\s]+)?|(?:^|\s)(?:\/[^\s'";|]+|\.\/?[^\s'";|]+)|[|;&<>]+/gm;
+ const token = /\{\{\s*[a-z_]+(?:\(.*?\)\s*)?\}\}|\$\{[A-Za-z_][\w]*\}|\$[A-Za-z_][\w]*|"(?:\\.|[^"\\])*"|'[^']*'|(?:^|\s)#[^\n]*|--?[A-Za-z][\w-]*(?:=[^\s]+)?|(?:^|\s)(?:\/[^\s'";|]+|\.\/?[^\s'";|]+)|[|;&<>]+/gm;
  let at=0,match;
  while((match=token.exec(source))){
   if(match.index>at)node.append(document.createTextNode(source.slice(at,match.index)));

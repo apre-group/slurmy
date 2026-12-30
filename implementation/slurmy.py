@@ -2,6 +2,7 @@
 """Prepare an explicit table of solver-problem pairs for SLURM; Python runs locally only."""
 from __future__ import annotations
 import solver_environment
+import solver_inputs
 
 import argparse
 import base64
@@ -421,6 +422,10 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     # Keep independent raw copies without removing stderr from that pipe.
     capture_combined = '--solver-data' in words and '{{solver_log}}' in limiter
     limiter_path = path_at(words[0], limiter_file.parent)
+    try:
+        groups = solver_inputs.link(tasks)
+    except ValueError as error:
+        raise SlurmyError(str(error)) from error
     roots = [build.root for build in builds]
     if not any(limiter_path.is_relative_to(root) for root in roots):
         raise SlurmyError("limiter executable must be inside a building.txt resource root")
@@ -431,7 +436,10 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     problems = {Path(t["problem"]) for t in tasks if not t['remote_problem']}
     packaged_roots = set(roots + [Path(t['solver_root']) for t in tasks] + [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom'])
     for task in tasks:
-        command = cluster_command(task['command'])
+        try:
+            command = solver_inputs.substitute(cluster_command(task['command']))
+        except ValueError as error:
+            raise SlurmyError(f"{task['solver']}: {error}") from error
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         command_paths = [Path(word) for word in lexer
@@ -460,17 +468,23 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     # order interleaves configurations, rather than making one batch per pair.
     allocation_fields = ('cores', 'threads_per_core', 'cpus', 'exclusive_cpu', 'exclusive_node')
     open_batches = {}
+    group_of = {task['task_id']: group for group in groups for task in group}
     for task in tasks:
+        if 'batch_id' in task:
+            continue  # Placed together with a pair it is linked to.
+        # Pairs that use each other's results run in one batch, in the order of their results.
+        together = group_of.get(task['task_id'], [task])
         # Solver identity and per-pair limits do not change the allocation:
         # pairs run sequentially, each with its own command and limiter settings.
         key = tuple(task[field] for field in allocation_fields)
         batch_id = open_batches.get(key)
-        if batch_id is None or len(batches[batch_id]) >= batch_size:
+        if batch_id is None or len(batches[batch_id]) + len(together) > max(batch_size, len(together)):
             batch_id = len(batches)
             batches.append([])
             open_batches[key] = batch_id
-        batches[batch_id].append(task)
-        task['batch_id'] = batch_id
+        for member in together:
+            batches[batch_id].append(member)
+            member['batch_id'] = batch_id
     output = jobpairs.parent / "submit.sh"
     assets = jobpairs.parent / "submit.sh.files"
     if output.exists() or assets.exists():
@@ -572,6 +586,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                         "computer_info_timestamp": int(computer_info_timestamp),
                             "solver_root_rel": task['solver_root'].lstrip("/"),
                             "tptp_root_rel": '.slurmy-tptp' if axioms else '',
+                            "slurmy_inputs": json.dumps(task['inputs']) if task.get('inputs') else '',
                             "tptp_default_root": shared_axioms or os.environ.get('SLURMY_TPTP_ROOT') or default_tptp}.items())
                     emit("config.sh",config,0o644)
                     if progress and (index % 1000 == 0 or index == len(tasks)):
@@ -608,6 +623,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         (assets / "szs.sh").write_text(szs.shell_library())
         shutil.copyfile(REPO/'implementation/szs.py',assets/'szs.py')
         shutil.copyfile(REPO/'implementation/postprocessing.py',assets/'postprocessing.py')
+        shutil.copyfile(REPO/'implementation/solver_inputs.py',assets/'solver_inputs.py')
         shutil.copyfile(REPO/'implementation/postprocessors/SZS.py',assets/'default_postprocessor.py')
         # Reuse the local build driver. Remote recipes build in a disposable
         # copy of the declared root; downloaded files preserve that layout.

@@ -171,13 +171,17 @@ def run_pair(job,row,batch_id,cancel=lambda:False):
         temporary=progress.with_suffix('.tmp')
         with temporary.open('w',newline='') as stream:csv.writer(stream).writerow([state,task,started,time.time(),batch_id])
         temporary.replace(progress)
-    update('running')
-    with tempfile.TemporaryDirectory(prefix='slurmy-local-pair-') as folder:
+    with tempfile.TemporaryDirectory(prefix='slurmy-local-pair-') as folder,tempfile.TemporaryDirectory(prefix='slurmy-local-inputs-') as inputs:
+        import solver_inputs
+        try:values=solver_inputs.resolve(job,batch_id,inputs,row.get('inputs') or [])
+        except solver_inputs.NotReady as error:
+            print(f'Pair {task}: {error}',flush=True);return False
+        update('running')
         work=Path(folder);stem=f'task_{task:09d}_{row["task_key"]}'
         paths={name:work/(stem+suffix) for name,suffix in {
             'SOLVER_LOG':'.solver-combined.log','SOLVER_STDOUT_LOG':'.solver.log','SOLVER_STDERR_LOG':'.solver-stderr.log',
             'WATCHER_LOG':'.watcher.log','VAR_FILE':'.var','CONTROLLER_LOG':'.controller.log'}.items()}
-        environment={**os.environ,**{key:str(path) for key,path in paths.items()},'JOB_DIR':str(job),'CALL_DIR':str(call),
+        environment={**os.environ,**values,**{key:str(path) for key,path in paths.items()},'JOB_DIR':str(job),'CALL_DIR':str(call),
                      'OMP_NUM_THREADS':str(row['cores']*row['threads_per_core'])}
         axioms=job/'rootfs/.slurmy-tptp'
         from local_backend import settings
