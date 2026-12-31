@@ -27,7 +27,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from implementation.ssh_transport import connection_options
+from implementation.ssh_transport import ssh_command
 sys.path.insert(0, str(ROOT / 'implementation'))
 import download_layout
 import site_config
@@ -99,9 +99,7 @@ def list_jobs(*, host=None, ssh_timeout=10) -> list[Job]:
         sys.path.insert(0,str(ROOT/'implementation'))
         from local_backend import jobs as local_jobs
         return [Job(item['id'],item['name'],item['submitted']) for item in local_jobs()]
-    result=subprocess.run(['ssh',*connection_options(),'-T','-o','BatchMode=yes',
-        '-o',f'ConnectTimeout={max(1,int(timeout))}','--',host,
-        shlex.join(['env','-u','BASH_ENV','-u','ENV','python3','-'])],
+    result=subprocess.run(ssh_command(host, shlex.join(['env','-u','BASH_ENV','-u','ENV','python3','-']), timeout=timeout),
         input=REMOTE_JOBS,text=True,capture_output=True,timeout=timeout+10,check=False)
     if result.returncode:
         raise DownloadError(result.stderr.strip() or 'Could not read the cluster job list.')

@@ -2,7 +2,7 @@
 """Read-only cluster monitoring shared by the local web interface."""
 
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 import slurm_api
 import szs
 
@@ -1419,21 +1419,11 @@ class RemoteCollector:
         if shutil.which("ssh") is None:
             raise RuntimeError("ssh is not installed or not on PATH")
         budget = 90 if detail_job is None else 45
-        command = [
-            "ssh", *connection_options(),
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            f"ConnectTimeout={max(1, int(self.timeout))}",
-            "-o", "ServerAliveInterval=10",
-            "-o", "ServerAliveCountMax=2",
-            "--",
-            self.host,
-            shlex.join(['env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',f'set -o pipefail; timeout --signal=TERM --kill-after=5 {budget} bash -s -- "$@" | gzip -1',
+        command = ssh_command(self.host, shlex.join(['env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',
+                        f'set -o pipefail; timeout --signal=TERM --kill-after=5 {budget} bash -s -- "$@" | gzip -1',
                         'slurmy-monitor',detail_job or '-',
                         str(max(0,int(since_epoch))) if since_epoch is not None else '']),
-        ]
+                        timeout=self.timeout, options=['-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=2'])
         try:
             process = subprocess.run(
                 command,
@@ -1475,8 +1465,7 @@ class RemoteCollector:
             raise ValueError('Invalid job ID.')
         command=shlex.join(['env','-u','BASH_ENV','-u','ENV','timeout','-k','5','15','bash','--noprofile','--norc','-s','--',*ids])
         try:
-            result=subprocess.run(['ssh',*connection_options(),'-T','-o','BatchMode=yes',
-                                   '-o',f'ConnectTimeout={max(1,int(self.timeout))}','--',self.host,command],
+            result=subprocess.run(ssh_command(self.host, command, timeout=self.timeout),
                                   input=(slurm_api.queue_script(self.host, activity=True) + REMOTE_ACTIVITY_SCRIPT).encode() if slurm_api.enabled(self.host) else REMOTE_ACTIVITY_SCRIPT.encode(),capture_output=True,timeout=20)
         except (OSError,subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f'Could not check job activity: {exc}') from exc
@@ -1513,9 +1502,8 @@ log="$HOME/slurmy/jobs/$1/logs/slurm_$2.out"
 if [[ -f "$log" && ! -L "$log" ]]; then tail -c 262144 -- "$log"; fi
 '''
         try:
-            result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes',
-                                     '-o', f'ConnectTimeout={max(1, int(self.timeout))}', '--', self.host,
-                                     shlex.join(['env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-s','--',job_id,slurm_id])],
+            result = subprocess.run(ssh_command(self.host, shlex.join(['env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-s','--',job_id,slurm_id]),
+                                                timeout=self.timeout),
                                     input=script.encode(), capture_output=True, timeout=self.timeout + 10)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f'Could not read batch log: {exc}') from exc
@@ -1548,10 +1536,8 @@ done
 [[ "$file" == "$root/"* && -f "$file" ]] || exit 2
 head -c 1048577 -- "$file"
 '''
-        command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
-                   f'ConnectTimeout={max(1, int(self.timeout))}', '--', self.host,
-                   'env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-s','--',job_id,problem.lstrip('/'),
-                   *__import__('slurmy_archives').TPTP_COLLECTION_BASES]
+        command = ssh_command(self.host, 'env', '-u', 'BASH_ENV', '-u', 'ENV', 'bash', '--noprofile', '--norc', '-s', '--',
+                              job_id, problem.lstrip('/'), *__import__('slurmy_archives').TPTP_COLLECTION_BASES, timeout=self.timeout)
         try:
             process = subprocess.run(command, input=script.encode(), stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, timeout=self.timeout + 20, check=False)
@@ -1582,23 +1568,7 @@ head -c 1048577 -- "$file"
             return parse_task_output(job_id,result.task_id,result.archive,b'\0'.join(protocol)+b'\0')
         if not result.archive or not result.task_key:
             raise RuntimeError("this task has no saved result output yet")
-        command = [
-            "ssh", *connection_options(),
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            f"ConnectTimeout={max(1, int(self.timeout))}",
-            "--",
-            self.host,
-            "bash",
-            "-s",
-            "--",
-            job_id,
-            result.archive,
-            str(result.task_id),
-            result.task_key,
-        ]
+        command = ssh_command(self.host, "bash", "-s", "--", job_id, result.archive, str(result.task_id), result.task_key, timeout=self.timeout)
         try:
             process = subprocess.run(
                 command,

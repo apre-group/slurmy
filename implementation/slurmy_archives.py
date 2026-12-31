@@ -1,6 +1,6 @@
 """Expand local archives and cluster file sources into workflow inputs."""
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 
 import glob
 import base64
@@ -95,9 +95,8 @@ if mode in {'globs','axiom_globs'}: print(json.dumps(matches))
     if not TPTP_ROOT:
         raise ValueError('No shared TPTP collection is configured for the cluster: set tptp_root in your Slurmy site file.')
     try:
-        result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host,
-                                 'python3', '-', TPTP_ROOT, base64.b64encode(relative.encode()).decode() or '-',
-                                 ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob'],
+        result = subprocess.run(ssh_command(host, 'python3', '-', TPTP_ROOT, base64.b64encode(relative.encode()).decode() or '-',
+                                            ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob'),
                                 input=script.encode(), capture_output=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f'Could not access cluster TPTP collection: {error}') from error
@@ -362,7 +361,7 @@ else:
     paths=[cluster_path(path) for path in (value if isinstance(value,list) else [value])]
     payload=base64.b64encode(json.dumps(dict(paths=paths,browse=browse,suffixes=AXIOM_SUFFIXES if axioms else PROBLEM_SUFFIXES)).encode()).decode()
     command=['python3','-',payload]
-    if host!='local':command=['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,*command]
+    if host!='local':command=ssh_command(host, *command)
     try:result=subprocess.run(command,input=script.encode(),capture_output=True,timeout=120,check=False)
     except (OSError,subprocess.TimeoutExpired) as error:raise ValueError(f'Could not access cluster paths: {error}') from error
     if result.returncode:raise ValueError(result.stderr.decode(errors='replace').strip() or 'Could not access cluster paths.')

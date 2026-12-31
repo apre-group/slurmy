@@ -153,6 +153,10 @@ def canonical(value):
     return _STATUS_NAMES.get(value.casefold(), value)
 
 
+# What the resource limiter found, by the names used in results, and the SZS statuses it is shown as.
+LIMITS = {'Time limit': 'Timeout', 'Memory limit': 'MemoryOut'}
+
+
 def base(value):
     return canonical(value).split('(',1)[0]
 

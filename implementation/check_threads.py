@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check requested hardware threads against a SLURM partition before preparing."""
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 import slurm_api
 
 import argparse
@@ -41,9 +41,7 @@ def dedicated_core_topology(host, partition):
         if len(rows) != 1:
             raise ValueError('Choose a partition with homogeneous socket/core topology.')
         return rows.pop()
-    result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes',
-                             '-o', 'ConnectTimeout=10', '--', host,
-                             f"sinfo -p {partition} -N -h -o '%X %Y'"],
+    result = subprocess.run(ssh_command(host, f"sinfo -p {partition} -N -h -o '%X %Y'"),
                             capture_output=True, text=True, timeout=25)
     if result.returncode:
         raise ValueError(result.stderr.strip() or 'Cannot inspect dedicated core topology.')
@@ -70,8 +68,7 @@ def check_requested(host: str, partition: str, maximum: int) -> int:
         return supported
     try:
         process = subprocess.run(
-            ["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host,
-             "sinfo", "-p", partition, "-N", "-h", "-o", "%Z"],
+            ssh_command(host, "sinfo", "-p", partition, "-N", "-h", "-o", "%Z"),
             capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:

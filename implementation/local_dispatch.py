@@ -13,7 +13,7 @@ import sys
 import time
 
 import slurm_api
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 
 PREFIX = 'SLURMY_SCHEDULER_RPC '
 
@@ -72,7 +72,7 @@ sys.stdout.write(result['stdout']);sys.stderr.write(result['stderr']);sys.exit(r
     # Linux allows for a command argument (128 KiB). The replies of slurmy_rpc follow it.
     bootstrap = 'IFS= read -r script && script=$(printf %s "$script" | base64 -d | gzip -dc) || exit 1; eval "$script"'
     command = shlex.join(['timeout','--signal=TERM','--kill-after=5','150','env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',bootstrap,'slurmy-action',*args])
-    process = subprocess.Popen(['ssh',*connection_options(),'-T','-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,command],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    process = subprocess.Popen(ssh_command(host, command),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     lines=[]
     try:
         try: process.stdin.write(base64.b64encode(gzip.compress((prefix+script).encode())).decode()+'\n');process.stdin.flush()
@@ -171,7 +171,7 @@ def _run(host, args, script=None, poll_seconds=15):
     while True:
         prefix = 'exec 3>&1 4<&0; export SLURMY_API_BRIDGE=1;\n' if rest else ''
         remote = shlex.join(['timeout','--signal=TERM','--kill-after=5','120','env','-u','BASH_ENV','-u','ENV','bash','--noprofile','--norc','-c',prefix+script,'slurmy-wave',*following])
-        process = subprocess.Popen(['ssh', *connection_options(), '-T', '-o','BatchMode=yes','-o','ConnectTimeout=10','--',host,remote],
+        process = subprocess.Popen(ssh_command(host, remote),
                                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         try:
             for line in process.stdout:

@@ -7,13 +7,12 @@ saving changes to the workflow, or dispatching it, removes it.
 """
 from dataclasses import replace
 import hashlib
-import json
 from pathlib import Path
 import shutil
 import threading
 import time
 
-from . import prepared_batches
+from . import json_files, prepared_batches
 
 START = 'prepared-'
 _lock = threading.Lock()
@@ -24,11 +23,7 @@ def identifier(directory):
 
 
 def _read(state):
-    try:
-        value = json.loads((state / 'prepared-jobs.json').read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+    return json_files.read(state / 'prepared-jobs.json')
 
 
 def _change(state, host, job_id, entry):
@@ -39,10 +34,7 @@ def _change(state, host, job_id, entry):
             entries.pop(job_id, None)
         else:
             entries[job_id] = entry
-        state.mkdir(parents=True, exist_ok=True)
-        temporary = state / 'prepared-jobs.tmp'
-        temporary.write_text(json.dumps(value, indent=1, sort_keys=True), encoding='utf-8')
-        temporary.replace(state / 'prepared-jobs.json')
+        json_files.save(state / 'prepared-jobs.json', value)
 
 
 def _stamp(directory):

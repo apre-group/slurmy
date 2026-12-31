@@ -56,6 +56,17 @@ def connection_options() -> list[str]:
     return quiet_options()+sharing_options()
 
 
+def ssh_options(timeout: float = 10) -> list[str]:
+    """The options of every connection to the cluster, for ssh, scp and rsync: never ask for a password."""
+    return [*connection_options(),'-o','BatchMode=yes','-o',f'ConnectTimeout={max(1,int(timeout))}']
+
+
+def ssh_command(host: str, *command: str, timeout: float = 10, options=()) -> list[str]:
+    """The arguments that run COMMAND on HOST without a terminal. TIMEOUT is for connecting, in seconds. OPTIONS are
+    further ones; those for all connections come first, so they win."""
+    return ['ssh','-T',*ssh_options(timeout),*options,'--',host,*command]
+
+
 def sharing_options() -> list[str]:
     directory=Path(tempfile.gettempdir())/f'slurmy-ssh-{os.getuid()}'
     if len(str(directory))+41 >= 104:

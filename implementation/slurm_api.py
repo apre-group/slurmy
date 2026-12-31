@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ssh_transport import connection_options
+from ssh_transport import run_ssh, ssh_command
 
 import site_config
 
@@ -43,8 +43,7 @@ def account_limit(host, account='', partition=''):
             return cached[1]
         command = 'sacctmgr -nP show assoc user="$USER" ' + shlex.join([f'account={account}', 'format=User,Account,Partition,MaxSubmitJobs'])
         try:
-            from ssh_transport import run_ssh
-            result = run_ssh(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, command],
+            result = run_ssh(ssh_command(host, command),
                              capture_output=True, text=True, timeout=20, check=False)
             limit = association_limit(result.stdout, account, partition) if result.returncode == 0 else None
         except (OSError, subprocess.TimeoutExpired):
@@ -117,8 +116,7 @@ if result.returncode: raise SystemExit('Could not issue SLURM API token: '+resul
 print(json.dumps(dict(token=result.stdout.strip().removeprefix('SLURM_JWT='),user=pwd.getpwuid(os.getuid()).pw_name,home=os.path.expanduser('~'))))
 '''
         try:
-            result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes',
-                                     '-o', 'ConnectTimeout=10', '--', host, 'python3', '-'],
+            result = subprocess.run(ssh_command(host, 'python3', '-'),
                                     input=script, text=True, capture_output=True, timeout=25)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError('Could not bootstrap SLURM API authentication over SSH.') from exc

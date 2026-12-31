@@ -81,7 +81,12 @@ function clearOutcomeSelection(){selectedFollowing=null;selectedSolvers=[];windo
 // The exact-counts tables say "limiter"; use the same short source name everywhere.
 function outcomeSource(source){return source==='resource limiter'?'limiter':source;}
 // Limits found by the limiter are shown under their SZS names, as in the Solver Results tables.
-function outcomeName(item){return szsLabel(item.source==='resource limiter'?({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label]||item.label):item.label);}
+const LIMITS={'Time limit':'Timeout','Memory limit':'MemoryOut'}; // As in szs.py.
+function limitName(item){return item.source==='resource limiter'&&LIMITS[item.label]||item.label;}
+function outcomeName(item){return szsLabel(limitName(item));}
+// "Theorem (THM) (solver)", and its short form "THM (solver)" for the headings of tables.
+function outcomeLabel(item){return outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'');}
+function outcomeCode(item){return szsCode(limitName(item))+(item.source?` (${outcomeSource(item.source)})`:'');}
 // One-row summary: Success, NoSuccess and InProgress (unfinished) pairs, and all solver-problem pairs.
 // Each number selects those pairs in the Solver-Problem Pairs table (Total clears the selection),
 // or, in the Jobs page's overview, opens the job with them selected.
@@ -138,7 +143,7 @@ function renderOutcomes(outcomes,overview){
  for(const item of items){
   item.color=outcomeColors[item.label.toLowerCase()]||outcomeColors[item.label.split('(')[0].toLowerCase()]||otherOutcomeColors[other++%otherOutcomeColors.length];
   const end=start+item.count/total*100;segments.push(`${item.color} ${start}% ${end}%`);start=end;
-  labels.push(`${outcomeName(item)}${item.source?` (${outcomeSource(item.source)})`:''}: ${item.count} (${(item.count/total*100).toFixed(1)}%)`);
+  labels.push(`${outcomeLabel(item)}: ${item.count} (${(item.count/total*100).toFixed(1)}%)`);
  }
  // Summary across the top; then Success and NoSuccess statuses side by side, each ending with its
  // own total. Unfinished pairs appear only in the summary (and the pie), not in either list.
@@ -475,7 +480,7 @@ function jobStatusBar(job){
  let other=0;
  for(const segment of segments){
   if(!segment.count)continue;
-  const label=`${(name=>typeof szsLabel==='function'?szsLabel(name):name)(segment.source==='resource limiter'?({'Time limit':'Timeout','Memory limit':'MemoryOut'}[segment.label]||segment.label):segment.label)}${segment.source?` (${segment.source==='resource limiter'?'limiter':segment.source})`:''}: ${segment.count.toLocaleString()} solver-problem pairs (${(100*segment.count/total).toFixed(1)}%)`;
+  const label=`${outcomeLabel(segment)}: ${segment.count.toLocaleString()} solver-problem pairs (${(100*segment.count/total).toFixed(1)}%)`;
   const part=el('span',undefined,'job-status-segment');part.tabIndex=0;
   part.style.width=`${100*segment.count/total}%`;
   part.style.backgroundColor=outcomeColors[segment.label.toLowerCase()]||outcomeColors[segment.label.split('(')[0].toLowerCase()]||otherOutcomeColors[other++%otherOutcomeColors.length];
@@ -1003,7 +1008,7 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0,searched=Boolean(searchField?.value.trim())||Boolean(selectedFollowing);
   label.textContent=`${filtered||searched?`${data.total_problems.toLocaleString()} of ${(data.all_problems??data.total_problems).toLocaleString()} problems match`:`${data.total_problems.toLocaleString()} problems`} · ${someSolvers?`${data.solvers.length} of ${data.all_solvers??data.solvers.length}`:data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
   $('#matrix-filter').hidden=!filtered&&!someSolvers;
-  $('#matrix-filter-label').textContent=[selectedFollowing?`Showing problems ${selectedFollowing.text}`:'',filtered?`Showing problems with: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'')).join(', ')}`:'',someSolvers&&!selectedFollowing?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
+  $('#matrix-filter-label').textContent=[selectedFollowing?`Showing problems ${selectedFollowing.text}`:'',filtered?`Showing problems with: ${selectedOutcomes.map(outcomeLabel).join(', ')}`:'',someSolvers&&!selectedFollowing?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
  // The statuses selected in the Results Overview, and the search text, filter the table (and the CSV) to matching problems.

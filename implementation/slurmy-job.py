@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stop or resume one Slurmy job on the configured cluster."""
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 from download_records import snapshots
 
 import argparse
@@ -114,8 +114,9 @@ def main():
                         if slurm_api.enabled(args.host):
                             result = local_dispatch.remote_action(args.host, stream.read().decode(), [args.job_id], emit=action!='resume')
                         else:
-                            result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--',
-                                                     args.host, *budget, 'env', '-u', 'BASH_ENV', '-u', 'ENV', 'bash', '--noprofile', '--norc', '-s', '--', args.job_id], stdin=stream, check=False, timeout=None if action == 'resume' else 180,
+                            result = subprocess.run(ssh_command(args.host, *budget, 'env', '-u', 'BASH_ENV', '-u', 'ENV', 'bash', '--noprofile',
+                                                                 '--norc', '-s', '--', args.job_id),
+                                                     stdin=stream, check=False, timeout=None if action == 'resume' else 180,
                                                      stdout=subprocess.PIPE if action == 'resume' else None,
                                                      text=True)
                         code = result.returncode

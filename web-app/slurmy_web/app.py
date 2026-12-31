@@ -1,6 +1,6 @@
 """Flask routes for the single-user, loopback-only web application."""
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 import slurm_api
 from download_records import snapshots as downloaded_snapshots
 import szs
@@ -36,7 +36,7 @@ import solver_inputs
 from .monitor import RemoteCollector, summarize_results, ResultRecord, result_status
 from .cluster import fetch_status
 from .launcher import web_version
-from . import prepared_jobs, slurmy_paths, submission_progress, workflows
+from . import json_files, prepared_jobs, slurmy_paths, submission_progress, workflows
 from .slurmy_paths import download_path, problem_path, problem_source
 from .local_runtime import python_environment, workflow_environment
 from .recovery_watch import RecoveryWatch
@@ -166,9 +166,6 @@ def call_outcome(result):
 
 
 
-LIMITER_CODES = {'Time limit': 'TMO', 'Memory limit': 'MMO'}
-
-
 def job_outcomes(job):
     """call_outcome for every result of a job snapshot, worked out once per snapshot."""
     cached = getattr(job, '_call_outcomes', None)
@@ -253,7 +250,7 @@ def pair_matrix(job):
             if source == 'solver':
                 code = szs.mnemonic(label) or label
             elif source == 'resource limiter':
-                code = LIMITER_CODES.get(label, label)
+                code = szs.mnemonic(szs.LIMITS.get(label, '')) or label
             elif szs.mnemonic(label):
                 code = szs.mnemonic(label)
             else:
@@ -298,6 +295,20 @@ SOLVER_ORDERS = ('added', 'name', 'dependency-name', 'dependency-added')
 def natural_name(name):
     """Alphabetical, ignoring letter case, with numbers by value (3.5 before 3.10), as in the workflow editor."""
     return [(1, int(part), '') if part.isdigit() else (0, 0, part) for part in re.findall(r'\d+|\D+', name.casefold())], name
+
+
+def matrix_of(job):
+    """pair_matrix(job), worked out once for each update from the cluster."""
+    if not hasattr(job, '_pair_matrix'):
+        job._pair_matrix = pair_matrix(job)
+    return job._pair_matrix
+
+
+def outcomes_of(job):
+    """outcome_breakdown(job), worked out once for each update from the cluster."""
+    if not hasattr(job, '_view_outcomes'):
+        job._view_outcomes = outcome_breakdown(job)
+    return job._view_outcomes
 
 
 def ordered_solvers(matrix):
@@ -348,6 +359,21 @@ def following_problems(matrix, problems):
         return problems
     from .following import chosen_problems
     return chosen_problems(matrix, problems, root, name, (request.args.get('bylabel', ''), request.args.get('byorigin', '')))
+
+
+def requested_pairs(job):
+    """What the Solver-Problem Pairs table, and its download as CSV, show for this request: the whole table, the order
+    of its problems, and the solvers, problems and summary after the searches and selections."""
+    order = request.args.get('order', 'workflow')
+    if order not in {'workflow', 'name'}:
+        abort(400, 'Order must be workflow or name.')
+    matrix, selected = matrix_of(job), selected_outcomes()
+    problems = matrix['problems']
+    if order == 'name':
+        problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
+    solvers = selected_solvers(matrix)
+    problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
+    return matrix, order, solvers, problems, filtered_summary(matrix, problems, selected, solvers)
 
 
 def wanted_outcomes(selected):
@@ -727,10 +753,7 @@ def create_app():
         with hardware_lock:
             data = {'|'.join(key): list(value) if isinstance(value, tuple) else value for key, value in hardware.items()}
         try:
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = hardware_file.with_suffix('.tmp')
-            temporary.write_text(json.dumps(data, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(hardware_file)
+            json_files.save(hardware_file, data)
         except OSError:
             pass
 
@@ -770,12 +793,9 @@ def create_app():
 
     def prefetch_hardware():
         """At startup: load remembered hardware for all workflows, then refresh it in the background."""
-        try:
-            stored = json.loads(hardware_file.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            stored = {}
+        stored = json_files.read(hardware_file)
         targets = set()
-        for text_key, value in stored.items() if isinstance(stored, dict) else ():
+        for text_key, value in stored.items():
             parts = text_key.split('|')
             if len(parts) == 3 and parts[0] in ('threads', 'topology') and parts[1] != 'local':
                 with hardware_lock:
@@ -974,7 +994,7 @@ def create_app():
             require_tools()
             return jsonify(message='Local backend ready. No SSH or SLURM is used.')
         if not slurm_api.enabled(host()):
-            result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host(), 'true'], capture_output=True, timeout=20)
+            result = subprocess.run(ssh_command(host(), 'true'), capture_output=True, timeout=20)
             if result.returncode:
                 raise ValueError('SSH connection test failed. Check the SSH host and VPN connection.')
             return jsonify(message='SSH connected. Scheduler commands and file access use this host.')
@@ -1321,8 +1341,7 @@ def create_app():
     @app.get('/api/jobs/<job_id>')
     def job_data(job_id):
         job = job_snapshot(job_id, retry_now=request.args.get('fresh') == '1')
-        if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
-        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},following=following(job), refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
+        return jsonify(**{**monitored_summary(job),"outcomes":outcomes_of(job)},following=following(job), refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
                        view=saved_view_settings(job), archived=job_id in archived_jobs(host()),
                        git_versions=job.metadata.get('git_versions') or [], **job_dimensions(job))
 
@@ -1332,9 +1351,7 @@ def create_app():
             job._following = None
             if any(getattr(definition, 'uses', ()) for definition in job.tasks.values()):
                 from .following import following_table
-                if not hasattr(job, '_pair_matrix'):
-                    job._pair_matrix = pair_matrix(job)
-                job._following = following_table(job._pair_matrix)
+                job._following = following_table(matrix_of(job))
         return job._following
 
     @app.post('/api/name-file')
@@ -1366,27 +1383,14 @@ def create_app():
     @app.get('/api/jobs/<job_id>/matrix')
     def job_matrix(job_id):
         job = job_snapshot(job_id)
-        order = request.args.get('order', 'workflow')
-        if order not in {'workflow', 'name'}:
-            abort(400, 'Order must be workflow or name.')
         page_number, per_page, _, _ = call_page_args()
-        if not hasattr(job, '_pair_matrix'):
-            job._pair_matrix = pair_matrix(job)
-        matrix = job._pair_matrix
-        problems = matrix['problems']
-        if order == 'name':
-            problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
-        all_problems = len(problems)
-        selected = selected_outcomes()
-        solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
-        summary = filtered_summary(matrix, problems, selected, solvers)
+        matrix, order, solvers, problems, summary = requested_pairs(job)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=problem_path(path), name=problem_name(path),
                      cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
         return jsonify(solvers=solvers, headings=solver_inputs.headings(solvers, matrix['uses']), success=[counts['success'] for counts in summary], summary=summary, rows=rows,
                        all_solvers=len(matrix['solvers']), linked=bool(matrix['uses']),
-                       total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
+                       total_problems=len(problems), all_problems=len(matrix['problems']), page=page_number, per_page=per_page, order=order)
 
     # Downloads go to TOP/TYPE/JOB: TOP is the job's top-level download folder (job-results
     # unless the user chose another one), TYPE is standard, debug, starexec or web-pages, and JOB
@@ -1404,11 +1408,7 @@ def create_app():
         return folder_name(name, getattr(job, 'created_epoch', 0) or 0)
 
     def read_download_roots():
-        try:
-            value = json.loads((STATE / 'download-roots.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            return {}
-        return value if isinstance(value, dict) else {}
+        return json_files.read(STATE / 'download-roots.json')
 
     def download_root(job_id, job=None):
         """The job's top-level download folder: its own choice, else the one last chosen
@@ -1429,10 +1429,7 @@ def create_app():
             values = read_download_roots()
             values['job:' + host() + '\0' + job_id] = str(root)
             values['workflow:' + publish_key(job)] = str(root)
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = STATE / 'download-roots.tmp'
-            temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(STATE / 'download-roots.json')
+            json_files.save(STATE / 'download-roots.json', values)
 
     def remember_job_download_root(job_id, root):
         # Recorded per job, so that web-app/download.py uses the same folder.
@@ -1441,10 +1438,7 @@ def create_app():
             if values.get('job:' + host() + '\0' + job_id) == str(root):
                 return
             values['job:' + host() + '\0' + job_id] = str(root)
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = STATE / 'download-roots.tmp'
-            temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(STATE / 'download-roots.json')
+            json_files.save(STATE / 'download-roots.json', values)
 
     def download_destination(job_id, job, kind):
         from download_layout import destination
@@ -1463,9 +1457,7 @@ def create_app():
             chosen = values.pop('job:' + host() + '\0' + old_id, None)
             if chosen is not None:
                 values['job:' + host() + '\0' + new_id] = chosen
-                temporary = STATE / 'download-roots.tmp'
-                temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
-                temporary.replace(STATE / 'download-roots.json')
+                json_files.save(STATE / 'download-roots.json', values)
         # Each download's hidden record names the job, so "only new results" keeps working.
         for folder in downloaded_snapshots(root, host(), old_id):
             for ledger in folder.glob('.*_downloaded-pairs.json'):
@@ -1504,12 +1496,8 @@ def create_app():
     def export_web_pages(job, job_id):
         """Write the job's standalone web pages; returns (folder, written paths)."""
         from .web_pages import write_pages
-        if not hasattr(job, '_view_outcomes'):
-            job._view_outcomes = outcome_breakdown(job)
-        if not hasattr(job, '_pair_matrix'):
-            job._pair_matrix = pair_matrix(job)
         directory = web_pages_directory(job)
-        written = write_pages(directory, job_name_parts(job)[2], job_id, job._view_outcomes, job._pair_matrix,
+        written = write_pages(directory, job_name_parts(job)[2], job_id, outcomes_of(job), matrix_of(job),
                               problem_name, download_path, job_dimensions(job), following=following(job), running=job.state.upper() in ACTIVE_JOB_STATES,
                               view=saved_view_settings(job))
         return directory, written
@@ -1585,10 +1573,7 @@ def create_app():
     def saved_publish_settings(job):
         """The publish command and repeat time last used for the job's workflow (older
         entries hold only the command)."""
-        try:
-            value = json.loads((STATE / 'publish-commands.json').read_text(encoding='utf-8')).get(publish_key(job), '')
-        except (OSError, ValueError, AttributeError):
-            value = ''
+        value = json_files.read(STATE / 'publish-commands.json').get(publish_key(job), '')
         if isinstance(value, str):
             return value, 0
         if not isinstance(value, dict):
@@ -1600,16 +1585,9 @@ def create_app():
 
     def save_publish_settings(job, command, repeat):
         with publishers_lock:
-            try:
-                values = json.loads((STATE / 'publish-commands.json').read_text(encoding='utf-8'))
-                values = values if isinstance(values, dict) else {}
-            except (OSError, ValueError):
-                values = {}
+            values = json_files.read(STATE / 'publish-commands.json')
             values[publish_key(job)] = dict(command=command, repeat=repeat)
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = STATE / 'publish-commands.tmp'
-            temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(STATE / 'publish-commands.json')
+            json_files.save(STATE / 'publish-commands.json', values)
 
     # How the results tables were last sorted for a workflow (in the app or the saved pages),
     # so that the workflow's next jobs and their web pages start the same way.
@@ -1629,28 +1607,17 @@ def create_app():
         return clean
 
     def saved_view_settings(job):
-        try:
-            value = json.loads((STATE / 'view-settings.json').read_text(encoding='utf-8')).get(publish_key(job))
-        except (OSError, ValueError, AttributeError):
-            value = None
-        return clean_view_settings(value)
+        return clean_view_settings(json_files.read(STATE / 'view-settings.json').get(publish_key(job)))
 
     @app.post('/api/jobs/<job_id>/view')
     def save_job_view(job_id):
         changes = clean_view_settings(request.get_json(silent=True))
         job = job_snapshot(job_id)
         with publishers_lock:
-            try:
-                values = json.loads((STATE / 'view-settings.json').read_text(encoding='utf-8'))
-                values = values if isinstance(values, dict) else {}
-            except (OSError, ValueError):
-                values = {}
+            values = json_files.read(STATE / 'view-settings.json')
             key = publish_key(job)
             values[key] = {**clean_view_settings(values.get(key)), **changes}
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = STATE / 'view-settings.tmp'
-            temporary.write_text(json.dumps(values, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(STATE / 'view-settings.json')
+            json_files.save(STATE / 'view-settings.json', values)
         return jsonify(view=values[key])
 
     @app.post('/api/jobs/<job_id>/web-pages/publish')
@@ -1691,19 +1658,7 @@ def create_app():
     def job_matrix_csv(job_id):
         # The whole Solver-Problem Pairs table (every problem, in the chosen order) as CSV.
         job = job_snapshot(job_id)
-        order = request.args.get('order', 'workflow')
-        if order not in {'workflow', 'name'}:
-            abort(400, 'Order must be workflow or name.')
-        if not hasattr(job, '_pair_matrix'):
-            job._pair_matrix = pair_matrix(job)
-        matrix = job._pair_matrix
-        problems = matrix['problems']
-        if order == 'name':
-            problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
-        selected = selected_outcomes()
-        solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
-        summary = filtered_summary(matrix, problems, selected, solvers)
+        matrix, _, solvers, problems, summary = requested_pairs(job)
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
         # A display column per solver only when a postprocessor reported display texts.
@@ -1765,8 +1720,7 @@ def create_app():
         script = (REPO / 'implementation/templates/remote_rename_job.sh').read_text(encoding='utf-8')
         encoded = base64.b64encode(name.encode('utf-8')).decode('ascii')
         try:
-            result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host(),
-                                     'bash', '-s', '--', job_id, new_id, encoded],
+            result = subprocess.run(ssh_command(host(), 'bash', '-s', '--', job_id, new_id, encoded),
                                     input=script, text=True, capture_output=True, timeout=90, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             abort(503, f'Could not confirm the rename over SSH: {exc}. Refresh jobs before retrying.')
@@ -2502,11 +2456,7 @@ def create_app():
     archive_lock = threading.Lock()
 
     def read_job_archive():
-        try:
-            value = json.loads((STATE / 'archived-jobs.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            return {}
-        return value if isinstance(value, dict) else {}
+        return json_files.read(STATE / 'archived-jobs.json')
 
     def archived_jobs(selected_host):
         entries = read_job_archive().get(selected_host)
@@ -2523,10 +2473,7 @@ def create_app():
             else:
                 entries[job_id] = entry
             value[selected_host] = entries
-            STATE.mkdir(parents=True, exist_ok=True)
-            temporary = STATE / 'archived-jobs.tmp'
-            temporary.write_text(json.dumps(value, indent=1, sort_keys=True), encoding='utf-8')
-            temporary.replace(STATE / 'archived-jobs.json')
+            json_files.save(STATE / 'archived-jobs.json', value)
 
     @app.get('/api/jobs/archive')
     def job_archive():

@@ -135,7 +135,7 @@ class DownloadTests(unittest.TestCase):
 
     def test_catalog_uses_shared_transport_and_validates_response(self):
         rows=[dict(id=j.id,name=j.name,submitted=j.submitted) for j in reversed(self.jobs)]
-        with patch.object(api,'connection_options',return_value=['-o','ControlMaster=auto']),patch.object(api.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(rows),'')) as run:
+        with patch('implementation.ssh_transport.connection_options',return_value=['-o','ControlMaster=auto']),patch.object(api.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(rows),'')) as run:
             self.assertEqual(api.list_jobs(host='test-host'),self.jobs)
             self.assertIn('ControlMaster=auto',run.call_args.args[0]);self.assertIn('test-host',run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs['input'],api.REMOTE_JOBS)

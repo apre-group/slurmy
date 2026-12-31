@@ -2,7 +2,7 @@
 """Select and cancel an active SLURM job over SSH."""
 
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 import slurm_api
 
 
@@ -57,20 +57,7 @@ def run_remote(
 ) -> subprocess.CompletedProcess[str]:
     if shutil.which("ssh") is None:
         raise CancelError("ssh is not installed or not on PATH")
-    command = [
-        "ssh", *connection_options(),
-        "-T",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        f"ConnectTimeout={max(1, int(timeout))}",
-        "--",
-        host,
-        "bash",
-        "-s",
-        "--",
-        *arguments,
-    ]
+    command = ssh_command(host, "bash", "-s", "--", *arguments, timeout=timeout)
     try:
         process = subprocess.run(
             command,

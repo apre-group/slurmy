@@ -62,7 +62,8 @@ const source=fs.readFileSync(process.argv[1],'utf8');
 function el(tag,text,cls){return {tag,textContent:text,className:cls,children:[],style:{},attributes:{},events:{},hidden:false,offsetWidth:100,offsetHeight:20,
  append(...nodes){this.children.push(...nodes);},setAttribute(key,value){this.attributes[key]=value;},addEventListener(key,fn){this.events[key]=fn;},classList:{add(){}},getBoundingClientRect(){return {left:20,bottom:30};}};}
 const context={el,badge:value=>el('span',value),outcomeColors:{theorem:'green','not finished':'gray'},otherOutcomeColors:['orange'],document:{body:{append(){}}},innerWidth:1000,innerHeight:800};
-vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function stateLabel('),source.indexOf('function badge(')),context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf("window.addEventListener('scroll',()=>{if(jobStatusTooltip)")),context);
+context.szsCatalog={Theorem:{name:'Theorem',code:'THM'},InProgress:{name:'InProgress',code:'INP'}};
+vm.createContext(context);for(const [from,to] of [['function stateLabel(','function badge('],['function szsLabel(','const otherOutcomeColors='],['function outcomeSource(','// One-row summary']])vm.runInContext(source.slice(source.indexOf(from),source.indexOf(to)),context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf("window.addEventListener('scroll',()=>{if(jobStatusTooltip)")),context);
 assert.equal(context.jobCompletionLabel({total:10,completed:10,percent:100,state:'DONE'}),'Complete · 10 solver-problem pairs finished');
 assert.equal(context.jobCompletionLabel({total:10,completed:4,percent:40,state:'STOPPED'}),'Stopped · 4 / 10 solver-problem pairs finished (40.0%)');
 assert.match(context.jobCompletionLabel({total:0,completed:0,percent:0,state:'SUBMITTED'}),/^Submitted.*Awaiting/);
@@ -76,9 +77,9 @@ assert.equal(complete.children[0].children[1].textContent,'10 / 10 finished');
 const theorem=bar.children[1].children[0],unfinished=bar.children[1].children[1];
 assert.equal(theorem.style.width,'40%');assert.equal(unfinished.style.width,'60%');
 theorem.events.pointermove({clientX:100,clientY:200});
-assert.equal(vm.runInContext('jobStatusTooltip.textContent',context),'Theorem (solver): 4 solver-problem pairs (40.0%)');
+assert.equal(vm.runInContext('jobStatusTooltip.textContent',context),'Theorem (THM) (solver): 4 solver-problem pairs (40.0%)');
 unfinished.events.pointermove({clientX:100,clientY:200});
-assert.equal(vm.runInContext('jobStatusTooltip.textContent',context),'Not finished: 6 solver-problem pairs (60.0%)');
+assert.equal(vm.runInContext('jobStatusTooltip.textContent',context),'InProgress (INP): 6 solver-problem pairs (60.0%)');
 unfinished.events.pointerleave();assert.equal(vm.runInContext('jobStatusTooltip.hidden',context),true);
 '''
         source = Path(__file__).parent.parent/'slurmy_web/static/app.js'

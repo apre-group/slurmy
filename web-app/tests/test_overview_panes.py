@@ -38,7 +38,7 @@ class OverviewPaneTests(unittest.TestCase):
 const make=(tag,text)=>({tag,text,children:[],style:{},events:{},classList:{toggle(){}},append(...n){this.children.push(...n);},replaceChildren(...n){this.children=n;},setAttribute(){},addEventListener(k,f){this.events[k]=f;}});
 const el=make,window={SlurmyPie:{setSegments(){}}},outcomeColors={},otherOutcomeColors=['#111'],opened=[];
 const $=()=>{throw Error('the pane must not draw on the page');},successOutcome=i=>i.label==='Theorem',orderOutcomeStatuses=i=>i;
-const outcomeName=i=>i.label,outcomeSource=s=>s,outcomeSelected=()=>false,chooseOutcome=()=>{throw Error('selected on the page');},updateOutcomeFilter=chooseOutcome;
+const outcomeName=i=>i.label,outcomeLabel=i=>i.label,outcomeSource=s=>s,outcomeSelected=()=>false,chooseOutcome=()=>{throw Error('selected on the page');},updateOutcomeFilter=chooseOutcome;
 const summaryTable=(items,total,open)=>{assert.equal(typeof open,'function');return make('div');};
 ''' + function + '''
 const chart=make('div'),breakdown=make('div');

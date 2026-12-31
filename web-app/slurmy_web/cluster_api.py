@@ -4,7 +4,7 @@ import subprocess
 import time
 
 import slurm_api
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 
 
 def fetch_status(host, partition):
@@ -57,8 +57,7 @@ def fetch_status(host, partition):
         # The REST API cannot expose private solver progress files. Read these
         # in one grouped query for own running jobs; no scheduler commands run over SSH.
         script = 'set -euo pipefail\njobs='+shlex.quote('\n'.join(queue))+'\n'+REMOTE_STATUS_SCRIPT.split("printf 'CALLS\\n'",1)[1]
-        result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
-                                 '--', host, 'bash', '-s'], input=script, text=True, capture_output=True, timeout=20)
+        result = subprocess.run(ssh_command(host, 'bash', '-s'), input=script, text=True, capture_output=True, timeout=20)
         if result.returncode: raise RuntimeError('Could not read private solver progress files over SSH.')
         sections += ['CALLS', result.stdout]
     else:

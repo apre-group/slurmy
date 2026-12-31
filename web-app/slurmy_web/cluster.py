@@ -1,6 +1,6 @@
 """Small, read-only SLURM overview for the selected SSH host and partition."""
 
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 
 import re
 import json
@@ -240,8 +240,7 @@ def fetch_status(host, partition, timeout=12):
         return api_status(host, partition)
     if shutil.which('ssh') is None:
         raise RuntimeError('ssh is not installed or not on PATH')
-    command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={timeout}',
-               '--', host, 'bash', '-s', '--', partition]
+    command = ssh_command(host, 'bash', '-s', '--', partition, timeout=timeout)
     try:
         process = subprocess.run(command, input=REMOTE_STATUS_SCRIPT, text=True,
                                  capture_output=True, timeout=timeout + 15, check=False)

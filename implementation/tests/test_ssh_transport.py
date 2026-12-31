@@ -43,6 +43,14 @@ class SSHTransportTests(unittest.TestCase):
             self.assertIsNone(slurm_api.account_limit('ssh-retry-host', 'research', 'cpu'))
         self.assertNotIn(('ssh-retry-host', 'research', 'cpu'), slurm_api._account_limits)
 
+    def test_every_command_uses_the_same_options(self):
+        with patch.object(ssh_transport, 'connection_options', return_value=['-o', 'Shared=yes']):
+            self.assertEqual(ssh_transport.ssh_command('host', 'bash', '-s'),
+                             ['ssh', '-T', '-o', 'Shared=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', 'host', 'bash', '-s'])
+            self.assertEqual(ssh_transport.ssh_command('host', timeout=0.5, options=['-o', 'ServerAliveInterval=15']),
+                             ['ssh', '-T', '-o', 'Shared=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=1', '-o', 'ServerAliveInterval=15', '--', 'host'])
+            self.assertEqual(ssh_transport.ssh_options(20), ['-o', 'Shared=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20'])
+
 
 if __name__ == '__main__':
     unittest.main()

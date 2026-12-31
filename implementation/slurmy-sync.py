@@ -2,7 +2,7 @@
 """Incrementally download a Slurmy job and publish a watchable summary."""
 
 from __future__ import annotations
-from ssh_transport import connection_options
+from ssh_transport import ssh_command, ssh_options
 import szs
 
 
@@ -102,17 +102,7 @@ def resolve_job_id(host: str, requested: str | None, timeout: float) -> str:
         raise SyncError("Invalid Slurmy job ID")
     if shutil.which("ssh") is None:
         raise SyncError("ssh is not installed or not on PATH")
-    command = [
-        "ssh", *connection_options(),
-        "-T",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        f"ConnectTimeout={max(1, int(timeout))}",
-        "--",
-        host,
-        shlex.join(["bash", "-s", "--", requested or ""]),
-    ]
+    command = ssh_command(host, shlex.join(["bash", "-s", "--", requested or ""]), timeout=timeout)
     try:
         process = subprocess.run(
             command,
@@ -143,7 +133,7 @@ def rsync_job(host: str, job_id: str, destination: Path, timeout: float, *, mirr
         raise SyncError("Debug downloads require rsync. Install rsync, or use the standard download instead.")
     destination.mkdir(parents=True, exist_ok=True)
     remote_shell = (
-        shlex.join(["ssh", *connection_options(), "-o", "BatchMode=yes", "-o", f"ConnectTimeout={max(1, int(timeout))}"])
+        shlex.join(['ssh', *ssh_options(timeout)])
     )
     command = [
         "rsync",
@@ -854,9 +844,8 @@ def fetch_export(args, job_id: str, stage: Path, *, starexec: bool, incremental:
     if marker not in source:
         raise SyncError('remote_export.py has no place for the previous download record.')
     source = source.replace(marker, 'DELIVERED = ' + repr(json.dumps(delivered)), 1)
-    command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
-               f'ConnectTimeout={max(1, int(args.ssh_timeout))}', '-o', 'ServerAliveInterval=15',
-               '-o', 'ServerAliveCountMax=3', '--', args.host, 'python3', '-u', '-', job_id]
+    command = ssh_command(args.host, 'python3', '-u', '-', job_id, timeout=args.ssh_timeout,
+                          options=['-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'])
     command += [flag for flag, wanted in (('--starexec', starexec), ('--incremental', incremental),
                                           ('--skip-unchanged', skip_unchanged)) if wanted]
     print(f'Packaging results on {args.host}…', flush=True)
@@ -898,7 +887,7 @@ def fetch_export(args, job_id: str, stage: Path, *, starexec: bool, incremental:
         raise SyncError('The cluster did not report the packaged files.')
     remote = f'{args.host}:slurmy/jobs/{job_id}/{directory}/'
     wanted = [*names, remote_export.FINGERPRINTS]
-    ssh = ['ssh', *connection_options(), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={max(1, int(args.ssh_timeout))}']
+    ssh = ['ssh', *ssh_options(args.ssh_timeout)]
     if shutil.which('rsync'):
         transfer = ['rsync', '--archive', '--compress', '--partial-dir=.rsync-partial', '--timeout=120',
                     '--rsh', shlex.join(ssh), '--', *(remote + name for name in wanted), str(stage) + '/']

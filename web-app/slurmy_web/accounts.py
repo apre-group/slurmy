@@ -3,7 +3,7 @@ import re
 import subprocess
 import threading
 import time
-from ssh_transport import connection_options
+from ssh_transport import ssh_command
 
 _cache = {}
 _lock = threading.Lock()
@@ -26,9 +26,7 @@ def memberships(host):
     try:
         try:
             result = subprocess.run(
-                ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o',
-                 'ConnectTimeout=10', '--', host,
-                 'sacctmgr -nP show association where user="$(id -un)" format=Cluster,Account,User,Partition'],
+                ssh_command(host, 'sacctmgr -nP show association where user="$(id -un)" format=Cluster,Account,User,Partition'),
                 capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError('Cannot check SLURM accounts. Check the cluster connection and retry.') from exc

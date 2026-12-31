@@ -6,7 +6,7 @@ import re
 import shlex
 import subprocess
 
-from ssh_transport import connection_options, run_ssh
+from ssh_transport import run_ssh, ssh_command
 
 
 def parse(text: str) -> dict:
@@ -63,7 +63,7 @@ def check(host: str, reservation: str, account: str = '', partition: str = '', t
         return dict(name=reservation, errors=[f'"{reservation}" is not a valid reservation name.'], warnings=[])
     command = 'printf "%s\\n" "$USER"; scontrol -o show reservation ' + shlex.quote(reservation)
     try:
-        result = run_ssh(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, command],
+        result = run_ssh(ssh_command(host, command),
                          capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f'Could not check the reservation on {host}: {exc}') from exc

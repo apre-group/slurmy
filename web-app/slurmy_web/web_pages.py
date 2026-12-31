@@ -25,12 +25,16 @@ def short_source(source):
     return 'limiter' if source == 'resource limiter' else source
 
 
+def limit_name(label, source):
+    """A limit found by the resource limiter under its SZS name; any other status as it is."""
+    return szs.LIMITS.get(label, label) if source == 'resource limiter' else label
+
+
 def table_label(label, source):
     """Short status name for column headings, e.g. "THM (solver)" or "TMO (limiter)"."""
     if label == 'Not finished':
         return 'INP'
-    code = ({'Time limit': 'TMO', 'Memory limit': 'MMO'}.get(label) if source == 'resource limiter' else None)
-    name = code or szs.mnemonic(label) or label
+    name = szs.mnemonic(limit_name(label, source)) or label
     return name + (f' ({short_source(source)})' if source else '')
 
 
@@ -38,7 +42,7 @@ def full_label(label, source):
     """Long status name, e.g. "Theorem (THM) (solver)"."""
     if label == 'Not finished':
         return 'InProgress (INP)'
-    name = {'Time limit': 'Timeout', 'Memory limit': 'MemoryOut'}.get(label, label) if source == 'resource limiter' else label
+    name = limit_name(label, source)
     code = szs.mnemonic(name)
     text = f'{szs.canonical(name)} ({code})' if code and szs.canonical(name) == name else name
     return text + (f' ({short_source(source)})' if source else '')

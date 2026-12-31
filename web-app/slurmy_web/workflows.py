@@ -219,7 +219,7 @@ def check_cluster_executable(executable, host):
 
 def lookup_cluster_executables(executables, host):
     """One SSH command checking several executables; returns {executable: path or None}."""
-    from ssh_transport import connection_options, run_ssh
+    from ssh_transport import run_ssh, ssh_command
     lines = []
     for index, executable in enumerate(executables):
         if executable.startswith('~/'):
@@ -233,7 +233,7 @@ def lookup_cluster_executables(executables, host):
         else:
             lines.append(f"p=$(command -v -- {shlex.quote(executable)}) && printf '%s\\t%s\\n' {index} \"$p\"")
     remote = '\n'.join(lines) + '\ntrue\n'
-    result = run_ssh(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host, remote],
+    result = run_ssh(ssh_command(host, remote),
                      capture_output=True, text=True, timeout=25, check=False)
     if result.returncode == 255:
         raise OSError('cannot reach ' + host)

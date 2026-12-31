@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
-from ssh_transport import connection_options
+from ssh_transport import ssh_command, ssh_options
 import slurm_api
 from check_threads import dedicated_core_topology
 
@@ -283,11 +283,11 @@ def execute_build(args: argparse.Namespace) -> None:
         job_script.write_text(build_job_script(args, has_context=has_context), encoding="utf-8")
         job_script.chmod(0o755)
 
-        run(["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", args.host, "bash", "-s", "--", build_id], input_text=REMOTE_PREPARE)
-        run(["scp", *connection_options(), "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", *(str(path) for path in staging.iterdir()), f"{args.host}:slurmy/builds/.staging-{build_id}/"])
+        run(ssh_command(args.host, "bash", "-s", "--", build_id), input_text=REMOTE_PREPARE)
+        run(["scp", "-q", *ssh_options(), "--", *(str(path) for path in staging.iterdir()), f"{args.host}:slurmy/builds/.staging-{build_id}/"])
         if slurm_api.enabled(args.host):
             # Publish files over SSH; submit and poll the build through REST.
-            published = run(["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", args.host, "bash", "-s", "--", build_id],
+            published = run(ssh_command(args.host, "bash", "-s", "--", build_id),
                 input_text=REMOTE_SUBMIT.replace('sbatch --parsable job.sh', "python3 -c 'import json,os;print(json.dumps(dict(os.environ)))'"), capture=True)
             environment=json.loads(published.stdout)
             home=slurm_api.credentials(args.host)['home']
@@ -298,7 +298,7 @@ def execute_build(args: argparse.Namespace) -> None:
             submitted=subprocess.CompletedProcess([],0,str(identifier))
         else:
             submitted = run(
-                ["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", args.host, "bash", "-s", "--", build_id],
+                ssh_command(args.host, "bash", "-s", "--", build_id),
                 input_text=REMOTE_SUBMIT,
                 capture=True,
             )
@@ -318,7 +318,7 @@ def execute_build(args: argparse.Namespace) -> None:
                 state_result=subprocess.CompletedProcess([],0,'+'.join(rows[0]['job_state']))
             else:
                 state_result = run(
-                    ["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", args.host, "bash", "-s", "--", job_id],
+                    ssh_command(args.host, "bash", "-s", "--", job_id),
                     input_text=REMOTE_STATE,
                     capture=True,
                 )
@@ -341,7 +341,7 @@ def execute_build(args: argparse.Namespace) -> None:
 
     if state != "COMPLETED":
         log = run(
-            ["ssh", *connection_options(), "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", args.host, "bash", "-s", "--", build_id],
+            ssh_command(args.host, "bash", "-s", "--", build_id),
             input_text=REMOTE_LOG,
             capture=True,
         ).stdout.rstrip()
@@ -355,7 +355,8 @@ def execute_build(args: argparse.Namespace) -> None:
         args._inputs_unchanged = input_fingerprint(args) == getattr(args, '_initial_fingerprint', None)
     except (BuildError, OSError, RuntimeError):
         args._inputs_unchanged = False
-    run(["rsync", "-a", "--delay-updates", "--partial-dir=.rsync-partial", "-e", shlex.join(["ssh", *connection_options(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]), "--", f"{args.host}:slurmy/builds/{build_id}/output/", f"{output}/"])
+    run(["rsync", "-a", "--delay-updates", "--partial-dir=.rsync-partial", "-e", shlex.join(['ssh', *ssh_options()]),
+         "--", f"{args.host}:slurmy/builds/{build_id}/output/", f"{output}/"])
     for artifact in args.artifact:
         if not (output / artifact).exists():
             raise BuildError(f"downloaded output is missing required artifact: {artifact}")

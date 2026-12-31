@@ -66,14 +66,8 @@ window.applyOutcomeView = view => {
 let solverOrder = [];
 
 function make(tag, label) { const node = document.createElement(tag); if (label !== undefined) node.textContent = label; return node; }
-function labelFor(item) { const name = item.source === 'resource limiter' ? ({'Time limit':'Timeout','Memory limit':'MemoryOut'}[item.label] || item.label) : item.label;
-  return (item.label === 'Not finished' ? 'InProgress (INP)' : (window.szsLabel?window.szsLabel(name):name)) + (item.source ? ` (${item.source === 'resource limiter' ? 'limiter' : item.source})` : ''); }
-function tableLabel(item) {
-  const code = item.source === 'resource limiter' ? ({'Time limit':'TMO','Memory limit':'MMO'}[item.label]) : undefined;
-  const name = code || (window.szsCode ? window.szsCode(item.label) : item.label);
-  const source = item.source === 'resource limiter' ? 'limiter' : item.source;
-  return name + (source ? ` (${source})` : '');
-}
+function labelFor(item) { return window.outcomeLabel(item); }
+function tableLabel(item) { return window.outcomeCode(item); }
 let restTable = null;
 // Success statuses come from the solver (not the limiter) and sit under Success in the SZS ontology.
 function isSuccess(item) {
