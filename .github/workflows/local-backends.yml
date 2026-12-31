@@ -10,8 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.13']
-    runs-on: ubuntu-latest
+        include:
+          # The newest Ubuntu does not offer Python 3.9.
+          - {python: '3.9', os: ubuntu-24.04}
+          - {python: '3.13', os: ubuntu-latest}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -21,12 +24,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: python -m pip install -r requirements.txt
+      - id: install
+        run: python -m pip install -r requirements.txt
       - name: Implementation
         working-directory: implementation
         run: python -m unittest discover -s tests -t .
       - name: Web app
-        if: always()
+        if: always() && steps.install.outcome == 'success'
         working-directory: web-app
         run: python -m unittest discover -s tests -t .
   # What runs on the user's own computer, also on macOS.
