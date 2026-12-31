@@ -35,6 +35,45 @@ class PlaceholderTests(unittest.TestCase):
         self.assertEqual(value(dict(status='time-limit', postprocess_data='{}'), 'output'), '')
 
 
+class CopyTests(unittest.TestCase):
+    """The same cases are given to the workflow editor in web-app/tests/test_linked_solvers.py."""
+    CASES = json.loads(Path(__file__).with_name('solver_copies.json').read_text())
+
+    def test_copies(self):
+        for case in self.CASES:
+            rows = [dict(solver_name=name, command=command) for name, command in case['solvers'].items()]
+            with self.subTest(case=case['about']):
+                if 'error' in case:
+                    with self.assertRaises(ValueError) as caught:
+                        solver_inputs.copies(rows)
+                    self.assertIn(case['error'], str(caught.exception))
+                else:
+                    self.assertEqual({row['solver_name']: row['command'] for row in solver_inputs.copies(rows)}, case['copies'])
+                    self.assertEqual([row['solver_name'] for row in solver_inputs.copies(rows)], list(case['copies']))
+
+    def test_a_copy_has_the_core_settings_of_its_solver(self):
+        rows = [dict(solver_name='E', command='./e', cores='8', exclusive_cpu='true', wc_limit='60'), dict(solver_name='V', command='./v', cores='4', wc_limit='60'),
+                dict(solver_name='P', command='./p {{stdout(*)}}', cores='1', exclusive_cpu='false', wc_limit='30')]
+        self.assertEqual([(row['cores'], row.get('exclusive_cpu'), row['wc_limit']) for row in solver_inputs.copies(rows)[2:]], [('8', 'true', '30'), ('4', 'false', '30')])
+        self.assertEqual(rows[2]['command'], './p {{stdout(*)}}')
+
+    def test_long_names_and_lists_of_pairs(self):
+        with self.assertRaisesRegex(ValueError, '80 characters'):
+            solver_inputs.copies([dict(solver_name='E' * 50, command='./e'), dict(solver_name='P' * 50, command='./p {{stdout(*)}}')])
+
+
+class HeadingTests(unittest.TestCase):
+    """The saved web page of the pairs is tested with the same cases in web-app/tests/test_linked_solvers.py."""
+    USES = {'P-E': ['E'], 'Q-E': ['E'], 'P-V': ['V'], 'L-P-E': ['P-E', 'E'], 'Show': ['E'], 'X-V': []}
+    CASES = [(['E', 'P-E', 'V', 'P-V'], ['E', 'P', 'V', 'P']), (['E', 'P-E', 'L-P-E', 'Q-E', 'V'], ['E', 'P', 'L', 'Q', 'V']),
+             (['E', 'V', 'P-E', 'P-V'], ['E', 'V', 'P-E', 'P-V']), (['P-E', 'E'], ['P-E', 'E']), (['E', 'Show', 'P-E'], ['E', 'Show', 'P']),
+             (['V', 'X-V'], ['V', 'X-V']), (['L-P-E', 'P-V'], ['L-P-E', 'P-V']), (['P-E', 'L-P-E'], ['P-E', 'L'])]
+
+    def test_a_copy_beside_its_solver_has_a_short_heading(self):
+        for names, shown in self.CASES:
+            self.assertEqual(solver_inputs.headings(names, self.USES), shown)
+
+
 class LinkedPairTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
@@ -73,6 +112,7 @@ class LinkedPairTests(unittest.TestCase):
         for solvers, message in (
                 ([a, ('B', './b {{stdout(X)}}', {})], 'refers to the solver X, which'), ([a, ('B', './b {{stdout(a)}}', {})], 'Did you mean A'),
                 ([('A', './a {{stdout(A)}}', {})], 'its own results'), ([('A', './a {{stdout(B)}}', {}), ('B', './b {{stdout(A)}}', {})], 'in a circle: A, B'),
+                ([a, ('B', './b {{stdout(*)}}', {})], 'only for the solvers of a workflow'),
                 ([a, ('B', './b {{stdout(A)}}', dict(cores=2, threads_per_core=2))], 'physical cores, threads per core')):
             with self.subTest(message=message), self.assertRaisesRegex(SlurmyError, message):
                 self.prepare(solvers)

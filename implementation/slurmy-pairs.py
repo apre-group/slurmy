@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import problem_selection
+import solver_inputs
 import os
 from pathlib import Path
 import sys
@@ -26,7 +27,7 @@ def expand(configurations: list[Path], patterns: list[str], output: Path,
                    if pattern in cluster_matches else expand_problem_pattern(pattern))
         sources.append(matches)
     problems=problem_selection.merge(sources,selections)
-    rows = []
+    solvers = []
     for filename in configurations:
         with filename.open(encoding="utf-8-sig", newline="") as stream:
             reader = csv.DictReader(stream)
@@ -39,8 +40,8 @@ def expand(configurations: list[Path], patterns: list[str], output: Path,
                     raise SlurmyError(f"{filename}: malformed configuration row")
                 row['solver_directory'] = str(path_at(row['solver_directory'], filename.resolve().parent))
                 if row.get('postprocessor_directory'):row['postprocessor_directory']=str(path_at(row['postprocessor_directory'],filename.resolve().parent))
-                for problem in problems:
-                    rows.append({**row, "solver_name": row.get("solver_name", ""), "problem": str(problem)})
+                solvers.append({**row, "solver_name": row.get("solver_name", "")})
+    rows = [{**row, "problem": str(problem)} for row in solver_inputs.copies(solvers) for problem in problems]
     if not rows:
         raise SlurmyError("no solver configurations")
     rows = order_jobpairs(rows, order)

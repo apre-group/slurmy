@@ -4,8 +4,6 @@ if(document.body.dataset.page==='new'){
  // ?step=N opens the editor at that step (from the workflow page's step links).
  let step=Math.max(0,Math.min(3,Number(new URLSearchParams(location.search).get('step'))||0));
  const SZS_FOLDER='slurmy:implementation/postprocessors',SZS_INVOCATION='python3 SZS.py {{stdout}} {{stderr}}';
- // Other solvers' results in a command. Defined first: opening a saved workflow fills in its solvers at once.
- const RESULT_OF=/\{\{\s*(stdout|stderr|data)\((.*?)\)\s*\}\}/g;
  // Hardware does not change: remembered values come with the page; one lookup per host/partition serves every card.
  const threadSupport=new Map(),knownHardware=JSON.parse(document.getElementById('builder-hardware')?.textContent||'{}');
  for(const [key,value] of Object.entries(knownHardware))if(Number.isSafeInteger(value.threads))threadSupport.set(key,{settled:true,promise:Promise.resolve(value.threads)});
@@ -67,7 +65,7 @@ if(document.body.dataset.page==='new'){
  function byDependency(cards){
   const name=card=>card.querySelector('[name="solver_name"]').value.trim(),names=new Set(cards.map(name)),left=[...cards],placed=new Set(),result=[];
   while(left.length){
-   const next=left.findIndex(card=>[...usedSolvers(card).keys()].every(used=>placed.has(used)||!names.has(used)||used===name(card)));
+   const next=left.findIndex(card=>[...usedSolvers(card)].every(used=>placed.has(used)||!names.has(used)||used===name(card)));
    const [card]=left.splice(Math.max(next,0),1);placed.add(name(card));result.push(card);
   }
   return result;
@@ -87,10 +85,31 @@ if(document.body.dataset.page==='new'){
   const order=$('#solver-sort').value;
   if(order.endsWith('name'))cards.sort((a,b)=>Number(!name(a))-Number(!name(b))||compareSolverNames(name(a),name(b)));
   if(order.startsWith('dependency-'))cards.splice(0,cards.length,...byDependency(cards));
-  // Move cards only when the order changes: moving one takes the keyboard focus out of it.
   const shown=list.querySelectorAll(':scope>.configuration');
-  if(cards.some((card,index)=>card!==shown[index]))list.append(...cards);
+  if(!cards.some((card,index)=>card!==shown[index]))return;
+  // The card in use stays where it is, on the page and on the screen, and the others move around it:
+  // moving it would take the keyboard focus out of it.
+  const kept=cards.find(card=>card.contains(document.activeElement))||(cards.includes(lastEdited)?lastEdited:null);
+  if(!kept){list.append(...cards);return;}
+  const top=kept.getBoundingClientRect().top,at=cards.indexOf(kept);
+  kept.before(...cards.slice(0,at));kept.after(...cards.slice(at+1));
+  window.scrollBy({top:kept.getBoundingClientRect().top-top,behavior:'instant'});
  }
+ // Sorted again after a change to the solvers, but never between pressing and releasing the mouse button, as the
+ // click would then miss what it was aimed at.
+ let lastEdited=null,sortTimer=null,pressed=false;
+ function sortSoon(delay=0){
+  clearTimeout(sortTimer);
+  sortTimer=setTimeout(()=>{if(pressed){sortSoon(50);return;}updateSortOptions();sortSolvers();},delay);
+ }
+ window.addEventListener('pointerdown',()=>{pressed=true;},true);
+ for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,()=>setTimeout(()=>{pressed=false;}),true);
+ const SORTED_BY=new Set(['solver_name','command']);
+ form.addEventListener('input',event=>{
+  const card=event.target.closest?.('.configuration');if(!card||!SORTED_BY.has(event.target.name))return;
+  lastEdited=card;if(event.target.name==='command')sortSoon(800); // a name is sorted once it is complete
+ });
+ form.addEventListener('focusout',event=>{if(SORTED_BY.has(event.target.name)&&event.target.closest('.configuration'))sortSoon();});
  function add(template,target){const node=$('#'+template).content.firstElementChild.cloneNode(true);node.querySelector('.add-name-files')?.addEventListener('click',event=>addNameFile(node,event.currentTarget));prefillExamples(node);if(node.matches('.configuration')){node._added=solversAdded++;node.querySelector('[name="solver_name"]').value='';node.querySelector('[name="cpu_limit"]').dataset.cpuAuto='true';if(workflowResources)applyWorkflowResources(node);}$('.remove',node).addEventListener('click',()=>{node.remove();if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();});$('#'+target).append(node);setupBrowsers(node);if(['globs','axiom-globs'].includes(target)&&rootValue('host')!=='local'&&document.body.dataset.tptpRoot){const input=node.querySelector('[data-path]');setSourceValue(input,`cluster:${document.body.dataset.tptpRoot.replace(/\/$/,'')}/${document.body.dataset.tptpVersion}/${target==='globs'?'Problems':'Axioms'}/**/*.${target==='globs'?'p':'ax'}`);}shellEditors(node);node.querySelectorAll('textarea[name="postprocessor_command"]').forEach(shellEditor);window.initCollapsibles?.();if(node.matches('.configuration')){showPostprocessorValues(node);updateSolverStatus(node);queueMicrotask(()=>checkThreads(node.querySelector('[name="threads_per_core"]')));}if(target==='globs'||target==='axiom-globs')updateProblemStatus();if(target==='limiter-resources')updateLimiterStatus();updateStepStates();return node;}
  $('#add-configuration').addEventListener('click',()=>{const card=add('configuration-template','configurations');$('#builder-error').hidden=true;visibility();card.scrollIntoView({behavior:'smooth',block:'start'});});
  $('#add-glob').addEventListener('click',()=>add('glob-template','globs'));
@@ -533,7 +552,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const counts=$('#builder-heading-counts');if(!counts)return;
   const heading=$('#builder-heading-name');if(heading)heading.textContent=form.querySelector('[name="name"]')?.value.trim()||heading.dataset.default;
   const jobpairs=rootValue('mode')==='jobpairs';
-  if(!jobpairs)counts.dataset.solvers=String(document.querySelectorAll('#configurations .configuration').length);
+  if(!jobpairs)counts.dataset.solvers=String((savedSolvers(solverRows())||solverCards()).length);
   const globs=[...document.querySelectorAll('[name="glob"]')];
   if(!jobpairs&&globs.every(input=>input.dataset.validated&&input.dataset.validated===input.value))counts.dataset.problems=String(globs.reduce((sum,input)=>sum+(Number(input.dataset.problemCount)||0),0));
   const part=(n,word)=>` · ${Number(n).toLocaleString()} ${word}${Number(n)===1?'':'s'}`;
@@ -543,7 +562,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  function updateStepStates(){updateHeading();
   syncGlobalPostprocessor();
   const readyPath=input=>input&&input.value.trim()&&input.dataset.validated===input.value;
-  const cards=[...document.querySelectorAll('#configurations .configuration')];$('#solver-sort-field').hidden=cards.length<2;updateSortOptions();
+  const cards=[...document.querySelectorAll('#configurations .configuration')];$('#solver-sort-field').hidden=cards.length<2;updateSortOptions();if(!SORTED_BY.has(document.activeElement?.name))sortSoon();
   const names=cards.map(card=>card.querySelector('[name="solver_name"]').value.trim().toLocaleLowerCase());
   cards.forEach((card,index)=>{card.dataset.state=names[index]&&names.filter(name=>name===names[index]).length===1&&[...card.querySelectorAll('.solver-card-section')].every(section=>section.dataset.state==='valid')?'valid':'invalid';});
   const mode=rootValue('mode');
@@ -751,29 +770,56 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  function openWorkflowDefaults(){const wrapper=$('#workflow-defaults');if(wrapper)wrapper.open=true;}
  function refreshResources(card){if(!card)return;if(card.id==='workflow-resources')updateWorkflowResources(card);else updateSolverStatus(card);}
  // Commands that use other solvers' results: {{stdout(NAME)}}, {{stderr(NAME)}} and {{data(NAME,FIELD)}} (solver_inputs.py).
+ // NAME may stand for several solvers, e.g. *; the solver then has a copy for each of them (solver-copies.js).
+ // Functions, not constants: opening a saved workflow needs them before this line is reached.
+ function solverRows(){return solverCards().map(card=>({name:card.querySelector('[name="solver_name"]').value.trim(),command:card.querySelector('[name="command"]').value}));}
+ function savedSolvers(rows){try{return SlurmyCopies.expand(rows);}catch{return null;}}
+ // The names of the solvers of this workflow that a solver runs after, and those that it names but that are missing.
  function usedSolvers(card){
-  const used=new Map();
-  for(const [,kind,text] of card.querySelector('[name="command"]').value.matchAll(RESULT_OF)){
-   const name=(kind==='data'?text.replace(/,[^,]*$/,''):text).trim();used.set(name,used.get(name)||kind==='data');
+  const command=card.querySelector('[name="command"]').value,named=SlurmyCopies.references(command);if(!named.length)return new Set();
+  const rows=solverRows(),state=(()=>{try{return SlurmyCopies.plan(rows);}catch{return null;}})(),index=solverCards().indexOf(card),used=new Set();
+  let saved=null;
+  for(const name of named){
+   if(!SlurmyCopies.isMany(name)){
+    const copy=rows.some(row=>row.name===name)?null:(saved??=savedSolvers(rows)||[]).find(item=>item.name===name);
+    used.add(copy?rows[copy.row].name:name);continue;
+   }
+   try{
+    for(const group of state.groups(index)){
+     if(group.before)used.add(rows[state.source(group.before,index)].name);
+     else for(const other of group.names||rows.filter((row,at)=>row.name&&!state.wanted[at].length).map(row=>row.name))used.add(other);
+    }
+   }catch{}
   }
   return used;
  }
  function showLinks(card){
-  const note=card.querySelector('.command-links'),used=usedSolvers(card),problems=[],warnings=[];
-  const field=(node,name)=>node.querySelector(`[name="${name}"]`).value.trim(),own=field(card,'solver_name');
-  for(const [name,data] of used){
-   const other=solverCards().find(node=>field(node,'solver_name')===name);
-   if(name===own)problems.push('A solver cannot use its own results.');
+  const note=card.querySelector('.command-links'),problems=[],warnings=[],cards=solverCards(),rows=solverRows(),index=cards.indexOf(card);
+  const field=(node,name)=>node.querySelector(`[name="${name}"]`).value.trim(),command=field(card,'command'),named=SlurmyCopies.references(command);
+  if(!named.length){note.className='command-links validation valid';note.textContent='';return true;}
+  const list=names=>names.length<2?names.join(''):names.slice(0,-1).join(', ')+' and '+names.at(-1),single=named.filter(name=>!SlurmyCopies.isMany(name));
+  let copies=null,saved=null;
+  try{if(single.length<named.length)copies=[...SlurmyCopies.plan(rows).make(index).values()];saved=SlurmyCopies.expand(rows);}
+  catch(error){if(copies||single.length<named.length)problems.push(error.message);}
+  // The card whose settings a solver, or the copy for a solver, runs with.
+  const settings=name=>{const copy=saved?.find(item=>item.name===name);return copy?cards[rows.findIndex(row=>row.name===(copy.of||copy.name))]:cards.find(node=>field(node,'solver_name')===name);};
+  for(const name of single){
+   const other=settings(name);
+   if(name===rows[index].name)problems.push('A solver cannot use its own results.');
+   else if(rows.some(row=>row.name===name&&SlurmyCopies.references(row.command).some(SlurmyCopies.isMany)))problems.push(SlurmyCopies.asCopies(rows[index].name,name));
    else if(!other)problems.push(`This workflow has no solver named ${name||'(empty)'}.`);
-   else{
-    const different=[['cores','physical cores'],['threads_per_core','threads per core'],['exclusive_node','dedicated whole node'],['exclusive_cpu','dedicated whole CPU sockets']].filter(([key])=>field(other,key)!==field(card,key)).map(([,label])=>label);
-    if(different.length)problems.push(`${name} must have the same settings for: ${different.join(', ')}.`);
-    const mode=field(other,'postprocessor_mode');
-    if(data&&(mode==='none'||mode==='workflow'&&postField($('#workflow-postprocessing'),'mode').value==='none'))warnings.push(`${name} has no postprocessing, so it reports no data except a limit it reached.`);
+   else for(const user of copies?copies.map(copy=>settings(copy.of)):[card]){
+    const different=[['cores','physical cores'],['threads_per_core','threads per core'],['exclusive_node','dedicated whole node'],['exclusive_cpu','dedicated whole CPU sockets']].filter(([key])=>user&&field(other,key)!==field(user,key)).map(([,label])=>label);
+    if(different.length){problems.push(`${name} must have the same settings for: ${different.join(', ')}.`);break;}
    }
   }
+  const silent=[...new Set(SlurmyCopies.references((command.match(/\{\{\s*data\(.*?\)\s*\}\}/g)||[]).join(' ')).flatMap(name=>copies&&SlurmyCopies.isMany(name)?[...usedSolvers(card)]:[name]))].filter(name=>{
+   const other=cards.find(node=>field(node,'solver_name')===name)||cards[saved?.find(item=>item.name===name)?.row];if(!other)return false;
+   const mode=field(other,'postprocessor_mode');return mode==='none'||mode==='workflow'&&postField($('#workflow-postprocessing'),'mode').value==='none';});
+  if(silent.length)warnings.push(`${list(silent)} ${silent.length>1?'have no postprocessing, so they report':'has no postprocessing, so it reports'} no data except a limit ${silent.length>1?'they':'it'} reached.`);
   note.className='command-links validation '+(problems.length?'invalid':warnings.length?'warning':'valid');
-  note.textContent=[...problems,...warnings].join(' ')||(used.size?`Runs after ${[...used.keys()].join(' and ')} on each problem, in the same batch.`:'');
+  note.textContent=[...problems,...warnings].join(' ')||(copies?`${copies.length===1?'One copy is':copies.length+' copies are'} made of this solver: ${list(copies.map(copy=>copy.name))}. ${copies.length===1?'It':'Each'} runs after the solver it is for on each problem, in the same batch and with that solver's core settings.`
+   :`Runs after ${list(named)} on each problem, in the same batch.`);
   return !problems.length;
  }
  function updateLinkedSolvers(changed){for(const card of solverCards())if(card!==changed&&usedSolvers(card).size)updateSolverStatus(card);}
@@ -784,9 +830,9 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const input=event.target,before=input.dataset.before,after=input.value.trim();
   if(!before||!after||before===after||solverCards().some(card=>card.querySelector('[name="solver_name"]').value.trim()===before))return;
   input.dataset.before=after;
-  for(const card of solverCards()){
-   const command=card.querySelector('[name="command"]');
-   const value=command.value.replace(RESULT_OF,(whole,kind,text)=>{const field=kind==='data'?text.match(/,[^,]*$/)?.[0]||'':'';return text.slice(0,text.length-field.length).trim()===before?`{{${kind}(${after}${field})}}`:whole;});
+  const cards=solverCards(),commands=SlurmyCopies.renamed(solverRows(),cards.indexOf(input.closest('.configuration')),before);
+  for(const [index,card] of cards.entries()){
+   const command=card.querySelector('[name="command"]'),value=commands[index];
    if(value!==command.value){command.value=value;command.refreshShell?.();validateSolverCommand(card);}
   }
  });

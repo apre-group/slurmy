@@ -793,6 +793,36 @@ matter. If SOLVER was interrupted, the solver that uses it does not start, and
 other files that SOLVER writes: print a proof to stdout, if necessary with a wrapper
 script. `implementation/solver_inputs.py` implements all this.
 
+### One Solver for Several Others
+
+A solver that uses the results of several others in the same way, such as a proof
+checker, is added to the workflow once. In place of SOLVER write:
+
+| SOLVER | Stands for |
+| --- | --- |
+| `*` | Every solver that does not use the results of another one. |
+| `[E---3.5,Vampire---5.1.1]` | Only the solvers named. |
+| `GDV-*`, `GDV-[E---3.5]` | The copies of the solver GDV, which is itself written this way: all, or those for the solvers named. |
+
+Slurmy makes a copy of the solver for each of them, named after both. For example, with
+the solvers `E---3.5` and `Vampire---5.1.1`,
+
+```
+GDV       ./run_GDV {{stdout(*)}} {{problem}}
+LambdaPi  ./run_LambdaPi {{stdout(GDV-*)}}
+```
+
+makes `GDV-E---3.5` and `GDV-Vampire---5.1.1`, and then `LambdaPi-GDV-E---3.5` and
+`LambdaPi-GDV-Vampire---5.1.1`. A further solver would use `LambdaPi-*`, or
+`LambdaPi-GDV-*`. Within one copy, all such placeholders mean the same solver, so
+`{{stdout(GDV-*)}} {{stdout(*)}}` gives it GDV's output and the proof that GDV
+checked. If a command has several lists, they must be the same. Each copy has the core,
+thread and dedicated CPU/node settings of the solver that it is for, and its own limits.
+
+`solvers.csv` has the solver as it was written, so the copies follow when solvers are
+added or removed. `solver-problem-pairs.csv` has the copies. In such a workflow the
+solvers' names cannot contain `*`, `[`, `]` or a comma.
+
 ## Postprocessing Solver Output
 
 In **Solvers → Workflow Defaults → Postprocessing**, the **Postprocessor folder**

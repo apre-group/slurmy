@@ -5,6 +5,10 @@ workflow is prepared, substitute() turns the placeholders into quoted shell vari
 pairs they refer to; such pairs run in the same batch, in the order in which they need each other. Just before a
 pair starts, resolve() reads the results of the pairs it refers to and gives the values of its variables.
 
+A solver can also be written once for several others: NAME is then * for every solver that uses no other's results,
+[A,B] for those named, and V-* or V-[A,B] for the copies of the solver V, which itself is written that way. copies()
+makes one copy of it for each of them, before the solver-problem pairs are made; the rest sees only the copies.
+
 This file is also copied into every job: ``python3 solver_inputs.py JOB BATCH_ID FOLDER INPUTS_JSON`` prints the
 variables as shell exports, and exits with status 3 when a pair it needs has no complete result yet.
 """
@@ -85,6 +89,111 @@ def substitute(command):
     return ''.join(result)
 
 
+_MANY = re.compile(r'(?:(.+)-)?(?:\*|\[(.*)\])', re.S)
+_SETTINGS = ('cores', 'threads_per_core', 'cpus', 'exclusive_cpu', 'exclusive_node')
+MAXIMUM_NAME = 80
+
+
+def many(name):
+    """For * and [A,B], alone or after V-: the solver V (or '') and the names (None for *). None for one solver's name."""
+    match = _MANY.fullmatch(name)
+    if not match:
+        return None
+    if match[2] is None:
+        return match[1] or '', None
+    names = [part.strip() for part in match[2].split(',')]
+    if not all(names):
+        raise ValueError(f'{name} needs the names of solvers, separated by commas, for example [E,Vampire].')
+    return match[1] or '', list(dict.fromkeys(names))
+
+
+def copies(rows):
+    """ROWS (solvers, in the order of the workflow) with each one that is written for several solvers replaced by its
+    copies: V-A, V-B, etc. A copy has the core settings of the solver that it is for, as they share a batch."""
+    names = [str(row.get('solver_name') or '').strip() for row in rows]
+    wanted = [[(reference, many(reference['solver'])) for reference in references(row.get('command'))] for row in rows]
+    repeated = {index: [found for _, found in items if found] for index, items in enumerate(wanted) if any(found for _, found in items)}
+    if not repeated:
+        return list(rows)
+    for name in names:
+        if re.search(r'[*\[\],]', name):
+            raise ValueError(f'The solver name {name} cannot contain *, [, ] or a comma, because the workflow uses them to choose solvers.')
+    for name, items in zip(names, wanted):
+        for reference, found in items:
+            if not found and reference['solver'] in names and names.index(reference['solver']) in repeated:
+                raise ValueError('The command of {0} refers to {1}, which has a copy for each of several solvers. Use {1}-* or {1}-[...] for them.'.format(name, reference['solver']))
+    plain = [name for name, items in zip(names, wanted) if not items]
+    labels, made = {}, {}
+
+    def label(index, waiting=()):
+        """The start of the names of a solver's copies: V, or W-V if it uses the copies of V."""
+        if index in waiting:
+            raise ValueError("These solvers wait for each other's results in a circle: " + ', '.join(names[other] for other in waiting) + '.')
+        if index not in labels:
+            before = next((start for start, _ in repeated[index] if start), '')
+            labels[index] = names[index] + ('-' + label(source(before, index, waiting), (*waiting, index)) if before else '')
+        return labels[index]
+
+    def source(start, user, waiting=()):
+        """The solver that is written for several others and is called START, or whose copies' names start with it."""
+        found = next((index for index in repeated if names[index] == start), None)
+        if found is None:
+            found = next((index for index in repeated if index != user and index not in waiting and label(index, (*waiting, user)) == start), None)
+        if found is None:
+            raise ValueError(f'The command of {names[user]} refers to the copies of {start}, but '
+                             + (f'{start} is not used for several solvers.' if start in names else f'this workflow does not have the solver {start}.'))
+        return found
+
+    def make(index):
+        """The copies of a solver, by the name of the solver that each is for."""
+        if index in made:
+            return made[index]
+        name, start = names[index], label(index)
+        lists = [chosen for _, chosen in repeated[index] if chosen is not None]
+        if any(set(chosen) != set(lists[0]) for chosen in lists):
+            raise ValueError(f'The command of {name} has different lists of solvers; they must be the same.')
+        earlier = {before: make(source(before, index)) for before, _ in repeated[index] if before}
+        chosen = lists[0] if lists else [other for other in (next(iter(earlier.values())) if earlier else plain)
+                                         if all(other in group for group in earlier.values())]
+        if not chosen:
+            raise ValueError(f'The command of {name} is for other solvers, but there are none.')
+        for other in chosen:
+            if other not in names:
+                raise ValueError(f'The command of {name} refers to the solver {other}, which this workflow does not have.')
+            if names.index(other) in repeated:
+                raise ValueError(f'The command of {name} refers to {other}, which has a copy for each of several solvers. Use {other}-* or {other}-[...] for them.')
+            for before, group in earlier.items():
+                if other not in group:
+                    raise ValueError(f'The command of {name} refers to the copy of {before} for {other}, but {before} is not used for {other}.')
+        made[index] = {}
+        for other in chosen:
+            def one(match):
+                reference = _reference(match)
+                found = many(reference['solver'])
+                if not found:
+                    return match[0]
+                target = (label(source(found[0], index)) + '-' if found[0] else '') + other
+                return '{{' + reference['kind'] + '(' + target + (',' + reference['field'] if reference['field'] else '') + ')}}'
+            original = rows[names.index(other)]
+            copy = {**rows[index], 'solver_name': f'{start}-{other}', 'command': REFERENCE.sub(one, rows[index]['command']),
+                    **{key: original[key] for key in _SETTINGS if key in original}}
+            if len(copy['solver_name']) > MAXIMUM_NAME:
+                raise ValueError(f"The name {copy['solver_name']} has more than {MAXIMUM_NAME} characters. Use shorter solver names.")
+            made[index][other] = copy
+        return made[index]
+
+    result = []
+    for index, row in enumerate(rows):
+        result.extend(make(index).values() if index in repeated else [row])
+    seen = set()
+    for row in result:
+        name = str(row.get('solver_name') or '').strip()
+        if name and name.casefold() in seen:
+            raise ValueError(f'Two solvers would be called {name}. Rename one of the solvers.')
+        seen.add(name.casefold())
+    return result
+
+
 _SAME = (('cores', 'physical cores'), ('threads_per_core', 'threads per core'), ('cpus', 'CPU sockets'),
          ('exclusive_cpu', 'dedicated CPU sockets'), ('exclusive_node', 'dedicated node'))
 
@@ -103,6 +212,8 @@ def link(tasks):
     for task, found in asked:
         for reference in found:
             name, solver = reference['solver'], task['solver']
+            if many(name):
+                raise ValueError(f'The command of {solver} is for several solvers ({name}); that works only for the solvers of a workflow, not in a list of solver-problem pairs.')
             if name == solver:
                 raise ValueError(f'The command of {solver} refers to its own results.')
             if name not in solvers:
@@ -156,6 +267,18 @@ def by_dependency(names, uses):
         following = next((name for name in names if not (set(uses.get(name, ())) & known) - {name, *result}), names[0])
         names.remove(following)
         result.append(following)
+    return result
+
+
+def headings(names, uses):
+    """Short names for solvers shown side by side: a copy, such as V-A, is only V while it follows A, or other solvers
+    that follow A and use its results (USES: the solvers that each one uses)."""
+    result, group = [], []
+    for name in names:
+        following = [other for other in uses.get(name, ()) if other in group]
+        ending = max((other for other in following if name.endswith('-' + other)), key=len, default='')
+        result.append(name[:-len(ending) - 1] if ending else name)
+        group = [*group, name] if following else [name]
     return result
 
 

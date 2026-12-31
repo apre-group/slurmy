@@ -71,6 +71,16 @@ function byDependency(order) {
   }
   return result;
 }
+// A copy of a solver, such as V-A, is only called V while it follows A (headings() in solver_inputs.py).
+function headings(names, uses) {
+  let group = [];
+  return names.map(name => {
+    const following = (uses[name] || []).filter(other => group.includes(other));
+    const ending = following.filter(other => name.endsWith('-' + other)).sort((a, b) => b.length - a.length)[0];
+    group = following.length ? [...group, name] : [name];
+    return ending ? name.slice(0, -ending.length - 1) : name;
+  });
+}
 const orderSelect = document.getElementById('solver-order');
 if (Object.keys(DATA.uses).length) for (const [value, label] of [['dependency-name', 'By dependency – alphabetically'], ['dependency-added', 'By dependency – in the order added']]) {
   const option = make('option', label); option.value = value; orderSelect.append(option);
@@ -124,9 +134,10 @@ function render() {
   state.page = Math.min(state.page, pages - 1);
   const head = make('thead'), names = make('tr'), summaryRow = make('tr', undefined, 'summary'), timesRow = make('tr', undefined, 'times');
   names.append(make('th', 'Problem')); summaryRow.append(make('th', 'Summary')); timesRow.append(make('th', 'Success CPU/WC'));
-  for (const s of columns) {
+  const titles = headings(columns.map(s => solvers[s]), DATA.uses);
+  for (const [index, s] of columns.entries()) {
     const value = summaryFor(s, problemRows);
-    names.append(make('th', solvers[s]));
+    const heading = make('th', titles[index]); heading.title = solvers[s]; names.append(heading);
     const counts = make('th', `${value.success.toLocaleString()}/${value.noSuccess.toLocaleString()}/${value.problems.toLocaleString()}`); counts.title = `${solvers[s]}: ${value.success} Success, ${value.noSuccess} NoSuccess, ${value.problems} problems`; summaryRow.append(counts);
     timesRow.append(make('th', pairTimes(value.cpu, value.wall) || '—'));
   }

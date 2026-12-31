@@ -476,7 +476,7 @@ def specification(data, destination_override=None, progress=None):
     if pair_order not in PAIR_ORDERS:
         raise ValueError('Choose Problem Major, Solver Major, or random solver-problem pair order.')
     mode = data.get('mode')
-    configs, patterns = [], []
+    configs, written, patterns = [], [], []
     if mode == 'jobpairs':
         filename = existing(data.get('jobpairs'))
         read_pairs(filename,host,partition)
@@ -507,10 +507,12 @@ def specification(data, destination_override=None, progress=None):
         for row in configs:
             row.update(effective_postprocessor(row, data, check_paths=True))
             validate_post(row)
-        # Solvers that use each other's results, as if on one problem, before expanding large archives.
-        linked_solvers(configs)
         if mode == 'interactive':
             data['configurations'] = configs
+        # Saved as written; the pairs are made for the copies of a solver that is written for several others.
+        written, configs = configs, solver_inputs.copies(configs)
+        # Solvers that use each other's results, as if on one problem, before expanding large archives.
+        linked_solvers(configs)
         # Validate against the selected cluster before expanding large archives
         # or constructing the Cartesian product of configurations and problems.
         maximum = max(positive(str(row.get('threads_per_core') or 1), 'threads per core')
@@ -647,8 +649,8 @@ def specification(data, destination_override=None, progress=None):
                          f'SLURMY_PARTITION := {partition}\nSLURMY_RESERVATION := {reservation}\nSLURMY_ACCOUNT := {account}\ninclude $(REPO_ROOT)/implementation/templates/workflow.mk\n')
     if axiom_patterns:
         files['Makefile'] = 'AXIOMS := axiom-globs.txt\n' + files['Makefile']
-    if configs:
-        files['solvers.csv'] = csv_text(configs, tuple(c for c in COLUMNS if c != 'problem'))
+    if written:
+        files['solvers.csv'] = csv_text(written, tuple(c for c in COLUMNS if c != 'problem'))
         files['problem-globs.txt'] = '\n'.join(patterns) + '\n'
         selections=data.get('problem_selections') or []
         selection_flag=''

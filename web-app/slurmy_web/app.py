@@ -1099,7 +1099,10 @@ def create_app():
                 return None
         pairs, solvers = rows('solver-problem-pairs.csv'), rows('solvers.csv')
         if solvers is not None:
-            solver_count = len(solvers)
+            try:
+                solver_count = len(solver_inputs.copies(solvers))
+            except ValueError:
+                solver_count = len(solvers)
         elif pairs is not None:
             solver_count = len({(row.get('solver_name') or row.get('command'), row.get('solver_directory')) for row in pairs})
         else:
@@ -1410,7 +1413,7 @@ def create_app():
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=problem_path(path), name=problem_name(path),
                      cells=[matrix['cells'].get((path, solver)) for solver in solvers]) for path in page]
-        return jsonify(solvers=solvers, success=[counts['success'] for counts in summary], summary=summary, rows=rows,
+        return jsonify(solvers=solvers, headings=solver_inputs.headings(solvers, matrix['uses']), success=[counts['success'] for counts in summary], summary=summary, rows=rows,
                        all_solvers=len(matrix['solvers']), linked=bool(matrix['uses']),
                        total_problems=len(problems), all_problems=all_problems, page=page_number, per_page=per_page, order=order)
 

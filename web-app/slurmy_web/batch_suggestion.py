@@ -3,6 +3,7 @@ from ssh_transport import connection_options, run_ssh, without_banners
 
 import subprocess
 
+import solver_inputs
 from slurmy import boolean, nonnegative, positive
 from slurm_time_limits import query_remote as wall_time_policy
 from . import workflows
@@ -120,6 +121,10 @@ def suggest(data):
                           workflows.imported_rows(workflows.existing(data.get('configurations_file')), True, False))
         if not isinstance(configurations, list) or not configurations:
             raise ValueError('Add at least one solver configuration.')
+        try:
+            configurations = solver_inputs.copies(configurations)
+        except ValueError:
+            pass  # The editor and saving explain what is wrong.
         sources = []
         for value in data.get('globs', []):
             _, matches = workflows.problem_glob(value, materialize=False, host=host)

@@ -10,14 +10,14 @@ import unittest
 class SolverSortTests(unittest.TestCase):
     def test_alphabetical_order_ignores_case_and_keeps_the_order_added(self):
         source = (Path(__file__).parents[1] / 'slurmy_web/static/builder.js').read_text()
-        functions = source[source.index(' let solversAdded=0;'):source.index(' function add(template,target){')]
+        functions = source[source.index(' let solversAdded=0;'):source.index(' // Sorted again after a change to the solvers')]
         program = '''const assert=require('assert');
 const sort={value:'added'};
-const list={cards:[],moves:0,querySelectorAll(){return this.cards;},append(...cards){this.moves++;this.cards=cards;}};
+const list={cards:[],moves:0,querySelectorAll(){return this.cards;},append(...cards){this.moves++;this.cards=cards;}};let lastEdited=null;
 const document={querySelectorAll:()=>list.cards},$=id=>id==='#solver-sort'?sort:list;
 ''' + functions + '''
-const usedSolvers=item=>new Map((item.uses||[]).map(name=>[name,false]));
-const card=(name,...uses)=>{const item={name,uses,_added:solversAdded++,querySelector:()=>({value:item.name})};list.cards.push(item);return item;};
+const usedSolvers=item=>new Set(item.uses||[]);
+const card=(name,...uses)=>{const item={name,uses,_added:solversAdded++,contains:()=>false,querySelector:()=>({value:item.name})};list.cards.push(item);return item;};
 const shown=()=>list.cards.map(item=>item.name),saved=()=>solverCards().map(item=>item.name);
 for(const name of ['vampire','E---3.10','','LEO-II','E---3.5'])card(name);
 sortSolvers();assert.equal(list.moves,0);
@@ -39,6 +39,8 @@ list.cards=[];card('A','B');card('B','A');card('C');sortSolvers();assert.deepEqu
 '''
         result = subprocess.run(['node', '-e', program], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        # Every change to the solvers sorts them again, except in the middle of typing a name.
+        self.assertIn("updateSortOptions();if(!SORTED_BY.has(document.activeElement?.name))sortSoon();", source)
         self.assertIn('const cards=solverCards();data.configurations=', source)
 
 

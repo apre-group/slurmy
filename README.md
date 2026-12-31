@@ -222,7 +222,11 @@ the order added. Each solver has:
   `{{wc_limit}}` (seconds), `{{mem_limit}}` (decimal MB) or `{{mem_limit_mib}}`
   (MiB), and `{{cores}}`. `{{stdout(SOLVER)}}`, `{{stderr(SOLVER)}}` and
   `{{data(SOLVER,FIELD)}}` give a solver the results of another one for the same
-  problem, e.g. to check its proof. Under **Placeholders for this Invocation**,
+  problem, e.g. to check its proof. With `*` or a list such as
+  `[E---3.5,Vampire---5.1.1]` as SOLVER, the solver is added once and Slurmy makes a
+  copy of it for each of those solvers; see
+  [One Solver for Several Others](implementation/README.md#one-solver-for-several-others).
+  Under **Placeholders for this Invocation**,
   click one to add it, or read what it means behind its ⓘ. Software already
   installed on the cluster is written with a `cluster:` prefix, e.g.
   `cluster:/home/me/bin/swipl`.
