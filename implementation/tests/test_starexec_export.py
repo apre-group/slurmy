@@ -1,6 +1,5 @@
 """StarExec exports mirror the supplied archives without changing other downloads."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-import argparse
 import csv
 import contextlib
 import shutil

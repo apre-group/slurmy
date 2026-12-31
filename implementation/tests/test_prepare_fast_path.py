@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 import unittest
 import tarfile
-from unittest.mock import patch
 
 from slurmy import REPO,generate
 import test_batching

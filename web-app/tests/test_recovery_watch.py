@@ -60,7 +60,6 @@ class RecoveryWatchTests(unittest.TestCase):
         job.controller_state = 'active'
         value = SimpleNamespace(jobs=[job], fetched_epoch=100, find_job=lambda key: job)
         with tempfile.TemporaryDirectory() as folder, \
-             patch.object(web.workflows, 'migrate_user_runs'), \
              patch.object(web, 'STATE', Path(folder)), \
              patch.object(web.threading, 'Thread') as thread:
             app = web.create_app()

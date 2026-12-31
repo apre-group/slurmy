@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -70,19 +69,18 @@ class ActivityHeartbeatTests(unittest.TestCase):
         from slurmy_web import app as web
         row=dict(job_id='job',active=True,controller_state='unknown',stopped=False,exists=True)
         remote=SimpleNamespace(fetch_activity=Mock(return_value=dict(queue_available=True,jobs=[row])),fetch=Mock())
-        with patch.object(web.workflows,'migrate_user_runs'):
-            app=web.create_app();app.config['COLLECTOR']=lambda *args:remote
-            watch=app.config['RECOVERY_WATCH'];watch.resume('host','job');watch.idle_seconds=0
-            app.config['CHECK_IDLE_JOBS']()
-            remote.fetch_activity.assert_called_once_with(['job']);remote.fetch.assert_not_called()
-            row.update(active=False,controller_state='inactive')
-            complete=JobSnapshot('job','/jobs/job',0,metadata={'task_count':1},completed=1,
-                                 controller_state='inactive',queue_available=True)
-            remote.fetch.return_value=ClusterSnapshot('host','/jobs','job',1,[complete])
-            app.config['CHECK_IDLE_JOBS']()
-            self.assertEqual(remote.fetch.call_count,1)
-            self.assertEqual(remote.fetch.call_args.args[0],'job')
-            self.assertEqual(watch.targets('host'),[])
+        app=web.create_app();app.config['COLLECTOR']=lambda *args:remote
+        watch=app.config['RECOVERY_WATCH'];watch.resume('host','job');watch.idle_seconds=0
+        app.config['CHECK_IDLE_JOBS']()
+        remote.fetch_activity.assert_called_once_with(['job']);remote.fetch.assert_not_called()
+        row.update(active=False,controller_state='inactive')
+        complete=JobSnapshot('job','/jobs/job',0,metadata={'task_count':1},completed=1,
+                             controller_state='inactive',queue_available=True)
+        remote.fetch.return_value=ClusterSnapshot('host','/jobs','job',1,[complete])
+        app.config['CHECK_IDLE_JOBS']()
+        self.assertEqual(remote.fetch.call_count,1)
+        self.assertEqual(remote.fetch.call_args.args[0],'job')
+        self.assertEqual(watch.targets('host'),[])
 
     def test_activity_transport_is_bounded_and_rejects_bad_ids(self):
         response=dict(queue_available=True,jobs=[])

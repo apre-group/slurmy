@@ -7,7 +7,7 @@ import slurm_api
 from ssh_transport import connection_options
 
 
-def fetch_status(host, partition, node=None):
+def fetch_status(host, partition):
     from .cluster import parse_status, REMOTE_STATUS_SCRIPT
     all_nodes = slurm_api.read(host, 'nodes')['nodes']
     partitions = slurm_api.read(host, 'partitions')['partitions']
@@ -15,10 +15,8 @@ def fetch_status(host, partition, node=None):
     if partition != 'all' and not any(p['name'] == partition for p in partitions):
         raise ValueError('Unknown SLURM partition.')
     jobs = [j for j in slurm_api.active_jobs(host) if partition == 'all' or partition in j.get('partition', '').split(',')]
-    if node:
-        jobs = [j for j in jobs if any(n.get('nodename') == node for n in (j.get('job_resources') or {}).get('allocated_nodes', []))]
     sections = ['PARTITIONS', *[p['name'] for p in partitions], 'NODES']
-    for n in selected if not node else []:
+    for n in selected:
         siblings = max(1, slurm_api.number(n.get('threads'), 1))
         cpus = slurm_api.number(n.get('cpus'))
         allocated = slurm_api.number(n.get('alloc_cpus'))

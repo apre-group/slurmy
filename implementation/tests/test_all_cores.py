@@ -21,7 +21,6 @@ class AllCoresTests(unittest.TestCase):
                 self.assertEqual(check_threads.check_requested('testcluster','cpu',1),1)
             with patch('check_threads.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout='2 32\n',stderr='')):
                 self.assertEqual(check_threads.dedicated_core_topology('testcluster','cpu'),(2,32))
-                self.assertEqual(check_threads.check_cores('testcluster','cpu',64),64)
 
     def test_resolves_socket_and_node_and_rejects_shared_cores(self):
         for socket, node, expected in [(True, False, 32), (True, True, 64), (False, True, None)]:

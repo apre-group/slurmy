@@ -10,7 +10,7 @@ for attempt in {1..30}; do
     # A concurrently starting resume may have cleared the marker after our
     # initial request. Keep stopping submission until its controller exits.
     : > "$job/.stopped"
-    snapshot=$(squeue -h -r -u "$USER" -o '%i|%Z') || { echo 'Cannot confirm SLURM queue state; job remains marked stopped.' >&2; exit 1; }
+    snapshot=$(squeue -h -r -u "${USER:-$(id -un)}" -o '%i|%Z') || { echo 'Cannot confirm SLURM queue state; job remains marked stopped.' >&2; exit 1; }
     ids=()
     if [[ -n "$snapshot" ]]; then
         mapfile -t ids < <(awk -F'|' -v directory="$job" '$2==directory {print $1}' <<< "$snapshot")

@@ -9,9 +9,6 @@ from slurmy_web.app import create_app
 
 
 class TabReuseTests(unittest.TestCase):
-    def setUp(self):
-        migrate = patch('slurmy_web.workflows.migrate_user_runs'); migrate.start(); self.addCleanup(migrate.stop)
-
     def test_health_reports_instance_and_tab_check_ins(self):
         client = create_app().test_client()
         first = client.get('/health').get_json()

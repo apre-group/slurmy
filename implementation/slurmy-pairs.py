@@ -9,7 +9,6 @@ import problem_selection
 import solver_inputs
 import os
 from pathlib import Path
-import sys
 import tempfile
 
 from slurmy import COLUMNS, PAIR_ORDERS, SlurmyError, order_jobpairs, path_at, read_pairs

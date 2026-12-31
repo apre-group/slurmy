@@ -64,27 +64,20 @@ let selectedFollowing=null;
 function sameFollowing(item){return Boolean(selectedFollowing)&&selectedFollowing.solver===item.solver&&selectedFollowing.by===item.by&&selectedFollowing.outcome?.label===item.outcome?.label&&selectedFollowing.outcome?.source===item.outcome?.source;}
 function chooseFollowing(item){
  const chosen=!sameFollowing(item);selectedFollowing=chosen?item:null;selectedSolvers=chosen?[item.solver,...(item.by?[item.by]:[])]:[];
- selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);window.rerenderOutcomeTables?.();refresh();window.showPairsMatrixSelection?.(chosen);
+ selectedOutcomes=[];syncOutcomeUrl(true);renderOutcomes(jobData?.outcomes);window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(chosen);
 }
 // Any other choice of solvers or statuses replaces it.
 function dropFollowing(){if(!selectedFollowing)return;selectedFollowing=null;selectedSolvers=[];window.rerenderOutcomeTables?.();}
 function isSolverSelected(name){return selectedSolvers.includes(name);}
 function chooseSolver(name){dropFollowing();selectedSolvers=isSolverSelected(name)?selectedSolvers.filter(item=>item!==name):[...selectedSolvers,name];window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(selectedSolvers.length>0);}
 const outcomeSelected=item=>selectedOutcomes.some(selected=>selected.label===item.label&&selected.source===item.source);
-const outcomeSelectionKey=()=>JSON.stringify(selectedOutcomes);
-function updateOutcomeFilter(){
- const panel=$('#outcome-filter');if(!panel)return;
- panel.hidden=selectedOutcomes.length===0;
- text('#outcome-filter-label',`Selected statuses: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'' )).join(', ')}`);
-}
 function chooseOutcome(item){
  dropFollowing();
  selectedOutcomes=outcomeSelected(item)?selectedOutcomes.filter(selected=>selected.label!==item.label||selected.source!==item.source):[...selectedOutcomes,{label:item.label,source:item.source}];
- taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
+ syncOutcomeUrl(true);renderOutcomes(jobData?.outcomes);
  window.showPairsMatrixSelection?.(true);
 }
-function clearOutcomeSelection(){selectedFollowing=null;selectedSolvers=[];window.rerenderOutcomeTables?.();selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();window.showPairsMatrixSelection?.(false);}
-$('#clear-outcome-filter')?.addEventListener('click',clearOutcomeSelection);
+function clearOutcomeSelection(){selectedFollowing=null;selectedSolvers=[];window.rerenderOutcomeTables?.();selectedOutcomes=[];syncOutcomeUrl(true);renderOutcomes(jobData?.outcomes);window.showPairsMatrixSelection?.(false);}
 // The exact-counts tables say "limiter"; use the same short source name everywhere.
 function outcomeSource(source){return source==='resource limiter'?'limiter':source;}
 // Limits found by the limiter are shown under their SZS names, as in the Solver Results tables.
@@ -114,7 +107,7 @@ function sameSelection(members){return members.length===selectedOutcomes.length&
 function selectOutcomes(members){
  dropFollowing();
  selectedOutcomes=members.map(item=>({label:item.label,source:item.source}));
- taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
+ syncOutcomeUrl(true);renderOutcomes(jobData?.outcomes);
  window.showPairsMatrixSelection?.(members.length>0);
 }
 function successOutcome(item){return (!item.source||item.source==='solver')&&szsCatalog[item.label]?.ontology==='Success';}
@@ -175,7 +168,6 @@ function renderOutcomes(outcomes,overview){
  window.SlurmyPie.setSegments(chart,items.map((item,index)=>({fraction:item.count/total,label:labels[index]})));
  if(overview)return;
  window.outcomeCubeData=items;window.renderOutcomeCube?.(items);
- updateOutcomeFilter();
 }
 // States are shown with a capital only at the start: RUNNING and queued as Running and Queued. Solvers' own statuses keep their case.
 function stateLabel(state){return String(state||'Unknown').toLowerCase().replaceAll('_',' ').replace(/(^|· )[a-z]/g,start=>start.toUpperCase());}
@@ -184,32 +176,41 @@ function badge(state){const value=state.toLowerCase();const info=szsCatalog[stat
 function text(id, value){const node=$(id);if(node){node.textContent=value;if(node.matches('.status-line'))node.title=value;}}
 function button(label, action, cls='secondary'){const node=el('button',label,cls);node.type='button';node.addEventListener('click',action);return node;}
 function tableRow(cells){const tr=el('tr');for(const cell of cells){const td=el('td');td.append(cell instanceof Node?cell:document.createTextNode(cell??'—'));tr.append(td);}return tr;}
-const tableSort={tasks:{key:'id',direction:'asc'},problem:{key:'wall',direction:'asc'},jobs:{key:'created',direction:'desc'}};
+const tableSort={problem:{key:'wall',direction:'asc'},jobs:{key:'created',direction:'desc'}};
 function pageSize(id){const value=Number($(id)?.value);return Number.isInteger(value)?Math.max(1,Math.min(10000,value)):100;}
-function tableKind(){return page==='job'?'tasks':page==='problem'?'problem':page==='jobs'||page==='workflow'?'jobs':null;}
-function currentPage(){const kind=tableKind();return kind==='tasks'?taskPage:kind==='problem'?problemPage:jobsPage;}
-function setCurrentPage(value){const kind=tableKind();if(kind==='tasks')taskPage=value;else if(kind==='problem')problemPage=value;else if(kind==='jobs')jobsPage=value;}
+function tableKind(){return page==='problem'?'problem':page==='jobs'||page==='workflow'?'jobs':null;}
+function currentPage(){return tableKind()==='problem'?problemPage:jobsPage;}
+function setCurrentPage(value){const kind=tableKind();if(kind==='problem')problemPage=value;else if(kind==='jobs')jobsPage=value;}
 function syncTableUrl(push=false){
  const kind=tableKind();if(!kind)return;
- const url=new URL(location.href),sizeId=kind==='tasks'?'#task-page-size':kind==='problem'?'#problem-page-size':'#jobs-page-size';
+ const url=new URL(location.href),sizeId=kind==='problem'?'#problem-page-size':'#jobs-page-size';
  url.searchParams.set('page',String(currentPage()+1));url.searchParams.set('per_page',String(pageSize(sizeId)));
  url.searchParams.set('sort',tableSort[kind].key);url.searchParams.set('direction',tableSort[kind].direction);
- const filter=kind==='tasks'?$('#task-filter'):kind==='jobs'?$('#job-filter'):null;
+ const filter=kind==='jobs'?$('#job-filter'):null;
  if(filter){if(filter.value)url.searchParams.set('q',filter.value);else url.searchParams.delete('q');}
- if(kind==='tasks'){url.searchParams.delete('outcome');url.searchParams.delete('origin');for(const item of selectedOutcomes){url.searchParams.append('outcome',item.label);url.searchParams.append('origin',item.source);}}
  if(url.href!==location.href)history[push?'pushState':'replaceState'](null,'',url);
+}
+// The statuses selected on a job's page are in its address, for the Back button and for links from the Jobs page.
+function syncOutcomeUrl(push=false){
+ const url=new URL(location.href);
+ url.searchParams.delete('outcome');url.searchParams.delete('origin');for(const item of selectedOutcomes){url.searchParams.append('outcome',item.label);url.searchParams.append('origin',item.source);}
+ if(url.href!==location.href)history[push?'pushState':'replaceState'](null,'',url);
+}
+function restoreOutcomeUrl(){
+ if(page!=='job')return;
+ const query=new URLSearchParams(location.search),sources=query.getAll('origin');
+ selectedOutcomes=query.getAll('outcome').map((label,index)=>({label,source:sources[index]||''})).filter(item=>item.label);
 }
 function restoreTableUrl(){
  const kind=tableKind();if(!kind)return;
  const query=new URLSearchParams(location.search),rawPage=Number(query.get('page'));
  setCurrentPage(Number.isInteger(rawPage)&&rawPage>0?rawPage-1:0);
- const sizeId=kind==='tasks'?'#task-page-size':kind==='problem'?'#problem-page-size':'#jobs-page-size';
+ const sizeId=kind==='problem'?'#problem-page-size':'#jobs-page-size';
  const size=Number(query.get('per_page'));if(Number.isInteger(size)&&size>=1&&size<=10000)$(sizeId).value=String(size);
  const table=document.querySelector(`table[data-sort-table="${kind}"]`);
  const key=query.get('sort');if(key&&[...table.querySelectorAll('th[data-sort]')].some(th=>th.dataset.sort===key))tableSort[kind].key=key;
  const direction=query.get('direction');if(direction==='asc'||direction==='desc')tableSort[kind].direction=direction;
- const filter=kind==='tasks'?$('#task-filter'):kind==='jobs'?$('#job-filter'):null;if(filter)filter.value=query.get('q')||'';
- if(kind==='tasks'){const labels=query.getAll('outcome'),sources=query.getAll('origin');selectedOutcomes=labels.filter(Boolean).map((label,index)=>({label,source:sources[index]||''}));updateOutcomeFilter();}
+ const filter=kind==='jobs'?$('#job-filter'):null;if(filter)filter.value=query.get('q')||'';
  updateSortButtons(table);
 }
 function updateSortButtons(table){
@@ -232,8 +233,7 @@ function initTableSorting(){
     const kind=table.dataset.sortTable,sort=tableSort[kind];
     sort.direction=sort.key===th.dataset.sort&&sort.direction==='asc'?'desc':'asc';sort.key=th.dataset.sort;
     updateSortButtons(table);
-    if(kind==='tasks'){taskPage=0;syncTableUrl(true);refresh();}
-    else if(kind==='problem'){problemPage=0;syncTableUrl(true);refresh();}
+    if(kind==='problem'){problemPage=0;syncTableUrl(true);refresh();}
     else{jobsPage=0;syncTableUrl(true);renderJobs();}
    });
    th.append(control);
@@ -320,14 +320,14 @@ if(page==='workflow'){
  api('/api/workflow/active-operation?'+params({directory:document.body.dataset.directory})).then(data=>{const id=data.operation;if(id){operationHidden=sessionStorage.getItem('slurmy-operation-hidden')===id;watchOperation(id);}}).catch(()=>{if(runningOperation){operationHidden=sessionStorage.getItem('slurmy-operation-hidden')===runningOperation;watchOperation(runningOperation);}});
 }else if(runningOperation){operationHidden=sessionStorage.getItem('slurmy-operation-hidden')===runningOperation;watchOperation(runningOperation);}
 
-let jobs=[], taskPage=0, problemPage=0, jobsPage=0, jobData=null, selectedOutput=null, hasLoadedRemote=false, refreshInFlight=false, refreshTimer=null, refreshPending=false, lastForcedRefreshStarted=0, staleTimer=null, lastLoadedAt=null, autoRefreshTotal=0, autoRefreshPercent=0, lastRefreshMeta={}, loadingSnapshot=false;
+let jobs=[], problemPage=0, jobsPage=0, jobData=null, selectedOutput=null, hasLoadedRemote=false, refreshInFlight=false, refreshTimer=null, refreshPending=false, lastForcedRefreshStarted=0, staleTimer=null, lastLoadedAt=null, autoRefreshTotal=0, autoRefreshPercent=0, lastRefreshMeta={}, loadingSnapshot=false;
 function scheduleRefresh(fresh=false){
  if(refreshInFlight){refreshPending=true;return;}
  if(refreshTimer)return;
  const delay=fresh&&hasLoadedRemote?Math.max(0,10000-(Date.now()-lastForcedRefreshStarted)):150;
  refreshTimer=setTimeout(()=>{refreshTimer=null;refresh(fresh);},delay);
 }
-restoreTableUrl();
+restoreTableUrl();restoreOutcomeUrl();
 function pendingJobs(){try{return JSON.parse(sessionStorage.getItem('slurmy-pending-jobs')||'[]').map(job=>({...job,created:job.created>1e12?job.created/1000:job.created})).filter(job=>job.host===host&&Number.isFinite(job.created)&&Date.now()/1000-job.created<3600);}catch{return [];}}
 function savePendingJobs(value){sessionStorage.setItem('slurmy-pending-jobs',JSON.stringify(value));}
 // Deleting a job always asks, and offers the recovery archive unless the job is already in it.
@@ -611,19 +611,18 @@ $('#close-output')?.addEventListener('click',()=>$('#call-output').close());
 // Escape closes natively; a click on the backdrop (outside the dialog box) closes too.
 $('#call-output')?.addEventListener('click',event=>{if(event.target!==event.currentTarget)return;const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)event.currentTarget.close();});
 $('#call-output')?.addEventListener('close',()=>{selectedOutput=null;});
-function taskPlacement(task,jobId){
- if(!task.slurm_id)return '—';
- if(task.finished||task.node_historical)return task.node?`${task.node} · ${task.slurm_id}`:task.slurm_id;
- if(task.node)return link(`${task.node} · ${task.slurm_id}`,`/cluster?`+params({partition:'all',nodes:'job',job:jobId}));
- return task.state==='queued'?`Queued · ${task.slurm_id}`:task.slurm_id;
+// A problem's page links to the output (call=ID) or batch log (diagnostic=ID) of a pair, which this page then opens.
+async function openLinkedPair(jobId){
+ const url=new URL(location.href);
+ for(const [name,open] of [['call',openOutput],['diagnostic',openDiagnostic]]){
+  const id=url.searchParams.get(name);if(!id)continue;
+  url.searchParams.delete(name);history.replaceState(null,'',url);
+  try{open(await api(`/api/jobs/${encodeURIComponent(jobId)}/tasks/${encodeURIComponent(id)}?`+params({})));}catch(error){notice(error.message);}
+ }
 }
 async function fetchJob(fresh=false){
  const jobId=document.body.dataset.job;
- const perPage=pageSize('#task-page-size'),requestedPage=taskPage,sort=tableSort.tasks.key,direction=tableSort.tasks.direction,query=$('#task-filter').value,outcomeKey=outcomeSelectionKey();
- const requestParams=new URLSearchParams({host,page:requestedPage,per_page:perPage,sort,direction,q:query,fresh:fresh?'1':'0'});
- for(const item of selectedOutcomes){requestParams.append('outcome',item.label);requestParams.append('origin',item.source);}
- const data=await api(`/api/jobs/${encodeURIComponent(jobId)}?${requestParams}`);
- if(requestedPage!==taskPage||perPage!==pageSize('#task-page-size')||sort!==tableSort.tasks.key||direction!==tableSort.tasks.direction||query!==$('#task-filter').value||outcomeKey!==outcomeSelectionKey()){scheduleRefresh();return;}
+ const data=await api(`/api/jobs/${encodeURIComponent(jobId)}?`+params({fresh:fresh?'1':'0'}));
  jobData=data;if(window.renderFollowingSolvers)window.renderFollowingSolvers(data.following);else window.followingSolvers=data.following;
  if(!jobViewApplied){jobViewApplied=true;applyJobView(data.view);}
  showArchivedJob(data.archived);
@@ -631,8 +630,6 @@ async function fetchJob(fresh=false){
  const submissionDiagnostic=$('#submission-diagnostic');if(submissionDiagnostic){submissionDiagnostic.hidden=!data.controller_log;text('#submission-controller-log',data.controller_log||'');}
  const attention=$('#job-attention');if(attention){attention.hidden=!data.attention;attention.textContent=data.attention||'';}
  autoRefreshTotal=data.total;autoRefreshPercent=data.percent;
- const lastPage=Math.max(0,Math.ceil(data.matched/perPage)-1);if(taskPage>lastPage){taskPage=lastPage;syncTableUrl();scheduleRefresh();return;}
- syncTableUrl();
  showGitVersions(data.git_versions);
  const origin=$('#job-workflow-origin');if(origin){origin.replaceChildren();origin.hidden=!data.directory;if(data.directory){const workflow=link(data.workflow_name||data.directory.split('/').pop(),'/workflow?'+params({directory:data.directory}));workflow.className='job-history-workflow';origin.append(workflow);}}
  {const count=(n,word)=>Number.isFinite(n)?` · ${n.toLocaleString()} ${word}${n===1?'':'s'}`:'';text('#job-display-name',data.name+count(data.solver_count,'solver')+count(data.problem_count,'problem'));}showPublishing(data.publishing);document.title=`${data.name} · Slurmy`;
@@ -641,12 +638,7 @@ async function fetchJob(fresh=false){
  renderJobCompletion(data);
  renderOutcomes(data.outcomes);
  window.refreshPairsMatrix?.();
- const tasks=$('#tasks-body');if(jobStatusTooltip)jobStatusTooltip.hidden=true;tasks.replaceChildren();
- for(const task of data.tasks){const problem=link(task.problem.split('/').pop(),`/jobs/${encodeURIComponent(jobId)}/problems/${task.id}?`+params({}));problem.classList.add('problem-name');problem.title=task.problem;const inspect=task.output?button('Inspect output',()=>openOutput(task)):(task.diagnostic||task.diagnostic_available)?button('Inspect log',()=>openDiagnostic(task)):'—';tasks.append(tableRow([String(task.id),task.solver||'—',problem,taskStatus(task),taskPlacement(task,jobId),duration(task.cpu),duration(task.wall),memory(task.memory),inspect]));}
- if(!data.tasks.length)tasks.append(tableRow(['No matching solver-problem pairs.','','','','','','','','']));
- text('#page-label',`${data.matched} matching solver-problem pairs ·`);$('#task-page').value=taskPage+1;$('#task-page').max=lastPage+1;text('#task-page-count',lastPage+1);$('#previous').disabled=taskPage===0;$('#next').disabled=(taskPage+1)*perPage>=data.matched;
- const selected=new URLSearchParams(location.search).get('call');if(selected&&data.tasks.some(task=>String(task.id)===selected)){const url=new URL(location.href);url.searchParams.delete('call');history.replaceState(null,'',url);openOutput(data.tasks.find(task=>String(task.id)===selected));}
- const diagnostic=new URLSearchParams(location.search).get('diagnostic');if(diagnostic&&data.tasks.some(task=>String(task.id)===diagnostic)){const url=new URL(location.href);url.searchParams.delete('diagnostic');history.replaceState(null,'',url);openDiagnostic(data.tasks.find(task=>String(task.id)===diagnostic));}
+ await openLinkedPair(jobId);
  window.SlurmyBatches?.refresh();
 }
 async function fetchProblem(fresh=false){
@@ -684,20 +676,18 @@ async function refresh(fresh=false){
  if(fresh&&(page==='job'||page==='problem'))lastForcedRefreshStarted=Date.now();
  refreshInFlight=true;beginRefresh();
  try{if(page==='jobs'||page==='workflow')await fetchJobs(fresh);else if(page==='job')await fetchJob(fresh);else if(page==='problem')await fetchProblem(fresh);hasLoadedRemote=true;loadingSnapshot=false;finishRefresh();scheduleStaleWarning();}
- catch(error){if(error.message.startsWith('Cluster refresh is running in the background')){loadingSnapshot=true;remoteState(hasLoadedRemote?'refreshing':'loading');text('#connection','Loading cluster data in the background…');return;}loadingSnapshot=false;remoteState('stale');const retained=hasLoadedRemote?'Previously loaded data is still shown.':'No server data has been loaded.';text('#connection',`Data is stale: ${error.message}. ${retained} Check the reported error; SSH failures may require reconnecting your VPN.`);if(!hasLoadedRemote){if(page==='job')loadingRow($('#tasks-body'),9,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='problem')loadingRow($('#problem-tasks-body'),7,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='jobs'||page==='workflow')loadingRow($('#jobs-body'),6,'Jobs could not be loaded. Use Refresh to try again.',true);}const refresh=$('#refresh');if(refresh){refresh.disabled=false;refresh.textContent='↻ Try again';}}
+ catch(error){if(error.message.startsWith('Cluster refresh is running in the background')){loadingSnapshot=true;remoteState(hasLoadedRemote?'refreshing':'loading');text('#connection','Loading cluster data in the background…');return;}loadingSnapshot=false;remoteState('stale');const retained=hasLoadedRemote?'Previously loaded data is still shown.':'No server data has been loaded.';text('#connection',`Data is stale: ${error.message}. ${retained} Check the reported error; SSH failures may require reconnecting your VPN.`);if(!hasLoadedRemote){if(page==='problem')loadingRow($('#problem-tasks-body'),7,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='jobs'||page==='workflow')loadingRow($('#jobs-body'),6,'Jobs could not be loaded. Use Refresh to try again.',true);}const refresh=$('#refresh');if(refresh){refresh.disabled=false;refresh.textContent='↻ Try again';}}
  finally{refreshInFlight=false;if(refreshPending){refreshPending=false;scheduleRefresh();}}
 }
 $('#refresh')?.addEventListener('click',()=>refresh(true));
 $('#job-filter')?.addEventListener('input',()=>{jobsPage=0;syncTableUrl();if(hasLoadedRemote)renderJobs();});
-let searchTimer;$('#task-filter')?.addEventListener('input',()=>{taskPage=0;syncTableUrl();clearTimeout(searchTimer);searchTimer=setTimeout(refresh,300);});
-for(const [id,kind] of [['#task-page-size','tasks'],['#problem-page-size','problem'],['#jobs-page-size','jobs']])$(id)?.addEventListener('change',event=>{event.currentTarget.value=pageSize(id);if(kind==='tasks'){taskPage=0;syncTableUrl(true);refresh();}else if(kind==='problem'){problemPage=0;syncTableUrl(true);refresh();}else{jobsPage=0;syncTableUrl(true);renderJobs();}});
+for(const [id,kind] of [['#problem-page-size','problem'],['#jobs-page-size','jobs']])$(id)?.addEventListener('change',event=>{event.currentTarget.value=pageSize(id);if(kind==='problem'){problemPage=0;syncTableUrl(true);refresh();}else{jobsPage=0;syncTableUrl(true);renderJobs();}});
 function visitPage(inputId,lastId,kind){const input=$(inputId),last=Number($(lastId).textContent),target=Number(input.value);if(!Number.isInteger(target)||target<1||target>last){input.value=currentPage()+1;return;}setCurrentPage(target-1);syncTableUrl(true);if(kind==='jobs')renderJobs();else refresh();}
-for(const [input,last,kind] of [['#task-page','#task-page-count','tasks'],['#problem-page','#problem-page-count','problem'],['#jobs-page','#jobs-page-count','jobs']])$(input)?.addEventListener('change',()=>visitPage(input,last,kind));
+for(const [input,last,kind] of [['#problem-page','#problem-page-count','problem'],['#jobs-page','#jobs-page-count','jobs']])$(input)?.addEventListener('change',()=>visitPage(input,last,kind));
 function stepPage(delta,kind){setCurrentPage(currentPage()+delta);syncTableUrl(true);if(kind==='jobs')renderJobs();else refresh();}
-$('#previous')?.addEventListener('click',()=>stepPage(-1,'tasks'));$('#next')?.addEventListener('click',()=>stepPage(1,'tasks'));
 $('#problem-previous')?.addEventListener('click',()=>stepPage(-1,'problem'));$('#problem-next')?.addEventListener('click',()=>stepPage(1,'problem'));
 $('#jobs-previous')?.addEventListener('click',()=>stepPage(-1,'jobs'));$('#jobs-next')?.addEventListener('click',()=>stepPage(1,'jobs'));
-window.addEventListener('popstate',()=>{restoreTableUrl();if(tableKind()==='jobs'&&hasLoadedRemote)renderJobs();else if(tableKind())refresh();});
+window.addEventListener('popstate',()=>{restoreTableUrl();restoreOutcomeUrl();if(page==='job'){renderOutcomes(jobData?.outcomes);window.showPairsMatrixSelection?.();}else if(tableKind()==='jobs'&&hasLoadedRemote)renderJobs();else if(tableKind())refresh();});
 $('#sync')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync'}));
 const syncMenu=$('#sync-menu'),syncMenuToggle=$('#sync-menu-toggle');
 function closeSyncMenu(){if(!syncMenu)return;syncMenu.hidden=true;syncMenuToggle.setAttribute('aria-expanded','false');}

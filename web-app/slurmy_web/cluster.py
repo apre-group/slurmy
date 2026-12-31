@@ -17,32 +17,22 @@ from pathlib import PurePosixPath
 PARTITION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 REMOTE_STATUS_SCRIPT = r'''set -euo pipefail
 partition=$1
-node=${2:-}
 printf 'PARTITIONS\n'
-if [[ -z "$node" ]]; then sinfo -a -h -o '%P' | sed 's/\*$//' | sort -u; fi
+sinfo -a -h -o '%P' | sed 's/\*$//' | sort -u
 printf 'NODES\n'
-if [[ -z "$node" ]]; then
-    if [[ "$partition" == all ]]; then
-        sinfo -a -h -N -o '%N|%T|%c|%C|%m|%Z'
-    else
-        sinfo -h -N -p "$partition" -o '%N|%T|%c|%C|%m|%Z'
-    fi
+if [[ "$partition" == all ]]; then
+    sinfo -a -h -N -o '%N|%T|%c|%C|%m|%Z'
+else
+    sinfo -h -N -p "$partition" -o '%N|%T|%c|%C|%m|%Z'
 fi
 printf 'TOPOLOGY\n'
-# Node details are also needed when only the jobs on one node are requested.
 sinfo -a -h -N -o '%N|%Z|%Y' | sort -u
 printf 'ALLOCATIONS\n'
 allocations=$(scontrol -a show job -d) || exit 1
 printf '%s\n' "$allocations"
 printf 'JOBS\n'
 format='%i|%u|%j|%T|%D|%C|%M|%l|%N|%R|%Z|%k'
-if [[ -n "$node" ]]; then
-    if [[ "$partition" == all ]]; then
-        jobs=$(squeue -a -r -h -w "$node" -o "$format")
-    else
-        jobs=$(squeue -a -r -h -p "$partition" -w "$node" -o "$format")
-    fi
-elif [[ "$partition" == all ]]; then
+if [[ "$partition" == all ]]; then
     jobs=$(squeue -a -r -h -o "$format")
 else
     jobs=$(squeue -a -r -h -p "$partition" -o "$format")
@@ -179,7 +169,8 @@ def parse_status(host, partition, output):
             continue
         job_id, user, name, state, node_count, cpus, elapsed, limit, nodelist, reason, directory, comment = fields
         try:
-            cpu_count, node_count = int(cpus), int(node_count)
+            int(cpus)  # A malformed line is skipped.
+            node_count = int(node_count)
         except ValueError:
             continue
         # Slurmy submits from its private job directory. A different user's
@@ -240,19 +231,17 @@ def parse_status(host, partition, output):
                              pending=sum(j['state'].upper().startswith('PENDING') for j in jobs)))
 
 
-def fetch_status(host, partition, timeout=12, node=None):
+def fetch_status(host, partition, timeout=12):
     if not PARTITION_RE.fullmatch(partition):
         raise ValueError('Invalid SLURM partition name.')
-    if node is not None and not PARTITION_RE.fullmatch(node):
-        raise ValueError('Invalid SLURM node name.')
     import slurm_api
     if slurm_api.enabled(host):
         from .cluster_api import fetch_status as api_status
-        return api_status(host, partition, node)
+        return api_status(host, partition)
     if shutil.which('ssh') is None:
         raise RuntimeError('ssh is not installed or not on PATH')
     command = ['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={timeout}',
-               '--', host, 'bash', '-s', '--', partition, node or '']
+               '--', host, 'bash', '-s', '--', partition]
     try:
         process = subprocess.run(command, input=REMOTE_STATUS_SCRIPT, text=True,
                                  capture_output=True, timeout=timeout + 15, check=False)

@@ -25,8 +25,7 @@ class DispatchProgressTests(unittest.TestCase):
         self.metadata.write_text(json.dumps(dict(task_count=26990)))
         os.utime(self.metadata, (1, 1))
         for target, value in [('STATE', root / 'state'), ('workflows.USER_RUNS', root),
-                              ('workflows.migrate_user_runs', lambda: None),
-                              ('threading.Thread', unittest.mock.Mock())]:
+                              ('threading.Thread', unittest.mock.Mock()), ('shutil.which', lambda tool: '/usr/bin/' + tool)]:
             patcher = patch('slurmy_web.app.' + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)

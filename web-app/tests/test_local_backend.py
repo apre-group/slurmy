@@ -1,12 +1,10 @@
 """Exercise native preparation, execution, cancellation and downloads without SSH."""
-import _bootstrap  # noqa: F401
+import _bootstrap
 import csv
-import io
 import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -193,7 +191,7 @@ class LocalBackendTests(unittest.TestCase):
 
     def test_real_runsolver_wall_limit_and_native_result_statistics(self):
         limiter=local.REPO/'implementation/build/runsolver/runsolver'
-        if not limiter.is_file():self.skipTest('Bundled runsolver definition is unavailable')
+        if not _bootstrap.runs(limiter):self.skipTest('The bundled runsolver does not run on this computer')
         shutil.copy2(limiter,self.runtime/'runsolver')
         self.solver.write_text('#!/bin/sh\nsleep 5\n')
         (self.workflow/'resource-limiter.txt').write_text(str(self.runtime/'runsolver')+' --cpu-limit {{cpu_limit}} --wall-clock-limit {{wc_limit}} --rss-swap-limit {{mem_limit_mib}} --watcher-data {{watcher_log}} --var {{var_file}} --solver-data {{solver_log}} --timestamp --add-eof {{solver_command}}')
@@ -208,13 +206,13 @@ class LocalBackendTests(unittest.TestCase):
         self.assertIsNotNone(result.cpu_seconds);self.assertIsNotNone(result.wall_seconds)
 
     def test_blank_host_uses_local_routes_and_settings(self):
-        with patch.object(workflows,'migrate_user_runs'):client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='local-test'
         response=client.get('/new?host=');self.assertEqual(response.status_code,200)
         self.assertIn('data-host="local"',response.text);self.assertIn('placeholder="(local backend)"',response.text)
         self.assertNotIn('value="testcluster" required',response.text)
         self.assertEqual(client.get('/api/connection?host=').json['mode'],'local')
-        for endpoint in ['/api/jobs?host=','/api/local-status?host=','/cluster?host=','/api/cluster?host=','/api/cluster/node?host=']:
+        for endpoint in ['/api/jobs?host=','/api/local-status?host=','/cluster?host=','/api/cluster?host=']:
             self.assertEqual(client.get(endpoint).status_code,200,endpoint)
         response=client.post('/api/connection/test?host=',json={},headers={'X-CSRF-Token':'local-test'})
         self.assertEqual(response.status_code,200,response.json)
@@ -225,7 +223,7 @@ class LocalBackendTests(unittest.TestCase):
                   configurations=[dict(solver_name='Local solver',solver_directory=str(self.runtime),command='./solver {{problem}}',cores=1,threads_per_core=1,wc_limit=1,cpu_limit=1,mem_limit='64MiB',cpus='auto',exclusive_cpu='false',exclusive_node='false')],
                   globs=[str(self.problem)],axiom_mode='custom',axiom_globs=[],building_mode='create',resources=[dict(root=str(self.runtime),mode='none')],
                   limiter_mode='inline',limiter=str(self.runtime/'limiter')+' {{solver_command}}',get_computer_info=False)
-        with patch.object(workflows,'USER_RUNS',self.directory),patch.object(workflows,'migrate_user_runs'):
+        with patch.object(workflows,'USER_RUNS',self.directory):
             client=create_app().test_client()
             with client.session_transaction() as session:session['csrf']='local-editor'
             response=client.post('/api/workflows',json=data,headers={'X-CSRF-Token':'local-editor'})
@@ -239,7 +237,7 @@ class LocalBackendTests(unittest.TestCase):
     def test_prepare_dispatch_monitor_download_and_delete_through_api(self):
         import re
         from slurmy_web import app as web
-        with patch.object(workflows,'USER_RUNS',self.directory),patch.object(workflows,'migrate_user_runs'),patch.object(web,'STATE',self.directory/'web-state'):
+        with patch.object(workflows,'USER_RUNS',self.directory),patch.object(web,'STATE',self.directory/'web-state'):
             client=create_app().test_client()
             with client.session_transaction() as session:session['csrf']='local-api'
             query={'directory':str(self.workflow),'host':'local'};headers={'X-CSRF-Token':'local-api'}
@@ -275,14 +273,13 @@ class LocalBackendTests(unittest.TestCase):
             self.assertFalse(local.job_path(identifier).exists())
 
     def test_local_tptp_mapping_and_thread_validation(self):
-        from slurmy_archives import expand_cluster_tptp,browse_cluster_tptp,expand_axiom_source
+        from slurmy_archives import expand_cluster_tptp,expand_axiom_source
         base=self.directory/'TPTP';folder=base/'TPTP-v10.0.0/Problems/SET';folder.mkdir(parents=True)
         (folder/'SET001+1.p').write_text('cnf(a,axiom,p).')
         axioms=base/'TPTP-v10.0.0/Axioms';axioms.mkdir();(axioms/'SET.ax').write_text('cnf(a,axiom,p).')
         local.save_settings(dict(tptp_root=str(base)))
         matches=expand_cluster_tptp('tptp://TPTP-v10.0.0/Problems/SET/*.p','local')
         self.assertEqual(matches,[str(folder/'SET001+1.p')])
-        self.assertTrue(browse_cluster_tptp('tptp://','local')['items'])
         self.assertEqual(expand_axiom_source('tptp://TPTP-v10.0.0/Axioms/*.ax','local')[0][0],axioms/'SET.ax')
         from check_threads import check_requested
         self.assertGreaterEqual(check_requested('local','unused',1),1)

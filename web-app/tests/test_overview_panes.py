@@ -1,11 +1,9 @@
 """Overview panes: a job's Results Overview on the Jobs page, in the job page's order."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import unittest
-from unittest.mock import patch
 
 import slurmy_web as web
 from slurmy_web.app import outcome_breakdown, summary
@@ -27,8 +25,7 @@ class OverviewPaneTests(unittest.TestCase):
         self.assertEqual(order[0], ('Theorem', 2)); self.assertEqual(order[-1], ('Not finished', 1))
 
     def test_the_pages_load_the_panes(self):
-        with patch.object(web.workflows, 'migrate_user_runs'):
-            client = web.create_app().test_client()
+        client = web.create_app().test_client()
         example = web.workflows.REPO / 'workflows/example-workflows/example-vampire'
         for path in ('/?host=local', '/workflows?host=local', '/jobs/example?host=local', f'/workflow?host=local&directory={example}'):
             self.assertIn('workflow-summary.js', client.get(path).get_data(as_text=True))

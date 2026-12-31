@@ -41,11 +41,10 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertEqual(problem_name('tptp:/shared/old-TPTP/Problems/COM/COM180^1.p'), 'COM180^1.p')
 
     def test_section_sits_before_the_solver_problem_pairs(self):
-        with patch.object(web.workflows, 'migrate_user_runs'):
-            app = web.create_app()
+        app = web.create_app()
         html = app.test_client().get('/jobs/example?host=local').text
         self.assertIn('<details id="pairs-matrix" class="panel"><summary>Solver-Problem Pairs<span class="path-info">', html)
-        self.assertLess(html.index('id="pairs-matrix"'), html.index('id="remote-data"'))
+        self.assertLess(html.index('id="pairs-matrix"'), html.index('id="job-batches"'))
         self.assertIn('Sort problems <select id="matrix-order">', html)
 
 
@@ -70,7 +69,7 @@ class PairsMatrixTests(unittest.TestCase):
         snapshot = ClusterSnapshot('testcluster', '/home/test', 'example', time.time(), [job])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot
         cache.status.return_value = dict(stale=False, updated=snapshot.fetched_epoch)
-        with patch.object(app_module, 'SnapshotCache', return_value=cache), patch.object(app_module.workflows, 'migrate_user_runs'):
+        with patch.object(app_module, 'SnapshotCache', return_value=cache):
             app = app_module.create_app()
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
         return app.test_client()

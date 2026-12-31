@@ -3,7 +3,6 @@ import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 from slurmy_web import workflows
 from slurmy_web.app import create_app
 
@@ -34,8 +33,7 @@ class SolverCommandValidationTests(unittest.TestCase):
             workflows.validate_solver_command(str(self.root),str(self.root))
 
     def test_http_validation_reports_missing_path_and_success_inline(self):
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='test'
         def check(command,**extra):
             return client.post('/api/validate-solver-command',json=dict(command=command,directory=str(self.root),**extra),headers={'X-CSRF-Token':'test'})
@@ -46,8 +44,7 @@ class SolverCommandValidationTests(unittest.TestCase):
         self.assertEqual(check('./missing {{problem}}',build_on_cluster=True).status_code,200)
 
     def test_postprocessor_http_checks_interpreter_script_without_execution(self):
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='test'
         script=self.root/'parser.py';script.write_text('raise RuntimeError("must not run")')
         def check(command):

@@ -2,7 +2,6 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import csv
 import importlib.util
-import json
 from pathlib import Path
 import tempfile
 import unittest

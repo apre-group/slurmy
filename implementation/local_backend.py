@@ -1,7 +1,6 @@
 """Native local execution, sharing the cluster runner and result formats."""
 from __future__ import annotations
 import argparse
-import csv
 import fcntl
 import hashlib
 import json

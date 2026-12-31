@@ -22,19 +22,6 @@ function clusterCoreUsage(data, mode) {
   if (mode === 'total' && capacity > allocated) entries.push({name: 'Unallocated cores', cores: capacity - allocated, color: '#d3dcd4'});
   return {entries, denominator: mode === 'total' ? capacity : allocated, allocated, capacity, unknown, users: users.size};
 }
-function clusterAllocationDescription(job, allocated = job.reserved_cores) {
-  if (job.controller) return `submission controller · ${allocated == null ? 'core allocation unavailable' : `${allocated} physical core allocated`} · no solver-problem pairs run here`;
-  const cores = job.solver_cores || job.active_call?.cores;
-  const isolation = job.solver_isolation || job.active_call?.isolation;
-  const details = [];
-  if (cores) details.push(`solver limited to ${cores} physical cores`);
-  details.push(allocated == null ? 'core allocation unavailable' : `${allocated} physical cores allocated`);
-  if (isolation === 'node') details.push('whole node dedicated');
-  else if (isolation === 'socket') details.push('whole CPU sockets dedicated');
-  else if (isolation === 'shared') details.push('other tasks may share the node and sockets');
-  return details.join(' · ');
-}
-
 // Placement uses SLURM's zero-based topology IDs, not operating-system CPU IDs.
 function clusterPlacementDescription(job, node = null) {
   const placements = Object.entries(job.node_placement || {}).filter(([name]) => !node || name === node);

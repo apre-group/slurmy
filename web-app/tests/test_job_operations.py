@@ -17,7 +17,6 @@ class JobOperationTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         for target, value in (
                 ('STATE', Path(temporary.name)),
-                ('workflows.migrate_user_runs', Mock()),
                 ('threading.Thread', Mock())):
             patcher = patch.object(web, target, value) if '.' not in target else patch(
                 'slurmy_web.app.' + target, value)

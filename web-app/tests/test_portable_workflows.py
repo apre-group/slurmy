@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from slurmy import COLUMNS, generate, read_pairs, read_builds
+from slurmy import generate, read_pairs, read_builds
 from slurmy_web import workflows, portable
 
 
@@ -338,7 +338,7 @@ class PortableWorkflowTests(unittest.TestCase):
     def test_http_download_and_upload_accept_large_bundles(self):
         from slurmy_web.app import create_app
         (self.runtime/'payload.bin').write_bytes(os.urandom(3*1024**2))
-        with patch.object(workflows, 'USER_RUNS', self.root), patch.object(workflows, 'migrate_user_runs'):
+        with patch.object(workflows, 'USER_RUNS', self.root):
             app=create_app()
             client=app.test_client()
             with client.session_transaction() as session:session['csrf']='test'
@@ -356,8 +356,7 @@ class PortableWorkflowTests(unittest.TestCase):
     def test_large_upload_limit_does_not_change_other_requests(self):
         from flask import request
         from slurmy_web.app import create_app
-        with patch.object(workflows, 'migrate_user_runs'):
-            app = create_app()
+        app = create_app()
         for path, limit in [('/api/workflows/import', 10 * 1024**3),
                             ('/api/workflows/files/replace', 64 * 1024**2),
                             ('/api/workflows/import-other', 2 * 1024**2),

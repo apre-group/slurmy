@@ -1,6 +1,5 @@
 """Recovery is local, reversible, confined to the archive, and conflict safe."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,7 +18,7 @@ class WorkflowRecoveryTests(unittest.TestCase):
         self.source=self.root/'recover-me';self.source.mkdir()
         (self.source/'Makefile').write_text('all:\n\ttrue\n')
         (self.source/'source.c').write_text('saved source')
-        with patch.object(workflows,'migrate_user_runs'):self.client=create_app().test_client()
+        self.client=create_app().test_client()
         with self.client.session_transaction() as session:session['csrf']='test'
         self.headers={'X-CSRF-Token':'test'}
 

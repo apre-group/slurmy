@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 from slurmy_web.app import create_app
-from slurmy_web import workflows
 
 
 class PlacementControlTests(unittest.TestCase):
@@ -84,8 +83,7 @@ const fetch=(path,options)=>new Promise(resolve=>requests.push({path,options,res
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_topology_endpoint_reports_errors_and_hardware(self):
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='test'
         with patch('check_threads.dedicated_core_topology',return_value=(2,32)) as query:
             response=client.post('/api/partition-core-topology',json={'host':'testcluster','partition':'cpu'},headers={'X-CSRF-Token':'test'})

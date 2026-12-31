@@ -8,7 +8,7 @@ class WorkflowSummaryTests(unittest.TestCase):
     def test_example_workflow_summary(self):
         from slurmy_web import app as app_module
         cache = Mock(); cache.peek.return_value = None
-        with patch.object(app_module, 'SnapshotCache', return_value=cache), patch.object(app_module.workflows, 'migrate_user_runs'):
+        with patch.object(app_module, 'SnapshotCache', return_value=cache):
             app = app_module.create_app()
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('the overview never queries the cluster'))
         directory = app_module.workflows.REPO / 'workflows/example-workflows/example-e-and-vampire'

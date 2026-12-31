@@ -6,7 +6,6 @@ from download_records import snapshots
 import argparse
 import base64
 import json
-import os
 from pathlib import Path
 import re
 import subprocess

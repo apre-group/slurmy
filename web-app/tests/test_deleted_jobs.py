@@ -18,7 +18,7 @@ class DeletedJobTests(unittest.TestCase):
         cache = Mock(); cache.peek.return_value = None; cache.status.return_value = dict(stale=True, refreshing=True)
         cache.get.side_effect = lambda *_, **__: old()  # Also an update that was on its way during the deletion.
         with patch.object(web, 'STATE', Path(temporary.name)), patch.object(web, 'SnapshotCache', return_value=cache), \
-                patch.object(web.threading, 'Thread', Mock()), patch.object(web.workflows, 'migrate_user_runs'):
+                patch.object(web.threading, 'Thread', Mock()):
             client = web.create_app().test_client()
             client.get('/jobs/kept_1?host=cluster')
             with client.session_transaction() as session: session['csrf'] = 'x'

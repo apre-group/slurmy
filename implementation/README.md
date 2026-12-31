@@ -244,9 +244,6 @@ retains its 50-task fallback; custom accounts do not inherit it. Accounting-poli
 queries still run through SSH (cached for five minutes), rather than inventing a
 REST limit. Batch plans are reused across waves.
 
-The previous compute-node controller and detached launchers are retained under
-[`archived/`](archived/README.md) for reference, with regression coverage, but
-are not packaged into new submissions.
 Custom TPTP axioms are copied atomically by one Python process, with progress
 every 500 files, rather than spawning separate `mkdir` and `cp` processes for
 every axiom. Monitoring probes the controller's kernel lock on each refresh, including when
@@ -313,7 +310,7 @@ The public [`web-app/download.py`](../web-app/download.py) wrapper uses these sa
 formats but reserves a fresh display-name/local-download-time directory on every
 call (under `job-results/`, `job-results/debug/`, or `job-results/starexec/`).
 Run `python web-app/download.py "Job name"` from the repository root; see the
-[root download guide](../README.md#downloading-from-python-or-the-terminal) for
+[root download guide](../README.md#downloading-from-the-terminal-or-python) for
 environment setup, Python imports and explicit destinations. Its `--latest`
 selection uses the original dispatch timestamp, unaffected by rename or resume.
 Each archive extracts into a same-named top-level directory and contains logs
@@ -1010,10 +1007,6 @@ builds and historical accounting still use SSH. In REST mode the local submitter
 polls queue capacity over HTTP and opens an SSH preparation wave only when space
 is available; it does not silently fall back to SSH scheduler commands on an API
 failure. The HTTP endpoint requires the trusted cluster network or VPN.
-
-The previous compute-node controller implementation is retained in
-[`archived/`](archived/README.md) for review and is
-not launched by current submissions or Resume.
 
 Normal preparation streams per-pair scripts directly into batch bundles. Use
 `slurmy.py --materialize-calls` to also write individual scripts for inspection. Uploads contain one

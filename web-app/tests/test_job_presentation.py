@@ -4,7 +4,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
 from slurmy_web import app as web
 
 STATIC=Path(__file__).parent.parent/'slurmy_web/static'
@@ -18,12 +17,11 @@ class JobPresentationTests(unittest.TestCase):
             def handle_starttag(self,tag,attrs):
                 attrs=dict(attrs)
                 if 'panel' in attrs.get('class','').split():self.panels.append((tag,attrs))
-        with patch.object(web.workflows,'migrate_user_runs'):
-            app=web.create_app()
+        app=web.create_app()
         response=app.test_client().get('/jobs/example?host=local')
         self.assertEqual(response.status_code,200)
         parser=Sections();parser.feed(response.text)
-        pairs=next((tag,attrs) for tag,attrs in parser.panels if attrs.get('id')=='remote-data')
+        pairs=next((tag,attrs) for tag,attrs in parser.panels if attrs.get('id')=='pairs-matrix')
         self.assertEqual(pairs[0],'details');self.assertNotIn('open',pairs[1])
         self.assertEqual(parser.panels[-1][1]['id'],'job-batches')
 
@@ -43,11 +41,10 @@ assert.equal(szsLabel('myCustomStatus'),'myCustomStatus');
         subprocess.run(['node','-e',script],check=True,capture_output=True,text=True)
 
     def test_solver_results_pane_opens_with_tables_and_order_sits_in_overview(self):
-        with patch.object(web.workflows,'migrate_user_runs'):
-            app=web.create_app()
+        app=web.create_app()
         html=app.test_client().get('/jobs/example?host=local').text
         overview=html[html.index('id="results-overview"'):html.index('id="solver-results"')]
-        results=html[html.index('id="solver-results"'):html.index('id="remote-data"')]
+        results=html[html.index('id="solver-results"'):html.index('id="pairs-matrix"')]
         self.assertNotIn('Solver-Problem Pair Outcomes',html)
         self.assertNotIn('toggle-outcome-table',html)
         self.assertIn('“limiter” means',overview)
@@ -64,8 +61,7 @@ assert.equal(szsLabel('myCustomStatus'),'myCustomStatus');
         import os,tempfile
         from jinja2 import FileSystemLoader
         from flask import render_template
-        with patch.object(web.workflows,'migrate_user_runs'):
-            app=web.create_app()
+        app=web.create_app()
         with tempfile.TemporaryDirectory() as folder:
             template=Path(folder)/'reload.html';template.write_text('old layout')
             app.jinja_env.loader=FileSystemLoader(folder)

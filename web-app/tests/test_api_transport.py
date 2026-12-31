@@ -1,14 +1,13 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from types import SimpleNamespace
 """REST cluster projection and per-host connection settings in the interface."""
-import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import slurm_api
-from slurmy_web import cluster_api,workflows
+from slurmy_web import cluster_api
 from slurmy_web.app import create_app
 
 
@@ -31,7 +30,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(value['transport'],'REST API')
 
     def test_connection_settings_are_csrf_protected_and_tokens_never_reach_browser(self):
-        with tempfile.TemporaryDirectory() as folder,patch.object(slurm_api,'CONFIG',Path(folder)/'settings.json'),patch.object(workflows,'migrate_user_runs'):
+        with tempfile.TemporaryDirectory() as folder,patch.object(slurm_api,'CONFIG',Path(folder)/'settings.json'):
             app=create_app();client=app.test_client()
             with client.session_transaction() as session:session['csrf']='test'
             headers={'X-CSRF-Token':'test'}

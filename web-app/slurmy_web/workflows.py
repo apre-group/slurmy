@@ -21,7 +21,7 @@ import threading
 import time
 
 from slurmy import COLUMNS, PAIR_ORDERS, SLURMY_PREFIX, generate, nonnegative, order_jobpairs, path_at, positive, read_builds, read_pairs
-from slurmy_archives import expand_axiom_pattern, expand_axiom_source, expand_problem_pattern, expand_cluster_tptp
+from slurmy_archives import expand_axiom_source, expand_problem_pattern, expand_cluster_tptp
 from check_threads import check_requested
 
 REPO = Path(__file__).resolve().parents[2]
@@ -71,7 +71,6 @@ def workflow_name_taken(name, source=None):
             return path
     return None
 BASE = USER_RUNS
-LEGACY_RUNS = USER_RUNS / 'GENERATED'
 DELETED = REPO / 'workflows/my-workflows/.deleted-workflows'
 
 
@@ -864,128 +863,6 @@ def delete_workflow(source, permanent=False):
     archived = DELETED / f'{source.name}-{time.time_ns()}'
     source.rename(archived)
     return archived
-
-
-def migrate_user_runs():
-    """Move older workflows up one directory, retaining their job-history links."""
-    if not LEGACY_RUNS.is_dir():
-        return
-    sources = [path for path in sorted(LEGACY_RUNS.iterdir())
-               if path.is_dir() and (path / 'Makefile').is_file()]
-    for source in sources:
-        if (USER_RUNS / source.name).exists():
-            raise ValueError(f'Cannot migrate {source}: {USER_RUNS / source.name} already exists.')
-    mappings = {str(source): str(USER_RUNS / source.name) for source in sources}
-    for migrated in USER_RUNS.iterdir():
-        manifest = definition_path(migrated)
-        if migrated.is_dir() and manifest.is_file():
-            for old in json.loads(manifest.read_text()).get('_previous_directories', []):
-                if Path(old).parent == LEGACY_RUNS:
-                    mappings[old] = str(migrated)
-    def remap(value):
-        if isinstance(value, str):
-            for old, new in sorted(mappings.items(), key=lambda item: len(item[0]), reverse=True):
-                value = value.replace(old, new)
-            return value
-        if isinstance(value, list):
-            return [remap(item) for item in value]
-        if isinstance(value, dict):
-            return {key: remap(item) for key, item in value.items()}
-        return value
-    old_base = USER_RUNS / 'example-generator'
-    plans = []
-    for source in sources:
-        manifest = definition_path(source)
-        data = json.loads(manifest.read_text()) if manifest.is_file() else decisions(source, check_paths=False)
-        data['name'] = source.name
-        data.setdefault('_created_at', source.stat().st_ctime)
-        # Saved browser decisions may retain paths relative to the former
-        # generator directory. Normalize them before changing the form's base.
-        for key in ('jobpairs', 'configurations_file', 'building_file', 'limiter_file'):
-            if data.get(key):
-                data[key] = str(path_at(data[key], old_base))
-        for config in data.get('configurations', []):
-            config['solver_directory'] = str(path_at(config['solver_directory'], old_base))
-        for resource in data.get('resources', []):
-            if resource.get('root'):
-                resource['root'] = str(path_at(resource['root'], old_base))
-            if resource.get('script'):
-                recipe, arguments = build_script(resource['script'], old_base)
-                resource['script'] = shlex.join([str(recipe), *arguments])
-        data['globs'] = [value if value.startswith(('tptp://','cluster:')) else str(expand_repo_root(value) or path_at(value, old_base))
-                         for value in data.get('globs', [])]
-        data['axiom_globs'] = [value if value.startswith(('tptp://','cluster:')) else str(expand_repo_root(value) or path_at(value, old_base))
-                                for value in data.get('axiom_globs', [])]
-        if data.get('limiter_mode') == 'inline':
-            invocation = data.get('limiter', '')
-            lexer = shlex.shlex(invocation, posix=True)
-            lexer.whitespace_split = True
-            lexer.commenters = ''
-            executable = lexer.get_token()
-            if executable:
-                data['limiter'] = shlex.quote(str(path_at(executable, old_base))) + ' ' + invocation[lexer.instream.tell():]
-        destination = USER_RUNS / source.name
-        previous = data.get('_previous_directories', [])
-        data = remap(data)
-        data['_previous_directories'] = [*previous, str(source)]
-        files = {}
-        # Relocate definitions without validating resources: a workflow with a
-        # Missing solver/problem inputs must still migrate and remain editable.
-        for filename in ('solver-problem-pairs.csv', 'solvers.csv'):
-            file = workflow_file(source, filename)
-            if not file.is_file():
-                continue
-            with file.open(encoding='utf-8-sig', newline='') as stream:
-                reader = csv.DictReader(stream)
-                columns, rows = reader.fieldnames, list(reader)
-            for row in rows:
-                for key in ('solver_directory', 'problem'):
-                    if row.get(key):
-                        row[key] = str(path_at(row[key], source))
-            files[filename] = remap(csv_text(rows, columns))
-        file = workflow_file(source, 'building.json')
-        files['building.json'] = json.dumps(remap([dict(root=str(build.root), source=str(build.source) if build.source else '',
-            recipe=str(build.recipe) if build.recipe else '', artifact=build.artifact or '',
-            arguments=list(build.arguments), build_policy=build.build_policy, **build.options(),
-            legacy=bool(build.recipe and not build.artifact)) for build in read_builds(file, check_paths=False)]), indent=2) + '\n'
-        file = workflow_file(source, 'resource-limiter.txt')
-        invocation = file.read_text().strip()
-        lexer = shlex.shlex(invocation, posix=True)
-        lexer.whitespace_split = True
-        lexer.commenters = ''
-        executable = lexer.get_token()
-        if executable:
-            invocation = shlex.quote(str(path_at(executable, source))) + ' ' + invocation[lexer.instream.tell():]
-        files['resource-limiter.txt'] = remap(invocation) + '\n'
-        file = source / 'problem-globs.txt'
-        if file.is_file():
-            files[file.name] = remap(''.join(str(expand_repo_root(line) or path_at(line, source)) + '\n'
-                                            for line in file.read_text().splitlines() if line.strip()))
-        file = source / 'axiom-globs.txt'
-        if file.is_file():
-            files[file.name] = remap(''.join(str(expand_repo_root(line) or path_at(line, source)) + '\n'
-                                            for line in file.read_text().splitlines() if line.strip()))
-        files['Makefile'] = re.sub(r'(?m)^REPO_ROOT\s*:?=.*$', 'REPO_ROOT := ../../..',
-                                   remap((source / 'Makefile').read_text()), count=1)
-        for current, old in ALIASES.items():
-            files['Makefile'] = files['Makefile'].replace(old, current)
-        for recipe in source.glob('build-resource-*.sh'):
-            files[recipe.name] = remap(recipe.read_text())
-        canonicalize_file_references(data, destination, files)
-        files['workflow.json'] = json.dumps({key:value for key,value in data.items() if key!='host'}, indent=2, sort_keys=True) + '\n'
-        plans.append((source, destination, files))
-    for source, destination, files in plans:
-        source.rename(destination)
-        for filename, body in files.items():
-            target = destination / filename
-            temporary = target.with_name('.' + target.name + '.slurmy-new')
-            temporary.write_text(body, encoding='utf-8')
-            temporary.replace(target)
-            if target.suffix == '.sh':
-                target.chmod(0o755)
-    # Unknown files are left intact rather than silently discarded.
-    if not any(LEGACY_RUNS.iterdir()):
-        LEGACY_RUNS.rmdir()
 
 
 def resource_roles(data):

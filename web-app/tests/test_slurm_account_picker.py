@@ -44,7 +44,7 @@ class AccountTests(unittest.TestCase):
         function=source[source.index(' async function loadAccounts(){'):source.index(" accountRetry.addEventListener('click',loadAccounts);")]
         program="""
 const assert=require('assert');
-let editing=false,initial={},accountsReady=false;
+let editing=false,initial={};
 const accountField={},accountSelect={dataset:{},value:'',replaceChildren(){},add(){},events:[],dispatchEvent(event){this.events.push(event.type);}},accountLoading={},accountStatus={},accountRetry={};
 const Option=function(text,value){this.value=value;};
 const params=()=>'',rootValue=()=> 'test-host',updateStepStates=()=>{};
@@ -54,7 +54,7 @@ const api=async()=>{if(result instanceof Error)throw result;return result;};
 (async()=>{
  await loadAccounts(); assert.equal(accountSelect.value,'compute');assert.equal(accountField.hidden,false);assert.deepEqual(accountSelect.events,['change']);
  result={accounts:['default'],preferred:'default',cached:false};
- await loadAccounts();assert.equal(accountSelect.value,'default');assert.equal(accountField.hidden,true);assert.equal(accountsReady,true);
+ await loadAccounts();assert.equal(accountSelect.value,'default');assert.equal(accountField.hidden,true);
  result={accounts:['compute'],preferred:'compute',cached:false};
  await loadAccounts();assert.equal(accountSelect.value,'compute');assert.equal(accountField.hidden,true);
  result={accounts:['compute','other','default'],preferred:'default',cached:false};accountSelect.dataset={};
@@ -64,7 +64,7 @@ const api=async()=>{if(result instanceof Error)throw result;return result;};
  await loadAccounts();assert.equal(accountSelect.value,'default');assert.equal(accountField.hidden,false);
  initial.account='missing';accountSelect.dataset={};
  await loadAccounts();assert.equal(accountSelect.value,'compute');assert(accountStatus.textContent.includes('unavailable'));
- result=new Error('Disconnected');await loadAccounts();assert.equal(accountsReady,false);assert.equal(accountRetry.hidden,false);assert(accountLoading.textContent.startsWith('Disconnected'));assert(accountLoading.textContent.includes('keep editing'));
+ result=new Error('Disconnected');await loadAccounts();assert.equal(accountRetry.hidden,false);assert(accountLoading.textContent.startsWith('Disconnected'));assert(accountLoading.textContent.includes('keep editing'));
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
         result=subprocess.run(['node','-e',program],capture_output=True,text=True)

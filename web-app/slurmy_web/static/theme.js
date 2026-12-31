@@ -134,7 +134,6 @@ window.SlurmyThemes = (() => {
     const trigger = document.querySelector('#theme-toggle');
     const panel = document.querySelector('#theme-picker');
     const list = document.querySelector('#theme-options');
-    const caption = document.querySelector('#theme-current-name');
     const status = document.querySelector('#theme-preview-status');
     if (!trigger || !panel) return;
     const buttons = [];

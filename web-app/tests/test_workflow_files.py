@@ -317,8 +317,7 @@ class WorkflowFileTests(unittest.TestCase):
         data=workflows.decisions(self.directory)
         self.assertEqual(data['mode'],'interactive')
         self.assertTrue(data['configurations'])
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         response=client.get('/api/workflows/files/download',query_string={'directory':str(self.directory),'file':'solvers.csv'})
         self.assertEqual(response.status_code,200)
         self.assertIn('solvers.csv',response.headers['Content-Disposition']);response.close()
@@ -350,8 +349,7 @@ class WorkflowFileTests(unittest.TestCase):
         self.assertEqual(result.stdout,'jobpairs.csv|building.txt|resource_limiter_template.txt')
 
     def test_download_replace_and_path_restrictions_over_http(self):
-        with patch.object(workflows,'migrate_user_runs'):
-            app=create_app()
+        app=create_app()
         client=app.test_client()
         with client.session_transaction() as session:session['csrf']='test'
         query={'directory':str(self.directory),'file':'problem-globs.txt'}

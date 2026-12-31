@@ -17,3 +17,12 @@ import atexit, shutil, tempfile
 _STATE = tempfile.mkdtemp(prefix='slurmy-test-state-')
 atexit.register(shutil.rmtree, _STATE, True)
 os.environ.setdefault('SLURMY_STATE_DIR', _STATE)
+
+
+def runs(program):
+    """Whether this computer can run PROGRAM. The bundled runsolver is for x86-64 Linux."""
+    import subprocess
+    try:
+        return subprocess.run([str(program), '--help'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode in (0, 1)
+    except (OSError, subprocess.TimeoutExpired):
+        return False

@@ -33,8 +33,7 @@ class WorkflowDeletionTests(unittest.TestCase):
         self.assertTrue((external/'keep').exists())
 
     def test_api_permanent_flag_and_confirmation(self):
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='test'
         options=dict(query_string={'directory':str(self.source)},headers={'X-CSRF-Token':'test'})
         for data in ({'name':'wrong','permanent':True},{'name':'test-workflow','permanent':'true'}):

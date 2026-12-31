@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from slurmy_web import app as web, prepared_jobs, workflows
+from slurmy_web import app as web, prepared_jobs
 from slurmy_web.monitor import ClusterSnapshot
 
 
@@ -21,7 +21,7 @@ class PreparedJobTests(unittest.TestCase):
         self.prepare()
         snapshot = ClusterSnapshot('cluster', '/home/me', '', time.time(), [])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot; cache.status.return_value = dict(stale=False, updated=time.time())
-        for target, value in (('STATE', self.state), ('SnapshotCache', Mock(return_value=cache)), ('threading.Thread', Mock()), ('workflows.migrate_user_runs', Mock()), ('workflows.USER_RUNS', self.root)):
+        for target, value in (('STATE', self.state), ('SnapshotCache', Mock(return_value=cache)), ('threading.Thread', Mock()), ('workflows.USER_RUNS', self.root)):
             patcher = patch.object(web if '.' not in target else getattr(web, target.split('.')[0]), target.split('.')[-1], value); patcher.start(); self.addCleanup(patcher.stop)
         self.client = web.create_app().test_client()
         self.client.get('/jobs?host=cluster')
@@ -62,7 +62,7 @@ class PreparedJobTests(unittest.TestCase):
     def test_the_job_page_shows_the_plan(self):
         job_id = self.prepared()['prepared_job']; url = '/api/jobs/' + job_id
         data = self.get(url).json
-        self.assertEqual((data['state'], data['name'], data['solver_count'], {task['state'] for task in data['tasks']}), ('PREPARED', 'mine', 3, {'prepared'}))
+        self.assertEqual((data['state'], data['name'], data['solver_count'], self.get(url + '/tasks/0').json['state']), ('PREPARED', 'mine', 3, 'prepared'))
         self.assertEqual([(batch['state'], batch['total']) for batch in self.get(url + '/batches').json['batches']], [('Prepared', 2), ('Prepared', 1)])
         self.assertEqual([task['id'] for task in self.get(url + '/batches/0').json['tasks']], [2, 0])
         self.assertEqual(self.get(url + '/matrix').json['rows'][0]['cells'][0]['state'], 'prepared')

@@ -102,8 +102,7 @@ class BatchSuggestionTests(unittest.TestCase):
 
     def test_api_recalculates_without_persistent_cache(self):
         from slurmy_web.app import create_app
-        with patch.object(batch.workflows, 'migrate_user_runs'):
-            client = create_app().test_client()
+        client = create_app().test_client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
         data = dict(host='testcluster', partition='cpu', mode='interactive', max_outstanding=32,

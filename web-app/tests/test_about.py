@@ -12,8 +12,7 @@ from slurmy_web.app import create_app
 
 class AboutTests(unittest.TestCase):
     def setUp(self):
-        with patch('slurmy_web.workflows.migrate_user_runs'):
-            self.client=create_app().test_client()
+        self.client=create_app().test_client()
 
     def test_about_uses_logo_and_declared_version_and_neutral_credits(self):
         with patch('git_versions._output',side_effect=lambda top,command,*rest:'v1.1.0' if command=='describe' else 'abc1234'):

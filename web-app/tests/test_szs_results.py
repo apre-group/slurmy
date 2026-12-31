@@ -6,7 +6,7 @@ import re
 import subprocess
 import unittest
 import szs
-from slurmy_web.app import call_outcome, task_page
+from slurmy_web.app import call_outcome, task_rows
 from slurmy_web.monitor import JobSnapshot, ResultRecord, REMOTE_SNAPSHOT_SCRIPT, parse_summary, normalize_szs_result
 
 
@@ -33,13 +33,8 @@ class SZSResultTests(unittest.TestCase):
             self.assertEqual(call_outcome(result),(name,'solver'))
         self.assertEqual(call_outcome(ResultRecord(0,True,'solver-error',szs_status='INE')),('InputError','solver'))
 
-    def test_acronym_search_and_status_filter_match_canonical_results(self):
+    def test_rows_have_the_acronyms_of_canonical_results(self):
         job=JobSnapshot('job','/jobs/job',0,metadata={'task_count':4})
         job.results={0:ResultRecord(0,True,'ok',szs_status='Theorem'),1:ResultRecord(1,True,'no-success',szs_status='GaveUp'),
                      2:ResultRecord(2,True,'ok',szs_status='ContradictoryAxioms'),3:ResultRecord(3,True,'time-limit',szs_status='CPUTimeout')}
-        rows,count=task_page(job,0,100,'id','asc',query='thm')
-        self.assertEqual(count,1);self.assertEqual(rows[0]['szs_code'],'THM')
-        rows,count=task_page(job,0,100,'id','asc',outcomes={('GUP','solver')})
-        self.assertEqual(count,1);self.assertEqual(rows[0]['id'],1)
-        rows,count=task_page(job,0,100,'id','asc',query='cto')
-        self.assertEqual(count,1);self.assertEqual(rows[0]['id'],3)
+        self.assertEqual([row['szs_code'] for row in task_rows(job)],['THM','GUP','CAX','CTO'])

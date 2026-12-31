@@ -6,12 +6,11 @@ import importlib.util
 import io
 import json
 from pathlib import Path
-import subprocess
 import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from remote_export import RESULT_FIELDS
 
@@ -52,8 +51,9 @@ class SyncRegressions(unittest.TestCase):
 
     def test_optional_job_id_is_one_quoted_remote_argument(self):
         for value in (None, 'job-1_2'):
-            with patch.object(sync.subprocess, 'run', return_value=SimpleNamespace(
-                    returncode=0, stdout=b'job-1_2\n', stderr=b'')) as run:
+            with patch.object(sync.shutil, 'which', return_value='/usr/bin/ssh'), \
+                    patch.object(sync.subprocess, 'run', return_value=SimpleNamespace(
+                        returncode=0, stdout=b'job-1_2\n', stderr=b'')) as run:
                 self.assertEqual(sync.resolve_job_id('unused', value, 1), 'job-1_2')
                 import shlex
                 self.assertEqual(shlex.split(run.call_args.args[0][-1]), ['bash', '-s', '--', value or ''])

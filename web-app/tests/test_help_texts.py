@@ -4,7 +4,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 import re
 import unittest
-from unittest.mock import patch
 
 from slurmy_web import app as web
 
@@ -29,8 +28,7 @@ class Plain(HTMLParser):
 
 class HelpTextTests(unittest.TestCase):
     def test_long_explanations_are_behind_an_i(self):
-        with patch.object(web.workflows, 'migrate_user_runs'):
-            client = web.create_app().test_client()
+        client = web.create_app().test_client()
         for url in ('/?host=testcluster', '/jobs/example?host=testcluster', '/cluster?host=testcluster', '/workflows?host=testcluster'):
             with self.subTest(url=url):
                 page = Plain(); page.feed(client.get(url).text)

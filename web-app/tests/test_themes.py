@@ -95,10 +95,8 @@ assert.equal(closed,1);assert.equal(focused,1);
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_error_pages_share_the_theme_picker_even_with_an_invalid_host(self):
-        from unittest.mock import patch
         from slurmy_web.app import create_app
-        with patch('slurmy_web.workflows.migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         for path in ('/page-that-does-not-exist','/new?host=invalid%20alias'):
             response=client.get(path)
             self.assertIn(response.status_code,(400,404))

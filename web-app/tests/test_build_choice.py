@@ -16,8 +16,7 @@ class BuildChoiceTests(unittest.TestCase):
     """Solver and limiter builds are chosen in one menu, and laid out like Root Directory and Invocation."""
 
     def setUp(self):
-        with patch.object(web.workflows, 'migrate_user_runs'):
-            self.html = web.create_app().test_client().get('/new?host=local').get_data(as_text=True)
+        self.html = web.create_app().test_client().get('/new?host=local').get_data(as_text=True)
 
     def template(self, name):
         return re.search(rf'<template id="{name}">.*?</template>', self.html, re.S).group(0)
@@ -41,7 +40,7 @@ class BuildChoiceTests(unittest.TestCase):
         self.assertNotIn('Build script (with arguments)', self.html)
 
     def test_workflow_page_offers_build_and_save_instead_of_a_job(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(web.workflows, 'migrate_user_runs'):
+        with tempfile.TemporaryDirectory() as folder:
             source = web.workflows.REPO / 'workflows/example-workflows/example-vampire'
             path = Path(folder) / 'example'
             shutil.copytree(source, path)

@@ -69,7 +69,6 @@
 .dispatch-name input { width: 24ch; max-width: 100%; }
 .job-row-actions { display: flex; gap: 6px; white-space: nowrap; }
 .job-row-actions button { padding: 7px 9px; }
-.submission-actions { padding-left: 28px; border-left: 1px solid var(--line); }
 .split-action { position: relative; display: inline-flex; flex: none; white-space: nowrap; }
 .split-action > button:first-child { border-radius: 7px 0 0 7px; }
 .split-action > button:nth-child(2) { padding-inline: 13px; border-left: 1px solid #ffffff55; border-radius: 0 7px 7px 0; }
@@ -148,13 +147,9 @@ html[data-theme="dark"] :is(.solver-card-section, .problem-card-section, .limite
 .solver-card-section .form-grid { margin-top: 0; }
 .solver-card-section label:last-child { margin-bottom: 0; }
 .section-optional { color: var(--muted); font-size: 12px; font-weight: 500; }
-.solver-command-block { border: 1px solid var(--line); border-radius: 7px; padding: 16px; background: var(--white); }
-.solver-command-block > label { margin-bottom: 0; }
-.solver-command-block textarea { width: 100%; }
 .solver-placeholders { margin-top: 14px; padding-bottom: 0; }
 .solver-placeholders > summary { color: var(--green); }
 .limiter-card-section #limiter-resources > .resource:first-child { margin-top: 0; }
-.limiter-card-section .solver-command-block > label { margin-bottom: 0; }
 .limiter-copy-button { margin: 0 0 6px; }
 
 .shell-editor { position: relative; width: 100%; min-width: 0; }
@@ -388,8 +383,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 
 /* Job-wide outcomes stay legible even when there are many SZS categories. */
 #results-overview .stats { margin: 20px 0 26px; }
-.outcome-heading h3 { margin: 0 0 5px; }
-.outcome-heading .muted { margin: 0 0 18px; }
 .outcome-layout { display: grid; grid-template-columns: minmax(190px, 260px) minmax(0, 1fr); align-items: center; gap: 32px; }
 .outcome-pie { width: min(100%, 260px); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line); box-shadow: 0 2px 14px #102e2818; }
 .outcome-pie.is-empty { display: grid; place-items: center; background: var(--paper); }
@@ -404,7 +397,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 .outcome-summary-row .outcome-name { padding-left: 22px; }
 .outcome-filter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; color: var(--green); font-size: 13px; font-weight: 650; }
 .outcome-filter button { padding: 6px 10px; font-size: 12px; }
-.outcome-cube-action { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .outcome-cube-panel { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 .outcome-cube-panel .section-heading h3 { margin: 0 0 5px; }
 .outcome-cube-panel .section-heading .muted { margin: 0; }
@@ -444,7 +436,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 #results-overview.stale { border-color: color-mix(in srgb, var(--orange) 65%, var(--line)); }
 @media (max-width: 760px) { .outcome-layout { grid-template-columns: 1fr; gap: 20px; } .outcome-pie { width: min(75vw, 240px); margin: 0 auto; } }
 @media (max-width: 760px) { .outcome-cube-viewport { height: 430px; } .outcome-cube-panel .section-heading { align-items: flex-start; } }
-.cluster-node-jobs-inline summary { cursor: pointer; font-weight: 600; }
 .cluster-node-job-list { margin: .5rem 0 .25rem 1.2rem; min-width: 18rem; font-size: .9rem; line-height: 1.6; }
 
 #cluster-core-legend { max-height: 380px; overflow-y: auto; scrollbar-gutter: stable; }
@@ -485,7 +476,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 
 .workflow-list-actions { justify-content: flex-end; }
 
-.job-history-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .job-status-summary { min-width: 260px; }
 .job-status-heading { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
 .job-status-bar { display: flex; width: 100%; height: 18px; border-radius: 5px; background: var(--line); }
@@ -496,12 +486,8 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 .job-status-segment.unfinished { background-image: repeating-linear-gradient(135deg,transparent,transparent 5px,#ffffff38 5px,#ffffff38 10px); }
 .job-status-segment:hover,.job-status-segment:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
 .job-workflow-origin { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
-@media(max-width:760px) { .job-history-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 
 .sidebar-footer { margin-top: auto; display: flex; gap: 8px; align-items: center; }
-.github-link { display: inline-flex; align-items: center; justify-content: center; padding: 9px; border: 1px solid #355248; border-radius: 7px; color: #b9cfc5; }
-.github-link:hover { background: #244237; color: white; }
-.github-link svg { width: 21px; height: 21px; }
 @media(max-width:760px) { .sidebar-footer { margin-top: 18px; align-self: flex-start; } }
 
 .app-dialog { width: min(520px,calc(100vw - 32px)); padding: 28px; color: var(--ink); background: var(--white); border-radius: 16px; }
@@ -528,9 +514,6 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 @media(max-width:520px) { .app-dialog { padding: 22px; } .app-dialog-footer,#app-dialog-actions { flex-direction: column-reverse; align-items: stretch; width: 100%; } .app-dialog-footer > button { width: 100%; } }
 
 
-.job-title-row { display: flex; gap: 12px; align-items: center; }
-.job-title-row h1 { min-width: 0; }
-.job-rename-button svg { width: 19px; height: 19px; }
 .job-results-heading { flex-wrap: wrap; }
 .job-completion { margin: 0; font-size: 14px; color: var(--muted); }
 
@@ -550,8 +533,8 @@ html[data-theme="dark"] .sort-button:hover, html[data-theme="dark"] .sort-button
 
 details[data-section-state="closing"] > summary::before { transform: rotate(0deg); }
 
-.workflow-card-title,.workflow-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.workflow-card-title h2,.workflow-title-row h1 { min-width: 0; overflow-wrap: anywhere; margin-bottom: 0; }
+.workflow-card-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workflow-card-title h2 { min-width: 0; overflow-wrap: anywhere; margin-bottom: 0; }
 
 .task-status { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .task-status:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
@@ -573,13 +556,13 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .sidebar-footer { flex-direction: column; align-items: stretch; }
 .sidebar-footer > :is(.theme-toggle,.sidebar-footer-link) { width: 100%; min-height: 42px; height: 42px; box-sizing: border-box; flex: none; padding: 9px 11px; }
 .sidebar-footer-link { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border: 1px solid #355248; border-radius: 7px; color: #b9cfc5; font-weight: 600; }
-.sidebar-footer-link svg,.footer-help-icon { width: 20px; height: 20px; flex: 0 0 20px; text-align: center; }
+.sidebar-footer-link svg { width: 20px; height: 20px; flex: 0 0 20px; text-align: center; }
 .job-history-title { display: grid; gap: 5px; }
 .job-history-workflow { font-size: 11px; font-weight: 400; color: var(--muted); }
 
 /* Single-line controls share a height wherever they sit alongside each other. */
 :root { --control-height: 40px; }
-:is(.path-input-row,.tools,.cluster-controls,.dispatch-controls,.pagination,.path-browser-controls,.path-location,.dialog-actions,.topbar form) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),select:not([multiple]),button,.button):not(.split-menu *),
+:is(.path-input-row,.tools,.cluster-controls,.dispatch-controls,.pagination,.path-location,.topbar form) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),select:not([multiple]),button,.button):not(.split-menu *),
 .glob-row > .remove {
   box-sizing: border-box;
   height: var(--control-height);
@@ -587,7 +570,7 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
   line-height: 20px;
   padding-block: 9px;
 }
-:is(.path-input-row,.tools,.cluster-controls,.dispatch-controls,.pagination,.dialog-actions) :is(button,.button):not(.split-menu *) {
+:is(.path-input-row,.tools,.cluster-controls,.dispatch-controls,.pagination) :is(button,.button):not(.split-menu *) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -599,8 +582,6 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 }
 
 /* Keep task identity, resource limits and placement on deliberate separate rows. */
-.cluster-node-jobs-inline { border-top: 0; padding: 0; }
-.cluster-node-jobs-inline > summary { padding-block: 4px; }
 .cluster-node-job-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); gap: 16px; margin: 0; min-width: 0; padding: 16px; }
 .cluster-node-task { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--theme-control-radius,8px); background: color-mix(in srgb,var(--white) 40%,transparent); }
 .cluster-task-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
@@ -749,7 +730,6 @@ html:has(.editor-steps) { scrollbar-gutter:stable; }
 @media (max-width: 900px) { .outcome-breakdown-split .outcome-lists { grid-template-columns: minmax(0, 1fr); } }
 /* Summary, Success statuses and NoSuccess statuses side by side (wrapping only when narrow). */
 /* Solver-Problem Pairs: room between the pane heading and the filter field. */
-#remote-data[open] > .task-filter-row { margin-top: 16px; }
 /* Builder: "Workflow defaults" holds the workflow-level resources and postprocessing, divided by a line. */
 .workflow-defaults-body > .muted { margin: 0 0 6px; }
 .workflow-default-group + .workflow-default-group { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 6px; }

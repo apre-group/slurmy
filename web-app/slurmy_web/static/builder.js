@@ -308,9 +308,8 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
  $('[name="get_computer_info"]').checked=initial.get_computer_info!==false;
  const accountField=$('#slurm-account-field'),accountSelect=form.querySelector('[name="account"]'),accountLoading=$('#slurm-account-loading'),accountStatus=$('#slurm-account-status'),accountRetry=$('#slurm-account-retry');
  if(initial.account){accountSelect.add(new Option(initial.account,initial.account));accountSelect.value=initial.account;}
- let accountsReady=false;
  async function loadAccounts(){
-  accountsReady=false;accountRetry.hidden=true;accountLoading.hidden=false;accountLoading.textContent='Checking SLURM account memberships…';accountSelect.disabled=true;
+  accountRetry.hidden=true;accountLoading.hidden=false;accountLoading.textContent='Checking SLURM account memberships…';accountSelect.disabled=true;
   try{
    const result=await api('/api/slurm-accounts?'+params({host:rootValue('host')}));
    const requested=accountSelect.dataset.loaded?accountSelect.value:(editing?initial.account:undefined);
@@ -320,7 +319,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
    accountSelect.value=selected;accountSelect.dataset.loaded='true';accountSelect.dispatchEvent(Object.assign(new Event('change',{bubbles:true}),{automatic:true}));
    accountField.hidden=result.accounts.length===1;
    accountStatus.textContent=(requested&&requested!==selected?`“${requested}” is unavailable for this cluster user; using ${selected||'the cluster default'}. `:'')+'Accounts available to your cluster user. '+(result.cached?'Checked within the last five minutes.':'Memberships just checked.');
-   accountLoading.hidden=true;accountsReady=true;
+   accountLoading.hidden=true;
   }catch(error){accountField.hidden=true;accountLoading.textContent=error.message+' You can keep editing; the saved account (or cluster default) will be used until memberships are checked.';accountRetry.hidden=false;}
   finally{accountSelect.disabled=false;updateStepStates();}
  }

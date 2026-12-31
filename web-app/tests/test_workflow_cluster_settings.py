@@ -14,14 +14,13 @@ from unittest.mock import patch
 
 from slurmy_web import workflows
 from slurmy import generate
-from slurmy_archives import tptp_relative, browse_cluster_tptp, tptp_collection_root, TPTP_DEFAULT_ROOT
+from slurmy_archives import tptp_relative, tptp_collection_root, TPTP_DEFAULT_ROOT
 
 
 class ClusterSettingsTests(unittest.TestCase):
     def test_batch_suggestion_uses_selected_global_host_without_workflow_host_field(self):
         from slurmy_web.app import create_app
-        with patch.object(workflows,'migrate_user_runs'):
-            client=create_app().test_client()
+        client=create_app().test_client()
         with client.session_transaction() as session:session['csrf']='test'
         for query,payload,expected in [({'host':'testclusterGeoff'},{},'testclusterGeoff'),
                                        ({},{'host':'another-host'},'another-host'),
@@ -131,8 +130,7 @@ class ClusterSettingsTests(unittest.TestCase):
 
     def test_thread_validation_checks_nodes_and_reports_errors(self):
         from slurmy_web.app import create_app
-        with patch.object(workflows, 'migrate_user_runs'):
-            app = create_app()
+        app = create_app()
         client = app.test_client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
@@ -163,8 +161,6 @@ class ClusterSettingsTests(unittest.TestCase):
         for value in ('tptp://../secret', 'tptp://TPTP-v9.2.1/../secret', 'tptp://a\n'):
             with self.assertRaises(ValueError):
                 tptp_relative(value)
-        with self.assertRaises(ValueError):
-            browse_cluster_tptp('tptp://TPTP-v9.2.1/Problems/*', 'test-host')
 
     def test_shared_only_workflow_reservation_builds_and_axiom_version(self):
         with tempfile.TemporaryDirectory() as name:

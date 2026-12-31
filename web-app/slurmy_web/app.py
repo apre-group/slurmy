@@ -9,7 +9,6 @@ import szs
 from dataclasses import asdict
 from collections import Counter, defaultdict
 import base64
-import hashlib
 import csv
 import io
 import json
@@ -624,7 +623,7 @@ def task_rows(job,task_ids=None):
                    output=bool(result and result.archive))
 
 
-CALL_SORT_FIELDS = {'id', 'solver', 'problem', 'state', 'will_run', 'node', 'reason', 'cpu', 'wall', 'memory'}
+CALL_SORT_FIELDS = {'id', 'solver', 'state', 'cpu', 'wall', 'memory'}
 
 
 def sorted_call_rows(rows, field, direction):
@@ -636,57 +635,6 @@ def sorted_call_rows(rows, field, direction):
     present.sort(key=lambda row: (row[field].casefold() if isinstance(row[field], str) else row[field], row['id']),
                  reverse=direction == 'desc')
     return present + missing
-
-
-def task_page(job,page,per_page,field,direction,query='',outcomes=None,task_ids=None):
-    """Only build rich display rows for the page unless search/sort requires them."""
-    if field not in CALL_SORT_FIELDS or direction not in {'asc','desc'}:
-        abort(400,'Invalid solver-problem pair sort order.')
-    if task_ids is None:
-        if not hasattr(job,'_view_ids'):job._view_ids=sorted(set(job.tasks)|set(job.results))
-        ids=job._view_ids
-    else:ids=sorted(task_ids)
-    candidate=query.strip()
-    if len(candidate)==3 and szs.mnemonic(candidate)==candidate.upper():
-        answer=szs.canonical(candidate)
-        ids=[task_id for task_id in ids if szs.base(getattr(job.results.get(task_id),'szs_status',''))==answer or (task_id in job.results and (job.results[task_id].postprocess_status or job.results[task_id].postprocess_data.get('status')) == candidate)]
-        query=''
-    if outcomes:outcomes=set(outcomes)
-    if outcomes:
-        def matches_outcome(task_id):
-            result = job.results.get(task_id)
-            outcome = call_outcome(result)
-            if outcome in outcomes:
-                return True
-            if result and (result.postprocess_status or result.postprocess_data.get('status')):
-                return False
-            return outcome in {(szs.canonical(label) if source == 'solver' else label, source) for label, source in outcomes}
-        ids=[task_id for task_id in ids if matches_outcome(task_id)]
-    start=page*per_page;end=start+per_page
-    if query or field in {'state','will_run','node','reason'}:
-        # These fields include derived scheduler diagnostics. Searching all
-        # displayed fields or globally sorting diagnostics genuinely needs them.
-        rows=[row for row in task_rows(job,ids) if not query or query in ' '.join(str(v) for v in row.values()).lower()]
-        return sorted_call_rows(rows,field,direction)[start:end],len(rows)
-    if field=='id':
-        ordered=ids if direction=='asc' else list(reversed(ids))
-    else:
-        def value(task_id):
-            definition=job.tasks.get(task_id);result=job.results.get(task_id)
-            if field in {'solver','problem'}:return getattr(definition,field,'')
-            if field=='cpu':return result.cpu_seconds if result else None
-            if field=='memory':return result.max_memory_kib*1024 if result and result.max_memory_kib is not None else None
-            if result:return result.wall_seconds
-            progress=job.call_progress.get(task_id) or job.progress.get(task_id//job.batch_size)
-            if progress and progress.task_id==task_id and progress.state=='running':
-                return next(task_rows(job,[task_id]))['wall']
-            return None
-        keys={task_id:value(task_id) for task_id in ids}
-        present=[task_id for task_id in ids if keys[task_id] is not None and keys[task_id]!='']
-        missing=[task_id for task_id in ids if keys[task_id] is None or keys[task_id]=='']
-        present.sort(key=lambda task_id:(keys[task_id].casefold() if isinstance(keys[task_id],str) else keys[task_id],task_id),reverse=direction=='desc')
-        ordered=present+missing
-    return list(task_rows(job,ordered[start:end])),len(ids)
 
 
 def call_page_args(default_sort='id'):
@@ -701,7 +649,6 @@ def call_page_args(default_sort='id'):
 
 
 def create_app():
-    workflows.migrate_user_runs()
     app = Flask(__name__)
     app.request_class = SlurmyRequest
     startup_web_version = web_version()
@@ -754,11 +701,12 @@ def create_app():
     def error(exc):
         if isinstance(exc, HTTPException):
             code, message = exc.code, exc.description
-        elif isinstance(exc, (ValueError, OSError, RuntimeError, KeyError, TypeError)):
+        elif isinstance(exc, (ValueError, OSError, RuntimeError)):
             code, message = 400, str(exc)
         else:
-            app.logger.exception('Request failed')
-            code, message = 500, 'Unexpected error. See web-app/.state/server.log.'
+            # A mistake in Slurmy, not in what the user asked for.
+            app.logger.error('%s %s failed', request.method, request.path, exc_info=exc)
+            code, message = 500, f'Unexpected error in Slurmy ({type(exc).__name__}: {exc}). The details are in web-app/.state/server.log.'
         if request.path.startswith('/api/'):
             return jsonify(error=slurmy_paths.contract_text(str(message))), code
         selected_host = (request.args.get('host') or 'local') if 'host' in request.args else site_config.ssh_host()
@@ -979,10 +927,6 @@ def create_app():
 
     def directory():
         requested = current_workflow_directory(request.args.get('directory'))
-        if requested:
-            old = workflows.path_at(requested, workflows.BASE)
-            if old.parent == workflows.LEGACY_RUNS and (workflows.USER_RUNS / old.name).is_dir():
-                requested = str(workflows.USER_RUNS / old.name)
         path = workflows.existing(requested, 'directory').resolve()
         allowed = [REPO / 'workflows/example-workflows', workflows.USER_RUNS]
         if not any(path.is_relative_to(root.resolve()) and path != root.resolve() for root in allowed):
@@ -1080,16 +1024,6 @@ def create_app():
                 cluster_cache.pop(next(iter(cluster_cache)))
         return jsonify(value)
 
-    @app.get('/api/cluster/node')
-    def cluster_node_jobs():
-        if host()=='local':return jsonify(node=__import__('platform').node(),partition='local',updated=time.time(),jobs=[])
-        partition = request.args.get('partition') or site_config.get('partition')
-        node = request.args.get('node', '')
-        value = app.config.get('CLUSTER_NODE_COLLECTOR', fetch_status)(
-            host(), partition, node=node)
-        return jsonify(node=node, partition=partition, updated=value['updated'],
-                       jobs=[job for job in value['jobs'] if job['state'].upper().startswith(('RUNNING', 'COMPLETING'))])
-
     @app.get('/jobs/<job_id>')
     def job_page(job_id):
         if submitted := prepared_jobs.started_as(STATE, host(), safe_job(job_id)):
@@ -1115,10 +1049,6 @@ def create_app():
                          directory=str(path.resolve()), created=created_label(path)) for path in workflows.workflow_folders(root)]
         return page('experiments.html', user_workflows=entries(workflows.USER_RUNS),
                     example_workflows=entries(REPO / 'workflows/example-workflows'))
-
-    @app.get('/experiments')
-    def legacy_experiments():
-        return redirect(url_for('workflow_list', host=host()))
 
     def workflow_counts(path):
         """Solver and problem counts from the saved workflow files, without touching the cluster."""
@@ -1391,21 +1321,8 @@ def create_app():
     @app.get('/api/jobs/<job_id>')
     def job_data(job_id):
         job = job_snapshot(job_id, retry_now=request.args.get('fresh') == '1')
-        query = request.args.get('q', '').lower()
-        outcomes = request.args.getlist('outcome')
-        origins = request.args.getlist('origin')
-        if outcomes and not origins:
-            origins = [''] * len(outcomes)
-        if len(outcomes) != len(origins) or any(
-            not label or len(label) > 100 or len(source) > 40
-            for label, source in zip(outcomes, origins)
-        ):
-            abort(400, 'Invalid outcome filter.')
-        selected_outcomes = set(zip(outcomes, origins))
-        page_number,per_page,sort,direction=call_page_args()
-        rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
-        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},following=following(job),tasks=rows,matched=matched, refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
+        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},following=following(job), refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
                        view=saved_view_settings(job), archived=job_id in archived_jobs(host()),
                        git_versions=job.metadata.get('git_versions') or [], **job_dimensions(job))
 
@@ -1783,7 +1700,6 @@ def create_app():
         problems = matrix['problems']
         if order == 'name':
             problems = sorted(problems, key=lambda path: (problem_name(path).casefold(), path))
-        all_problems = len(problems)
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
         problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
@@ -2019,7 +1935,7 @@ def create_app():
         path = definition.problem
         ids=[task_id for task_id,definition in job.tasks.items() if definition.problem==path]
         page_number,per_page,sort,direction=call_page_args('wall')
-        rows,matched=task_page(job,page_number,per_page,sort,direction,task_ids=ids)
+        rows=sorted_call_rows(list(task_rows(job,ids)),sort,direction)
         key=(host(),job_id,path)
         cached=problem_text_cache.get(key)
         if job_id.startswith(prepared_jobs.START):
@@ -2030,7 +1946,7 @@ def create_app():
             content,truncated=app.config.get('COLLECTOR',RemoteCollector)(host(),10).fetch_problem_text(job_id,path)
             problem_text_cache[key]=(time.monotonic(),content,truncated)
             if len(problem_text_cache)>32:problem_text_cache.pop(next(iter(problem_text_cache)))
-        return jsonify(problem=problem_path(problem_source(definition)),text=content,truncated=truncated,total=job.task_count,percent=job.percent,tasks=rows,matched=matched, refresh=g.snapshot_refresh)
+        return jsonify(problem=problem_path(problem_source(definition)),text=content,truncated=truncated,total=job.task_count,percent=job.percent,tasks=rows[page_number*per_page:(page_number+1)*per_page],matched=len(rows), refresh=g.snapshot_refresh)
 
     @app.post('/api/validate-path')
     def validate_path():
@@ -2088,18 +2004,6 @@ def create_app():
         return jsonify(workflows.validate_solver_command(data.get('command'), data.get('directory'),
                                                          data.get('build_on_cluster') is True, host()))
 
-    @app.post('/api/validate-solver-cores')
-    def validate_solver_cores():
-        from check_threads import check_cores
-        data = request.get_json() or {}
-        requested = data.get('cores')
-        if isinstance(requested, bool) or not str(requested).isdecimal() or int(requested) < 1:
-            raise ValueError('Physical cores must be a positive whole number.')
-        selected_host = str(data.get('host') or host())
-        selected_partition = str(data.get('partition') or '')
-        supported = check_cores(selected_host, selected_partition, int(requested))
-        return jsonify(max_cores=supported)
-
     @app.get('/api/slurm-accounts')
     def slurm_accounts():
         from .accounts import memberships
@@ -2121,13 +2025,6 @@ def create_app():
         from slurmy_archives import browse_cluster_paths
         data=request.get_json() or {}
         return jsonify(browse_cluster_paths(data.get('directory') or '', workflows.alias(data.get('host') or host())))
-
-    @app.post('/api/browse-tptp')
-    def browse_tptp():
-        from slurmy_archives import browse_cluster_tptp
-        data = request.get_json() or {}
-        selected_host = workflows.alias(data.get('host') or host())
-        return jsonify(browse_cluster_tptp(data.get('directory') or 'tptp://', selected_host))
 
     @app.post('/api/browse-path')
     def browse_path():

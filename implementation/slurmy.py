@@ -18,12 +18,11 @@ import random
 import re
 import shlex
 import shutil
-import sys
 import tarfile
 import szs
 from typing import Sequence
 from version import version
-from slurmy_archives import expand_axiom_pattern, expand_axiom_source, tptp_collection_root, TPTP_DEFAULT_ROOT, TPTP_ROOT
+from slurmy_archives import expand_axiom_source, tptp_collection_root, TPTP_DEFAULT_ROOT, TPTP_ROOT
 
 COLUMNS = ("solver_name", "command", "solver_directory", "problem", "wc_limit", "cpu_limit", "mem_limit", "cores",
            "threads_per_core", "cpus", "exclusive_cpu", "exclusive_node", "omit_cpu_limit", "omit_wc_limit", "omit_mem_limit", "environment", "postprocessor_mode", "postprocessor_directory", "postprocessor_command", "postprocessor_timeout")

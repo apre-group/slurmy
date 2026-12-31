@@ -61,41 +61,26 @@ def tptp_relative(pattern: str) -> str:
     return relative
 
 
-def remote_tptp(host: str, relative: str, browse: bool = False, grouped: bool = False, axioms: bool = False):
+def remote_tptp(host: str, relative: str, grouped: bool = False, axioms: bool = False):
     script = r'''import base64, glob, json, os, sys
 root = sys.argv[1]
 relative = '' if sys.argv[2] == '-' else base64.b64decode(sys.argv[2]).decode()
 mode = sys.argv[3]
 def contained(path):
     return os.path.realpath(path).startswith(os.path.realpath(root) + '/')
-if mode == 'browse':
-    path = os.path.join(root, relative)
-    if not (os.path.realpath(path) == os.path.realpath(root) or contained(path)) or not os.path.isdir(path):
-        raise SystemExit('TPTP directory is missing or outside ' + root + '.')
-    entries = []
-    for entry in os.scandir(path):
-        if entry.name.startswith('.') or not contained(entry.path): continue
-        directory = entry.is_dir()
-        if directory or entry.is_file():
-            entries.append(dict(name=entry.name, path='tptp://' + os.path.relpath(entry.path, root), directory=directory))
-    entries.sort(key=lambda item: (not item['directory'], item['name'].casefold()))
-    current = 'tptp://' + relative
-    parent = 'tptp://' + (os.path.dirname(relative) if relative else '')
-    print(json.dumps(dict(directory=current, parent=parent, items=entries[:1000], truncated=len(entries)>1000)))
-else:
-    patterns = json.loads(relative) if mode in {'globs','axiom_globs'} else [relative]
-    axiom_mode = mode in {'axioms','axiom_globs'}
-    matches = {}
-    for pattern in patterns:
-        files = []
-        for path in sorted(glob.iglob(os.path.join(root, pattern), recursive=True)):
-            rel = os.path.relpath(path, root).split(os.sep)
-            if len(rel) >= 3 and rel[1] == ('Axioms' if axiom_mode else 'Problems') and os.path.isfile(path) and contained(path):
-                files.append(path)
-        matches[pattern] = files
-        if mode not in {'globs','axiom_globs'}:
-            for path in files: sys.stdout.buffer.write(path.encode() + b'\0')
-    if mode in {'globs','axiom_globs'}: print(json.dumps(matches))
+patterns = json.loads(relative) if mode in {'globs','axiom_globs'} else [relative]
+axiom_mode = mode in {'axioms','axiom_globs'}
+matches = {}
+for pattern in patterns:
+    files = []
+    for path in sorted(glob.iglob(os.path.join(root, pattern), recursive=True)):
+        rel = os.path.relpath(path, root).split(os.sep)
+        if len(rel) >= 3 and rel[1] == ('Axioms' if axiom_mode else 'Problems') and os.path.isfile(path) and contained(path):
+            files.append(path)
+    matches[pattern] = files
+    if mode not in {'globs','axiom_globs'}:
+        for path in files: sys.stdout.buffer.write(path.encode() + b'\0')
+if mode in {'globs','axiom_globs'}: print(json.dumps(matches))
 '''
     if host == 'local':
         from local_backend import settings
@@ -103,7 +88,7 @@ else:
         if not local_root.is_dir():
             raise ValueError('Local TPTP directory is missing. Set it under Connection on the Local Status page, or browse local problem/axiom files.')
         arguments = ['python3','-',str(local_root),base64.b64encode(relative.encode()).decode() or '-',
-                     'browse' if browse else ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob']
+                     ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob']
         result = subprocess.run(arguments,input=script.encode(),capture_output=True,timeout=120)
         if result.returncode:raise ValueError(result.stderr.decode(errors='replace').strip())
         return result.stdout
@@ -112,20 +97,13 @@ else:
     try:
         result = subprocess.run(['ssh', *connection_options(), '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', host,
                                  'python3', '-', TPTP_ROOT, base64.b64encode(relative.encode()).decode() or '-',
-                                 'browse' if browse else ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob'],
+                                 ('axiom_globs' if grouped else 'axioms') if axioms else 'globs' if grouped else 'glob'],
                                 input=script.encode(), capture_output=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f'Could not access cluster TPTP collection: {error}') from error
     if result.returncode:
         raise ValueError(result.stderr.decode(errors='replace').strip() or 'Could not access cluster TPTP collection.')
     return result.stdout
-
-
-def browse_cluster_tptp(pattern: str, host: str) -> dict:
-    relative = tptp_relative(pattern)
-    if any(char in relative for char in '*?['):
-        raise ValueError('Browse a directory; add a glob after selecting it.')
-    return json.loads(remote_tptp(host, relative, browse=True))
 
 
 def expand_cluster_tptp(pattern: str, host: str) -> list[str]:

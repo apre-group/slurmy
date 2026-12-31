@@ -23,7 +23,7 @@ class BatchInspectorTests(unittest.TestCase):
         snapshot=ClusterSnapshot('testcluster','/home/test','example',time.time(),[job])
         cache=Mock();cache.get.return_value=snapshot;cache.peek.return_value=snapshot
         cache.status.return_value=dict(stale=stale,updated=snapshot.fetched_epoch)
-        with patch.object(web,'SnapshotCache',return_value=cache),patch.object(web.workflows,'migrate_user_runs'):
+        with patch.object(web,'SnapshotCache',return_value=cache):
             app=web.create_app()
         app.config['COLLECTOR']=Mock(side_effect=AssertionError('Inspector must reuse the snapshot'))
         return app.test_client()

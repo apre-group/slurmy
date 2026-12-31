@@ -2,7 +2,6 @@
 """Regenerate workflow files from a text-only workflow.json definition."""
 import argparse
 import json
-import os
 from pathlib import Path
 import sys
 

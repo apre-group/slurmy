@@ -2,8 +2,6 @@
 import _bootstrap  # noqa: F401
 import csv
 import io
-from pathlib import Path
-import subprocess
 import unittest
 from slurmy_web.app import task_rows
 from slurmy_web.monitor import JobSnapshot, ResultRecord, TaskDefinition, SlurmRecord, parse_csv_results, parse_slurm_lines
@@ -56,9 +54,3 @@ class ExecutionPlacementTests(unittest.TestCase):
         self.assertEqual((result.node,result.slurm_id),('node-1','100_0'))
         stream=io.StringIO();csv.writer(stream).writerow(fields[:21])
         self.assertEqual(parse_csv_results(stream.getvalue())[0].node,'')
-
-    def test_finished_placement_is_shown_as_history_without_a_live_cluster_link(self):
-        source=(Path(__file__).parents[1]/'slurmy_web/static/app.js').read_text()
-        function=source[source.index('function taskPlacement('):source.index('async function fetchJob(')]
-        script="const assert=require('assert');const link=()=>{throw Error('Historical placement must not link to running tasks')};"+function+"assert.equal(taskPlacement({finished:true,node:'node-1',slurm_id:'100_0'},'job'),'node-1 · 100_0');"
-        subprocess.run(['node','-e',script],check=True,capture_output=True,text=True)

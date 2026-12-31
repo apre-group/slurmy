@@ -23,7 +23,7 @@ class PreparedBatchTests(unittest.TestCase):
         self.manifest.write_text(''.join(json.dumps(dict(task_id=i,solver='A' if i%2 else 'B',problem=f'/Problems/P_{i}^1.p',command='./solver {{problem}}'))+'\n' for i in range(4)))
         (self.workflow/'submit.sh').touch()
         prepared_batches._read.cache_clear()
-        with patch.object(workflows,'USER_RUNS',self.root),patch.object(workflows,'migrate_user_runs'):
+        with patch.object(workflows,'USER_RUNS',self.root):
             self.app=create_app()
         self.client=self.app.test_client()
         patcher=patch.object(workflows,'USER_RUNS',self.root);patcher.start();self.addCleanup(patcher.stop)

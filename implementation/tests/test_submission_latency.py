@@ -53,7 +53,8 @@ class SubmissionLatencyTests(unittest.TestCase):
                 expand_cluster_tptp_many(patterns,'testcluster')
 
     def test_connection_sockets_are_private_and_unsafe_directories_are_rejected(self):
-        with tempfile.TemporaryDirectory() as folder,patch('ssh_transport.tempfile.gettempdir',return_value=folder):
+        # A short path: the names of sockets have a maximum length.
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder,patch('ssh_transport.tempfile.gettempdir',return_value=folder):
             options=connection_options()
             self.assertIn('ControlMaster=auto',options)
             directory=Path(folder)/f'slurmy-ssh-{os.getuid()}'

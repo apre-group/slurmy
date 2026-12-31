@@ -23,8 +23,7 @@ class WorkflowAuditTests(unittest.TestCase):
         # The browser submits editable fields, not internal creation metadata.
         data.pop('_created_at')
         workflows.rename_and_save(data, self.directory)
-        with patch.object(workflows, 'migrate_user_runs'):
-            client = create_app().test_client()
+        client = create_app().test_client()
         expected = datetime.fromtimestamp(1600000000).astimezone().strftime('%Y-%m-%d %H:%M')
         for route in ['/workflows', '/workflow']:
             response = client.get(route, query_string={'directory': str(self.directory)})

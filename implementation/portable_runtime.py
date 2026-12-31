@@ -1,17 +1,14 @@
 """POSIX local supervisor and pair publication for macOS (also testable on Linux)."""
 from __future__ import annotations
 import csv
-import io
 import json
 import math
 import os
 from pathlib import Path
 import platform
-import resource
 import shlex
 import signal
 import subprocess
-import sys
 import tarfile
 import tempfile
 import threading

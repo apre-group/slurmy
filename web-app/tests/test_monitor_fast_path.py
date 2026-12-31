@@ -63,7 +63,8 @@ class MonitorFastPathTests(unittest.TestCase):
             self.assertNotIn(b'RESULTS_JSONL',process.stdout);self.assertNotIn(b'RESULTS_TSV',process.stdout)
             self.assertFalse((root/'archive-scans').exists())
 
-    def test_transport_decompresses_and_rejects_incomplete_responses(self):
+    @patch('slurmy_web.monitor.shutil.which', return_value='/usr/bin/ssh')
+    def test_transport_decompresses_and_rejects_incomplete_responses(self, _which):
         # Build the timestamp separately so Python does not treat it as octal.
         payload=b'REMOTE_HOME\0/jobs\0DETAIL\0selected\0JOB\0selected\0'+b'10\0SQUEUE\0\0SACCT\0\0'
         with patch('slurmy_web.monitor.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout=gzip.compress(payload),stderr=b'')) as run:
@@ -115,7 +116,8 @@ class MonitorFastPathTests(unittest.TestCase):
                 RemoteCollector('test', 10).fetch_batch_log('job', '../../secret')
             self.assertEqual(run.call_count, 1)
 
-    def test_remote_collection_has_an_enforced_time_budget(self):
+    @patch('slurmy_web.monitor.shutil.which', return_value='/usr/bin/ssh')
+    def test_remote_collection_has_an_enforced_time_budget(self, _which):
         with patch('slurmy_web.monitor.subprocess.run', return_value=SimpleNamespace(returncode=124, stdout=b'', stderr=b'')) as run:
             with self.assertRaisesRegex(RuntimeError, 'remote time budget'):
                 RemoteCollector('test', 10).fetch('job')

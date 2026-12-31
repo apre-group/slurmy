@@ -11,8 +11,7 @@ from slurmy_web import app as app_module, workflows
 
 class CopySolverMenuTests(unittest.TestCase):
     def test_workflows_are_in_the_order_of_the_workflows_page(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(workflows, 'USER_RUNS', Path(folder)), \
-                patch.object(workflows, 'migrate_user_runs'):
+        with tempfile.TemporaryDirectory() as folder, patch.object(workflows, 'USER_RUNS', Path(folder)):
             for name in ('zeta', 'Beta_run', 'alpha'):
                 (Path(folder) / name).mkdir(); (Path(folder) / name / 'Makefile').write_text('')
             client = app_module.create_app().test_client()

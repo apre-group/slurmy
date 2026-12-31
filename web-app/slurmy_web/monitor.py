@@ -14,7 +14,6 @@ import gzip
 from dataclasses import dataclass, field
 import io
 import json
-import os
 from pathlib import Path, PurePosixPath
 import re
 import shlex
@@ -457,7 +456,7 @@ __SZS_AWK__
     fi
 done
 
-if queue_snapshot=$(squeue -r -h -u "$USER" -o '%i|%F|%K|%T|%M|%L|%j|%Z|%R|%V|%S' 2>/dev/null); then
+if queue_snapshot=$(squeue -r -h -u "${USER:-$(id -un)}" -o '%i|%F|%K|%T|%M|%L|%j|%Z|%R|%V|%S' 2>/dev/null); then
     printf 'QUEUE_AVAILABLE\0true\0SQUEUE\0'
     printf '%s\n' "$queue_snapshot" | awk -F '|' -v prefix="$BASE/" 'index($8, prefix) == 1'
 else
@@ -500,7 +499,7 @@ REMOTE_ACTIVITY_SCRIPT = r'''
 set -u
 BASE="$HOME/slurmy/jobs"
 queue_available=false
-if queue=$(squeue -h -r -u "$USER" -o '%Z' 2>/dev/null); then queue_available=true; else queue=; fi
+if queue=$(squeue -h -r -u "${USER:-$(id -un)}" -o '%Z' 2>/dev/null); then queue_available=true; else queue=; fi
 printf '{"queue_available":%s,"jobs":[' "$queue_available"
 separator=
 for job in "$@"; do

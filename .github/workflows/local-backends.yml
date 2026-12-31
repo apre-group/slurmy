@@ -1,10 +1,35 @@
-name: Local backends
+name: Tests
 on:
   push:
   pull_request:
 permissions:
   contents: read
 jobs:
+  # All the tests, with the oldest Python that Slurmy supports and a recent one.
+  all:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt
+      - name: Implementation
+        working-directory: implementation
+        run: python -m unittest discover -s tests -t .
+      - name: Web app
+        if: always()
+        working-directory: web-app
+        run: python -m unittest discover -s tests -t .
+  # What runs on the user's own computer, also on macOS.
   native:
     strategy:
       fail-fast: false

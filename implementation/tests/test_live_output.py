@@ -1,5 +1,5 @@
 """Exercise generated workers with the real runsolver, including stream timing."""
-import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _bootstrap
 import csv
 import os
 from pathlib import Path
@@ -26,6 +26,7 @@ class LiveOutputTests(unittest.TestCase):
         root = Path(temporary.name)
         runtime = root/'runtime'; runtime.mkdir()
         binary = Path(__file__).parent.parent/'build/runsolver/runsolver'
+        if not _bootstrap.runs(binary): self.skipTest('The bundled runsolver does not run on this computer')
         shutil.copy2(binary, runtime/'runsolver')
         problem = root/problem_name; problem.touch()
         row = dict(solver_name='test',command=command,solver_directory=str(runtime),

@@ -2,7 +2,7 @@
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from slurmy_web.cluster import parse_status
 
@@ -47,10 +47,8 @@ METADATA
 
 class ClusterStatusTests(unittest.TestCase):
     def test_cluster_api_defaults_to_cpu_amd_and_honors_explicit_filter(self):
-        from slurmy_web import workflows
         from slurmy_web.app import create_app
-        with patch.object(workflows, 'migrate_user_runs'):
-            app = create_app()
+        app = create_app()
         collector = Mock(side_effect=lambda host, partition: parse_status(host, partition, snapshot()))
         app.config['CLUSTER_COLLECTOR'] = collector
         client = app.test_client()

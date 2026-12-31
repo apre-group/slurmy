@@ -109,7 +109,7 @@ class SnapshotCacheTests(unittest.TestCase):
         incremental = JobSnapshot('job', '/jobs/job', 1, results={1: ResultRecord(1, True, 'ok')})
         first = ClusterSnapshot('testcluster', '/jobs', 'job', 100, [original])
         second = ClusterSnapshot('testcluster', '/jobs', 'job', 120, [incremental])
-        with patch.object(web.workflows, 'migrate_user_runs'), \
+        with \
              patch.object(web, 'RemoteCollector') as factory:
             factory.return_value.fetch.side_effect = [first, second]
             app = web.create_app()
@@ -119,7 +119,7 @@ class SnapshotCacheTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json['total'], 10001)
             self.assertEqual(response.json['completed'], 2)
-            self.assertEqual([task['problem'] for task in response.json['tasks']], ['a.p', 'b.p'])
+            self.assertEqual([client.get(f'/api/jobs/job/tasks/{task}').json['problem'] for task in (0, 1)], ['a.p', 'b.p'])
             self.assertEqual(factory.return_value.fetch.call_args.args, ('job', 40))
             self.assertEqual(response.json['refresh']['updated'], 120)
 
@@ -156,7 +156,7 @@ class SnapshotCacheTests(unittest.TestCase):
         from slurmy_web import app as web
         from slurmy_web.monitor import ClusterSnapshot
         snapshot = ClusterSnapshot('testcluster', '/jobs', '', time.time(), [])
-        with patch.object(web.workflows, 'migrate_user_runs'), \
+        with \
              patch.object(web, 'RemoteCollector') as collector:
             collector.return_value.fetch.return_value = snapshot
             app = web.create_app()

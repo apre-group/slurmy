@@ -1,6 +1,6 @@
 """StarExec's dirname(problem) convention works without editing the wrapper."""
 import _bootstrap  # noqa: F401
-import json,os,subprocess,tempfile,unittest
+import json,subprocess,tempfile,unittest
 from pathlib import Path
 from problem_axioms import prepare
 

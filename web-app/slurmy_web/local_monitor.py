@@ -1,7 +1,6 @@
 """Expose local executions through the same job/result views as cluster jobs."""
 import csv
 import json
-from pathlib import Path
 import time
 from datetime import datetime
 from local_backend import jobs, job_path, read_json, alive, root

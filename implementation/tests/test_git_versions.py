@@ -1,6 +1,5 @@
 """Jobs record the git commit of solvers, problems and axioms that are in clones."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-import os
 from pathlib import Path
 import shutil
 import subprocess

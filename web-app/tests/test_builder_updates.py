@@ -1,6 +1,5 @@
 """Workflow defaults, copying source globs, and remote axiom validation."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -20,7 +19,7 @@ class BuilderUpdateTests(unittest.TestCase):
         (self.workflow/'Makefile').write_text('')
         for name,value in [('USER_RUNS',self.root),('BASE',self.root)]:
             p=patch.object(workflows,name,value);p.start();self.addCleanup(p.stop)
-        with patch.object(workflows,'migrate_user_runs'):self.client=create_app().test_client()
+        self.client=create_app().test_client()
         with self.client.session_transaction() as session:session['csrf']='test'
 
     def test_new_editor_has_implicit_solver_mode_and_default_fifty(self):

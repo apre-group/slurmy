@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from slurmy_web.app import call_outcome, history_outcomes, outcome_breakdown, task_page, create_app
+from slurmy_web.app import call_outcome, history_outcomes, outcome_breakdown, task_rows, create_app
 from slurmy_web.monitor import (JobSnapshot, parse_csv_results, parse_jsonl_results,
                                summarize_results, parse_summary, REMOTE_SNAPSHOT_SCRIPT)
 
@@ -54,8 +54,8 @@ class PostprocessResultsTests(unittest.TestCase):
             self.assertEqual(call_outcome(result),(status,'solver'))
             self.assertEqual(result.status,'ok')
             self.assertEqual(result.szs_status,'')
-            rows,count=task_page(job,0,100,'state','asc',outcomes={(status,'solver')})
-            self.assertEqual(count,1);self.assertEqual(rows[0]['state'],status)
+            rows=list(task_rows(job))
+            self.assertEqual(rows[0]['state'],status)
             self.assertEqual(rows[0]['postprocess_data']['proof size'],12)
             self.assertEqual(rows[0]['postprocess_return_code'],'124')
             self.assertEqual(rows[0]['postprocess_error'],'Postprocessor timed out')
