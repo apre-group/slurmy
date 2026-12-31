@@ -611,7 +611,9 @@ background image and effects. Themes are saved in your browser.
 
 Slurmy is released under the [MIT License](LICENSE). The bundled third-party
 software (runsolver, the example solvers, Font Awesome, three.js) keeps its own
-licence.
+licence. The TU Wien, dataLAB, FORSYTE and APRe logos on the About page belong to
+their organizations and are not covered by the MIT License; the TU Wien and
+dataLAB logos are used with permission.
 
 </blockquote>
 </details>
