@@ -26,6 +26,7 @@ def batch_summaries(job, allocations, page, per_page):
     groups, estimated = batch_members(job)
     ids = sorted(groups)
     rows = []
+    after = dict(enumerate(job.metadata.get('batch_dependencies') or []))
     for batch in ids[page * per_page:(page + 1) * per_page]:
         members = groups[batch]
         finished = sum(bool(job.results.get(task) and job.results[task].complete) for task in members)
@@ -53,6 +54,6 @@ def batch_summaries(job, allocations, page, per_page):
         started = timestamp('start') if not record or record.state.upper() != 'PENDING' else None
         solvers = sorted({job.tasks[task].solver for task in members if task in job.tasks})
         rows.append(dict(id=batch, total=len(members), finished=finished, state=state,
-                         solvers=solvers, scheduled=scheduled, started=started, slurm_id=record.display_id if record else '',
-                         node=record.location if record and record.state.upper() in {'RUNNING', 'COMPLETING'} else ''))
+                         solvers=solvers, after=after.get(batch, []), scheduled=scheduled, started=started, slurm_id=record.display_id if record else '',
+                         node=record.location if record and record.state.upper() in {'RUNNING', 'COMPLETING'} and record.location != 'None' else ''))
     return dict(batches=rows, total=len(ids), membership_estimated=estimated)

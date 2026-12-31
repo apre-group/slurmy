@@ -466,13 +466,22 @@ def submission_phase(log):
     return phase
 
 
+def prepared_outcome(directory):
+    """What Prepare only made, for the title of the progress window."""
+    try:
+        count = len(json.loads((directory / 'submit.sh.files/metadata.json').read_text(encoding='utf-8'))['planned_batch_tasks'])
+    except (OSError, ValueError, KeyError, TypeError):
+        count = 0
+    return (f"Prepared {count:,} batch{'' if count == 1 else 'es'}." if count else 'Preparation finished.') + ' No job was created.'
+
+
 def unfinished_call(job, task_id, progress, batch_records=None):
     """Explain a missing result using this solver-problem pair's actual SLURM batch."""
     if job.submission_state == 'stopped':
         return 'stopped', 'After resume', 'This job was stopped. Resume it to run this unfinished solver-problem pair.', ''
     if job.metadata.get('backend')=='local':
         if job.controller_state=='active':
-            return ('running','Now','Running on this computer.','') if progress and progress.state in {'running','postprocessing'} else ('queued','Yes','Waiting for local CPU and memory capacity, or for the preceding pair in its batch.','')
+            return ('running','Now','Running on this computer.','') if progress and progress.state in {'running','postprocessing'} else ('queued','Yes','Waiting for local CPU and memory capacity, or for the pairs whose results it uses.','')
         return 'not running','After resume','Resume this local job to retry unfinished solver-problem pairs.',''
     batch_id = job.task_batches.get(task_id)
     if batch_id is None and progress:
@@ -495,7 +504,12 @@ def unfinished_call(job, task_id, progress, batch_records=None):
             if progress and progress.state == 'running':
                 return 'running', 'Running', f'Solver-problem pair started in SLURM batch {batch_id}; no result saved yet.', log
             return 'batch starting', 'Yes', f'SLURM batch {batch_id} is {code.lower()}, but this solver-problem pair has not recorded a start yet.{suffix}', log
-        return 'queued', 'Yes', f'SLURM batch {batch_id} is {code.lower()}: {record.location}.{suffix}', log
+        sources = (job.metadata.get('batch_dependencies') or {}) and job.metadata['batch_dependencies'][batch_id]
+        if sources and 'Dependency' in record.location:
+            return 'queued', 'Yes', f"SLURM batch {batch_id} uses results of batch{'es' if len(sources) > 1 else ''} {', '.join(map(str, sources))}, and starts after {'them' if len(sources) > 1 else 'it'}.", log
+        # SLURM's reason is None until its scheduler has looked at a new batch, or at one that has just been released.
+        waiting = '' if record.location.strip('()') in {'', 'None'} else ': ' + record.location
+        return 'queued', 'Yes', f'SLURM batch {batch_id} is {code.lower()}{waiting}.{suffix}', log
     if record:
         code = record.state.upper().split()[0].rstrip('+')
         label = {'COMPLETED': 'result missing', 'TIMEOUT': 'batch timed out',
@@ -2661,7 +2675,10 @@ def create_app():
                   'delete': 'Stop and delete job', 'cancel': 'Cancel SLURM task'}.get(op['label'])
                  or submission_phase(content))
         if op.get('operation_host')=='local':phase=phase.replace('SLURM','local')
-        return jsonify(**op, log=content, phase='Automatically resuming idle job' if op.get('automatic') else phase)
+        outcome = None
+        if op['label'] in {'prepare SLURM submission', 'prepare local batches'} and op['state'] == 'done':
+            outcome = prepared_outcome(Path(op['operation_cwd']))
+        return jsonify(**op, outcome=outcome, log=content, phase='Automatically resuming idle job' if op.get('automatic') else phase)
 
     @app.get('/api/workflow/active-operation')
     def active_workflow_operation():

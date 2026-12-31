@@ -11,6 +11,7 @@ flock -n 9 || { echo 'Another controller is already submitting this Slurmy job.'
 SUBMISSION_PHASE='initializing committed inputs'
 finish_submit() {
     local rc=$?
+    rm -f -- "${ACTIVE_FILE:-}"
     if (( rc != 0 && rc != 75 )); then
         printf 'Submission controller failed during %s (exit %s; %s batches accepted). See preceding output for the cause.\n' "$SUBMISSION_PHASE" "$rc" "${submitted:-0}" >&2
     fi
@@ -170,6 +171,7 @@ csv_row batch_id concurrent_calls reserved_cores memory_mib wall_seconds exclusi
 next_batch=0
 for plan in plans/batch_*.sh; do
     unset TASK_THREADS_PER_CORE MAX_THREADS_PER_CORE
+    DEPENDS_ON=()
     source "$plan"
     MAX_THREADS_PER_CORE=${MAX_THREADS_PER_CORE:-1}
     (( MAX_THREADS_PER_CORE >= 1 && MAX_THREADS_PER_CORE <= THREADS_PER_CORE )) || {
@@ -229,6 +231,7 @@ for plan in plans/batch_*.sh; do
             printf 'BATCH_ID=%s\nPARALLEL=%s\nEXCLUSIVE_CPU=%s\nEXCLUSIVE_NODE=%s\nMAX_CORES=%s\nMAX_CPUS=%s\nMAX_THREADS_PER_CORE=%s\nMEMORY_MIB=%s\nWALL_SECONDS=%s\n' \
                 "$next_batch" "$parallel" "$EXCLUSIVE_CPU" "$EXCLUSIVE_NODE" "$MAX_CORES" "$MAX_CPUS" "$MAX_THREADS_PER_CORE" "$((parallel * SLOT_MEMORY))" "$wall"
             printf 'RESERVED_CORES=%s\n' "$((parallel * SLOT_CORES))"
+            if (( ${#DEPENDS_ON[@]} )); then printf 'DEPENDS_ON=('; printf ' %q' "${DEPENDS_ON[@]}"; printf ' )\n'; fi
         } > "$file"
         next_batch=$((next_batch + 1))
     done
@@ -368,6 +371,32 @@ if 'array_task_id' not in fields:
         writer.writeheader();writer.writerows(rows)
     os.replace(temporary,path)
 PY
+# Batches that use results of earlier batches (DEPENDS_ON) wait in SLURM until those have ended. Only batches that
+# are still queued or running need waiting for; the queue is read once per wave, and what this wave submits is added.
+ACTIVE_FILE=$(mktemp)
+ACTIVE_READ=0
+read_active() {
+    while (( ! ACTIVE_READ )); do
+        if python3 "$JOB_DIR/submit_coordinator.py" active "$SLURMY_JOB_ID" >> "$ACTIVE_FILE"; then ACTIVE_READ=1; return; fi
+        echo 'Submission waiting: cannot read the SLURM queue, which orders the batches that use the results of others'
+        if [[ ${SLURMY_MANAGED_CONTROLLER:-0} == 1 ]]; then exit 75; fi
+        [[ ! -f .stopped ]] || { echo 'Submission stopped before the next batch.' >&2; exit 1; }
+        sleep 5
+    done
+}
+batch_dependency() {
+    python3 - "$ACTIVE_FILE" "$@" <<'PY'
+import csv,sys
+active=set(open(sys.argv[1]).read().split());latest={}
+with open('submission.csv',newline='') as stream:
+    for row in csv.DictReader(stream):
+        latest[int(row['batch_id'])]=row['slurm_job_id']+'_'+(row.get('array_task_id') or '0')
+missing=[batch for batch in sys.argv[2:] if int(batch) not in latest]
+if missing:raise SystemExit('Batches '+', '.join(missing)+' must be submitted before the batches that use their results.')
+waiting=[latest[int(batch)] for batch in sys.argv[2:] if latest[int(batch)] in active]
+print('afterany:'+':'.join(waiting) if waiting else '')
+PY
+}
 GROUP_IDS=()
 GROUP_OPTIONS=()
 GROUP_SIGNATURE=
@@ -439,6 +468,7 @@ PY
             row_batch=$((first+index))
             if (( row_batch >= submitted )); then submitted=$((submitted+1)); fi
             echo "Batch $row_batch: SLURM ${id}_$index ($submitted/$next_batch accepted)"
+            echo "${id}_$index" >> "$ACTIVE_FILE"
         done
         OUTSTANDING_IDS+=("$id")
         printf 'submitting %s %s\n' "$submitted" "$next_batch" > submission.state
@@ -447,6 +477,7 @@ PY
 }
 for batch in batches/batch_*.sh; do
     SUBMISSION_PHASE="submitting ${batch##*/}"
+    DEPENDS_ON=()
     source "$batch"
     [[ ! -f .stopped ]] || { echo 'Submission stopped before the next batch.' >&2; exit 1; }
     if (( BATCH_ID < submitted )) && [[ ! ${RESUME_WANTED[$BATCH_ID]:-} ]]; then continue; fi
@@ -474,6 +505,14 @@ for batch in batches/batch_*.sh; do
             --sockets-per-node="$((PARALLEL * MAX_CPUS))")
     fi
     if (( EXCLUSIVE_NODE )); then OPTIONS+=(--exclusive); fi
+    if (( ${#DEPENDS_ON[@]} )); then
+        for needed in "${DEPENDS_ON[@]}"; do
+            if [[ " ${GROUP_IDS[*]:-} " == *" $needed "* ]]; then submit_group; break; fi
+        done
+        read_active
+        DEPENDENCY=$(batch_dependency "${DEPENDS_ON[@]}")
+        if [[ -n "$DEPENDENCY" ]]; then OPTIONS+=(--dependency="$DEPENDENCY"); fi
+    fi
     public="calls=$TOTAL_CALLS:batches=$next_batch:cores=$MAX_CORES:isolation=$ISOLATION"
     printf -v signature '%q ' "${OPTIONS[@]}" "$public"
     if (( ${#GROUP_IDS[@]} )) && { [[ "$signature" != "$GROUP_SIGNATURE" ]] || (( BATCH_ID != GROUP_IDS[${#GROUP_IDS[@]}-1]+1 || ${#GROUP_IDS[@]} >= MAX_ARRAY_TASKS )); }; then

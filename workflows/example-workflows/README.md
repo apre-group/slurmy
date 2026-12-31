@@ -68,8 +68,8 @@ The other examples run prebuilt solvers and build nothing.
 invocation contains `{{stdout(*)}}`, so Slurmy makes a copy of it for each of the
 other solvers, `PyCheck---0.1-E---3.5` and `PyCheck---0.1-Vampire---5.1.1`. In each
 copy, `{{stdout(*)}}` becomes the path of the file with that solver's output for the
-same problem. Slurmy puts the pairs that belong together in the same batch, and runs
-E or Vampire first. See
+same problem. PyCheck uses one core and the provers eight, so PyCheck has batches of its
+own, which start after the batches with the proofs that they check. See
 [One Solver for Several Others](../../implementation/README.md#one-solver-for-several-others)
 for lists of solvers and longer chains. PyCheck is a Python program, so the compute
 node needs `python3`.

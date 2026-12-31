@@ -2,8 +2,9 @@
 
 NAME is another solver of the same workflow, and its results are those for the same problem. When the
 workflow is prepared, substitute() turns the placeholders into quoted shell variables, and link() finds the
-pairs they refer to; such pairs run in the same batch, in the order in which they need each other. Just before a
-pair starts, resolve() reads the results of the pairs it refers to and gives the values of its variables.
+pairs they refer to; such pairs run in the same batch, in the order in which they need each other, or in a later
+batch if their core settings differ. Just before a pair starts, resolve() reads the results of the pairs it refers
+to and gives the values of its variables.
 
 A solver can also be written once for several others: NAME is then * for every solver that uses no other's results,
 [A,B] for those named, and V-* or V-[A,B] for the copies of the solver V, which itself is written that way. copies()
@@ -16,11 +17,13 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import shlex
 import sys
 import tarfile
+import time
 
 REFERENCE = re.compile(r'\{\{\s*([a-z_]+)\((.*?)\)\s*\}\}')
 _FIELD = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]{0,127}')
@@ -90,8 +93,8 @@ def substitute(command):
 
 
 _MANY = re.compile(r'(?:(.+)-)?(?:\*|\[(.*)\])', re.S)
-_SETTINGS = ('cores', 'threads_per_core', 'cpus', 'exclusive_cpu', 'exclusive_node')
 MAXIMUM_NAME = 80
+WAIT_SECONDS = int(os.environ.get('SLURMY_WAIT_SECONDS') or 20)
 
 
 def many(name):
@@ -109,7 +112,7 @@ def many(name):
 
 def copies(rows):
     """ROWS (solvers, in the order of the workflow) with each one that is written for several solvers replaced by its
-    copies: V-A, V-B, etc. A copy has the core settings of the solver that it is for, as they share a batch."""
+    copies: V-A, V-B, etc."""
     names = [str(row.get('solver_name') or '').strip() for row in rows]
     wanted = [[(reference, many(reference['solver'])) for reference in references(row.get('command'))] for row in rows]
     repeated = {index: [found for _, found in items if found] for index, items in enumerate(wanted) if any(found for _, found in items)}
@@ -174,9 +177,7 @@ def copies(rows):
                     return match[0]
                 target = (label(source(found[0], index)) + '-' if found[0] else '') + other
                 return '{{' + reference['kind'] + '(' + target + (',' + reference['field'] if reference['field'] else '') + ')}}'
-            original = rows[names.index(other)]
-            copy = {**rows[index], 'solver_name': f'{start}-{other}', 'command': REFERENCE.sub(one, rows[index]['command']),
-                    **{key: original[key] for key in _SETTINGS if key in original}}
+            copy = {**rows[index], 'solver_name': f'{start}-{other}', 'command': REFERENCE.sub(one, rows[index]['command'])}
             if len(copy['solver_name']) > MAXIMUM_NAME:
                 raise ValueError(f"The name {copy['solver_name']} has more than {MAXIMUM_NAME} characters. Use shorter solver names.")
             made[index][other] = copy
@@ -194,21 +195,23 @@ def copies(rows):
     return result
 
 
-_SAME = (('cores', 'physical cores'), ('threads_per_core', 'threads per core'), ('cpus', 'CPU sockets'),
-         ('exclusive_cpu', 'dedicated CPU sockets'), ('exclusive_node', 'dedicated node'))
+_ALLOCATION = ('cores', 'threads_per_core', 'cpus', 'exclusive_cpu', 'exclusive_node')
 
 
 def link(tasks):
     """Give each task that refers to other solvers its "inputs", with the pairs they come from. Returns the groups of
-    linked tasks, each in an order in which they can run."""
+    linked tasks that run in one batch, each in an order in which they can run, and the stage of every linked task.
+
+    Linked tasks with the same core settings share a batch. A task that needs the results of one with other settings
+    runs in a later stage: in a batch of its own kind, which waits for the batches of the earlier stages it needs."""
     asked = [(task, references(task['command'])) for task in tasks]
     if not any(found for _, found in asked):
-        return []
+        return [], {}
     solvers, pairs = {}, {}
     for task in tasks:
         solvers.setdefault(task['solver'], task)
         pairs.setdefault((task['solver'], task['problem'], task['remote_problem']), []).append(task)
-    needs = {}
+    needs, users = {}, {}
     for task, found in asked:
         for reference in found:
             name, solver = reference['solver'], task['solver']
@@ -224,39 +227,44 @@ def link(tasks):
             if len(sources) != 1:
                 raise ValueError(f'The command of {solver} refers to {name}, but {name} runs '
                                  + ('more than once' if sources else 'not') + f" on the problem {Path(task['problem']).name}.")
-            source = sources[0]
-            different = [label for key, label in _SAME if source[key] != task[key]]
-            if different:
-                raise ValueError(f'{solver} uses the results of {name}, so both must have the same settings for: ' + ', '.join(different) + '.')
-            task.setdefault('inputs', []).append(dict(reference, task=source['task_id']))
-            needs.setdefault(task['task_id'], set()).add(source['task_id'])
-    by_id = {task['task_id']: task for task in tasks}
-    linked = {}
+            source = sources[0]['task_id']
+            task.setdefault('inputs', []).append(dict(reference, task=source))
+            needs.setdefault(task['task_id'], set()).add(source)
+            users.setdefault(source, set()).add(task['task_id'])
+    by_id = {task['task_id']: task for task in tasks if task['task_id'] in needs or task['task_id'] in users}
+    # In an order in which they can run, with the stage of each.
+    waiting = {task_id: len(needs.get(task_id, ())) for task_id in by_id}
+    ready, ordered, stages = [task_id for task_id in by_id if not waiting[task_id]], [], {}
+    allocation = {task_id: tuple(task[key] for key in _ALLOCATION) for task_id, task in by_id.items()}
+    for task_id in ready:  # Grows while it is read.
+        stages[task_id] = max((stages[source] + (allocation[source] != allocation[task_id]) for source in needs.get(task_id, ())), default=0)
+        ordered.append(task_id)
+        for user in sorted(users.get(task_id, ())):
+            waiting[user] -= 1
+            if not waiting[user]:
+                ready.append(user)
+    if len(ordered) < len(by_id):
+        raise ValueError("These solvers wait for each other's results in a circle: "
+                         + ', '.join(dict.fromkeys(by_id[task_id]['solver'] for task_id in by_id if task_id not in stages)) + '.')
+    together = {}
     for task_id, sources in needs.items():
         for source in sources:
-            linked.setdefault(task_id, set()).add(source)
-            linked.setdefault(source, set()).add(task_id)
-    groups, seen = [], set()
-    for task in tasks:
-        if task['task_id'] not in linked or task['task_id'] in seen:
+            if stages[source] == stages[task_id] and allocation[source] == allocation[task_id]:
+                together.setdefault(task_id, set()).add(source)
+                together.setdefault(source, set()).add(task_id)
+    place, groups, seen = {task_id: index for index, task_id in enumerate(ordered)}, [], set()
+    for task_id in by_id:
+        if task_id not in together or task_id in seen:
             continue
-        members, waiting = [], [task['task_id']]
-        while waiting:
-            current = waiting.pop()
+        members, following = [], [task_id]
+        while following:
+            current = following.pop()
             if current not in seen:
                 seen.add(current)
                 members.append(current)
-                waiting.extend(linked[current] - seen)
-        ordered, remaining = [], sorted(members)
-        while remaining:
-            ready = next((member for member in remaining if not needs.get(member, set()) - set(ordered)), None)
-            if ready is None:
-                raise ValueError("These solvers wait for each other's results in a circle: "
-                                 + ', '.join(dict.fromkeys(by_id[member]['solver'] for member in remaining)) + '.')
-            ordered.append(ready)
-            remaining.remove(ready)
-        groups.append([by_id[member] for member in ordered])
-    return groups
+                following.extend(together[current] - seen)
+        groups.append([by_id[member] for member in sorted(members, key=place.get)])
+    return groups, stages
 
 
 def by_dependency(names, uses):
@@ -306,12 +314,24 @@ def resolve(job, batch_id, folder, inputs):
     for index, item in enumerate(inputs, 1):
         task = int(item['task'])
         if task not in rows:
-            result = job / 'results' / f'batch_{int(batch_id):06d}_task_{task:09d}.csv'
-            try:
-                with result.open(newline='', encoding='utf-8', errors='replace') as stream:
-                    rows[task] = next(csv.DictReader(stream), None)
-            except OSError:
-                rows[task] = None
+            # A pair in an earlier batch ("batch") has just finished on another node, so a shared filesystem may
+            # take a moment to show its result here.
+            source, patience = int(item.get('batch', batch_id)), WAIT_SECONDS if int(item.get('batch', batch_id)) != int(batch_id) else 0
+            result, deadline = job / 'results' / f'batch_{source:06d}_task_{task:09d}.csv', time.monotonic() + patience
+            while True:
+                try:
+                    with result.open(newline='', encoding='utf-8', errors='replace') as stream:
+                        rows[task] = next(csv.DictReader(stream), None)
+                    break
+                except OSError:
+                    rows[task] = None
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(1)
+                    try:
+                        os.listdir(result.parent)
+                    except OSError:
+                        pass
             if not rows[task] or rows[task].get('complete') != 'true':
                 raise NotReady(f"{item['solver']} has no complete result for this problem yet, so this pair cannot run. Resume the job to run both.")
         name = variable(index, item)

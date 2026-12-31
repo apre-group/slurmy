@@ -162,6 +162,20 @@ def main() -> int:
     if sys.argv[1:]==['capabilities']:
         print('slurmy-arrays-v1')
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == 'active':
+        # The SLURM tasks of one job that are still queued or running, for the batches that wait for them.
+        if not JOB_ID.fullmatch(sys.argv[2]):
+            raise SystemExit("Invalid Slurmy job ID")
+        user = os.environ.get("USER") or command(["id", "-un"]).stdout.strip()
+        result = command(["squeue", "-h", "-r", "-u", user, "-o", "%i|%Z"])
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "squeue failed")
+        directory = str(Path.home() / "slurmy/jobs" / sys.argv[2])
+        for line in result.stdout.splitlines():
+            identifier, _, folder = line.partition('|')
+            if folder == directory:
+                print(identifier)
+        return 0
     if len(sys.argv) < 3 or sys.argv[1] not in {"attempt", "release"}:
         raise SystemExit("usage: submit_coordinator.py attempt|release JOB_ID [MAX_OUTSTANDING -- sbatch options]")
     action, job_id = sys.argv[1:3]

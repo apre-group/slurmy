@@ -79,11 +79,11 @@ class LocalBackendTests(unittest.TestCase):
         self.assertEqual({path.name:path.read_bytes() for path in dated.iterdir()},before)
         self.assertEqual(download.list_jobs(host='local')[0].id,identifier)
 
-    def linked_workflow(self):
+    def linked_workflow(self,**checker_settings):
         # The checker, listed first, reads the status and the output of the prover for the same problem.
         self.solver.write_text('#!/bin/sh\necho "% SZS status Theorem"\necho "% SZS output start Proof"\necho "step for $1"\necho "% SZS output end Proof"\n')
         checker=self.runtime/'checker';checker.write_text('#!/bin/sh\n[ "$1$2$3" = TheoremProof ] && grep -q "step for $5" "$4" && echo "% SZS status Success"\n');checker.chmod(0o755)
-        rows=[dict(solver_name=name,solver_directory=str(self.runtime),command=command,problem=str(self.problem),cores=1,threads_per_core=1,wc_limit=5,cpu_limit=5,mem_limit='64MiB',cpus='auto',exclusive_cpu='false',exclusive_node='false')
+        rows=[{**dict(solver_name=name,solver_directory=str(self.runtime),command=command,problem=str(self.problem),cores=1,threads_per_core=1,wc_limit=5,cpu_limit=5,mem_limit='64MiB',cpus='auto',exclusive_cpu='false',exclusive_node='false'),**(checker_settings if name=='Checker' else {})}
               for name,command in [('Checker','./checker {{data(E---3.2,status)}} {{data(E---3.2,output)}} {{data(E---3.2,none)}} {{stdout(E---3.2)}} {{problem}}'),('E---3.2','./solver {{problem}}')]]
         (self.workflow/'solver-problem-pairs.csv').write_text(workflows.csv_text(rows))
 
@@ -91,6 +91,14 @@ class LocalBackendTests(unittest.TestCase):
         self.linked_workflow()
         identifier=self.run_job();self.wait_state(identifier,{'done','incomplete'})
         job=collect(identifier).find_job(identifier)
+        self.assertEqual({task:result.szs_status for task,result in job.results.items()},{0:'Success',1:'Theorem'},job.controller_log)
+
+    def test_a_batch_waits_for_the_batch_whose_results_it_uses(self):
+        self.linked_workflow(exclusive_cpu='true') # Other core settings, so another batch.
+        self.solver.write_text(self.solver.read_text().replace('#!/bin/sh','#!/bin/sh\nsleep 1',1))
+        identifier=self.run_job();self.wait_state(identifier,{'done','incomplete'})
+        job=collect(identifier).find_job(identifier)
+        self.assertEqual((job.metadata['planned_batch_tasks'],job.metadata['batch_dependencies']),([[1],[0]],[[],[0]]))
         self.assertEqual({task:result.szs_status for task,result in job.results.items()},{0:'Success',1:'Theorem'},job.controller_log)
 
     def test_a_solver_uses_the_results_of_another_with_the_mac_runner(self):

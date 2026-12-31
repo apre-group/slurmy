@@ -433,14 +433,15 @@ def saved_selections(data):
 
 
 def linked_solvers(rows):
-    """The groups of ROWS (as indexes) whose commands use each other's results. The rows are solvers, or pairs when
-    they have a problem. An impossible combination is a ValueError."""
-    groups = solver_inputs.link([dict(
+    """The groups of ROWS (as indexes) that share a batch because their commands use each other's results, and the
+    stage of each row: those in later stages wait for others with different core settings. The rows are solvers, or
+    pairs when they have a problem. An impossible combination is a ValueError."""
+    groups, stages = solver_inputs.link([dict(
         task_id=index, solver=str(row.get('solver_name') or ''), command=row.get('command') or '', problem=str(row.get('problem') or ''),
         remote_problem=False, cores=str(row.get('cores') or 1), threads_per_core=str(row.get('threads_per_core') or 1), cpus='',
         exclusive_cpu=str(row.get('exclusive_cpu') or False).lower(), exclusive_node=str(row.get('exclusive_node') or False).lower())
         for index, row in enumerate(rows)])
-    return [[task['task_id'] for task in group] for group in groups]
+    return [[task['task_id'] for task in group] for group in groups], stages
 
 
 def specification(data, destination_override=None, progress=None):

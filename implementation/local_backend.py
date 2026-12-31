@@ -393,6 +393,9 @@ def worker(identifier):
                              memory=max(math.ceil(rows[t]['mem_limit']/2**20) or settings()['memory_mib'] for t in ids))
                       for i,ids in enumerate(metadata['planned_batch_tasks'])}
             attempted=set();finished=set()
+            # A batch that uses results of earlier ones waits until those have ended, as on the cluster.
+            needed=dict(enumerate(metadata.get('batch_dependencies') or []))
+            def ended(bid):return bid not in children and (bid in attempted or all(t in finished for t in metadata['planned_batch_tasks'][bid]))
             while True:
                 stopping=stopping or (job/'stop-requested').exists()
                 for bid,(process,started) in list(children.items()):
@@ -420,6 +423,7 @@ def worker(identifier):
                     limits=settings();groups=cpu_groups();available=[key for key in groups if groups[key][0] not in used][:max(0,limits['max_cores']-len(used))]
                     if not stopping:
                         for bid in pending:
+                            if not all(ended(other) for other in needed.get(bid,())):continue
                             request=requests[bid]
                             if running>=limits['max_parallel_batches']:break
                             if len(available)<request['reserved'] or memory+request['memory']>limits['memory_mib']:continue

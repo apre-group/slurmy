@@ -1,5 +1,6 @@
 """Regression checks for job action coordination, without contacting SLURM."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,15 @@ class JobOperationTests(unittest.TestCase):
         self.assertIn('--debug',run.call_args.args[0])
         operation=self.client.get('/api/operations/'+response.json['id']).json
         self.assertEqual(operation['phase'],'Download details for debugging')
+
+    def test_prepare_only_says_that_no_job_was_created(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory=Path(temporary)
+            self.assertEqual(web.prepared_outcome(directory),'Preparation finished. No job was created.')
+            (directory/'submit.sh.files').mkdir()
+            for plan,text in [([[0]],'Prepared 1 batch.'),([[0],[1],[2]],'Prepared 3 batches.')]:
+                (directory/'submit.sh.files/metadata.json').write_text(json.dumps(dict(planned_batch_tasks=plan)))
+                self.assertEqual(web.prepared_outcome(directory),text+' No job was created.')
 
     def test_starexec_download_uses_new_format_and_does_not_block_stop(self):
         response=self.action('sync_starexec')

@@ -53,11 +53,11 @@ assert.deepEqual(rename('GDV','G2').slice(1),['./l {{stdout(G2-*)}} {{stdout(E)}
 
     def test_groups_and_mistakes(self):
         solver = lambda name, command, **extra: dict(solver_name=name, command=command, **extra)
-        self.assertEqual(workflows.linked_solvers([solver('B', './b {{stdout(A)}}'), solver('C', './c'), solver('A', './a')]), [[2, 0]])
+        self.assertEqual(workflows.linked_solvers([solver('B', './b {{stdout(A)}}'), solver('C', './c'), solver('A', './a')]), ([[2, 0]], {0: 0, 2: 0}))
         with self.assertRaisesRegex(ValueError, 'does not have'):
             workflows.linked_solvers([solver('B', './b {{stdout(A)}}')])
-        with self.assertRaisesRegex(ValueError, 'physical cores'):
-            workflows.linked_solvers([solver('B', './b {{stdout(A)}}', cores=2), solver('A', './a')])
+        # With other core settings it has later batches of its own.
+        self.assertEqual(workflows.linked_solvers([solver('B', './b {{stdout(A)}}', cores=2), solver('A', './a')]), ([], {0: 1, 1: 0}))
 
 
 if __name__ == '__main__':

@@ -174,9 +174,11 @@ still tends to keep a solver's pairs together, but its final partial batch can
 be filled by another compatible solver. Ordering controls which compatible rows
 fill batches first; it does not introduce extra configuration boundaries.
 
-Pairs linked by `{{stdout(SOLVER)}}` and the like are the exception: they are placed
-in one batch, in the order in which they need each other's results, and such a group
-is never split, even if it is larger than the batch size.
+Pairs linked by `{{stdout(SOLVER)}}` and the like are the exception. Those with the
+same allocation settings are placed in one batch, in the order in which they need each
+other's results, and such a group is never split, even if it is larger than the batch
+size. With different settings, the pairs that use results are placed in later batches,
+in the order of the batches that they need.
 
 For a dispatched job, expand **Batches** on its job page, then expand a batch to
 see its solver-problem pairs in execution order, statuses, and output links. The
@@ -785,8 +787,12 @@ environment variables, limiter or postprocessor commands.
 
 For each problem, SOLVER and its postprocessor finish before the solver that uses them
 starts, which then always runs, whatever SOLVER found. It has its own limits, measured
-times and results. Both must have the same core, thread and dedicated CPU/node
-settings, because they run in the same batch. A solver can use several others, and
+times and results. If both have the same core, thread and dedicated CPU/node settings,
+they run in the same batch. Otherwise the solver that uses the results has batches of
+its own, so that a prover with eight cores and a proof checker with one never reserve
+cores that they do not use. SLURM holds such a batch until the batches that it needs
+have ended (`--dependency=afterany`). **Batches** on the job page says which they are,
+and **Prepare only** shows the plan before anything is submitted. A solver can use several others, and
 chains are possible, but not circles; the order of the solvers in the workflow does not
 matter. If SOLVER was interrupted, the solver that uses it does not start, and
 **Resume** runs both. Only stdout, stderr and postprocessor data are available, not
@@ -816,8 +822,8 @@ makes `GDV-E---3.5` and `GDV-Vampire---5.1.1`, and then `LambdaPi-GDV-E---3.5` a
 `LambdaPi-GDV-Vampire---5.1.1`. A further solver would use `LambdaPi-*`, or
 `LambdaPi-GDV-*`. Within one copy, all such placeholders mean the same solver, so
 `{{stdout(GDV-*)}} {{stdout(*)}}` gives it GDV's output and the proof that GDV
-checked. If a command has several lists, they must be the same. Each copy has the core,
-thread and dedicated CPU/node settings of the solver that it is for, and its own limits.
+checked. If a command has several lists, they must be the same. All copies have the
+settings and limits of the solver as it was written.
 
 `solvers.csv` has the solver as it was written, so the copies follow when solvers are
 added or removed. `solver-problem-pairs.csv` has the copies. In such a workflow the

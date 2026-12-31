@@ -36,6 +36,16 @@ class PostprocessResultsTests(unittest.TestCase):
         state,_,reason,_=unfinished_call(job,0,SimpleNamespace(state='postprocessing'),{0:record})
         self.assertEqual(state,'postprocessing');self.assertIn('solver finished',reason)
 
+    def test_a_waiting_batch_says_what_it_waits_for(self):
+        from types import SimpleNamespace
+        from slurmy_web.app import unfinished_call
+        job=JobSnapshot('job','/jobs/job',0,metadata=dict(task_count=3,batch_dependencies=[[],[],[0,1]]));job.task_batches={0:0,2:2}
+        def reason(task,location):
+            return unfinished_call(job,task,None,{task:SimpleNamespace(source='queue',state='PENDING',array_job_id='123',array_task_id='0',location=location)})[2]
+        self.assertEqual(reason(2,'(Dependency)'),'SLURM batch 2 uses results of batches 0, 1, and starts after them.')
+        self.assertEqual(reason(2,'None'),'SLURM batch 2 is pending.')
+        self.assertEqual(reason(0,'(Resources)'),'SLURM batch 0 is pending: (Resources).')
+
     def test_custom_smt_status_survives_table_chart_cube_and_error(self):
         for status in ['sat','unsat','SAT','custom <result>, "quoted"','line\nbreak\tstatus']:
             result=parse_csv_results(csv_text(row(status)))[0]

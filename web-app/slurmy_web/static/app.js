@@ -273,9 +273,10 @@ function updateOperationLog(value){
 async function watchOperation(id){
   clearTimeout(operationTimer);currentOperationId=id;operationVisibility();sessionStorage.setItem('slurmy-operation',id);
   try{
-    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',`${op.phase} · ${op.state}`);updateOperationLog(shortLogPaths(op.log||'Starting…'));
+    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',op.outcome||`${op.phase} · ${op.state}`);updateOperationLog(shortLogPaths(op.log||'Starting…'));
     const match=op.log.match(/Slurmy job ID: ([A-Za-z0-9._-]+)/);
     $('#submitted-link')?.remove();
+    if(op.outcome&&window.SlurmyBatches){const node=link('View prepared batches →','#job-batches');node.id='submitted-link';node.addEventListener('click',event=>{event.preventDefault();operationHidden=true;sessionStorage.setItem('slurmy-operation-hidden',id);operationVisibility();window.SlurmyBatches.show();});$('#operation').append(node);}
     if(match&&['prepare and dispatch SLURM job','dispatch prepared SLURM job'].includes(op.label)){announceJob(match[1],op.requested_name);if($('#jobs-body'))renderJobs();const node=link('View submitted job →','/jobs/'+encodeURIComponent(match[1])+'?'+params({}));node.id='submitted-link';$('#operation').append(node);refresh();}
     if(op.scope===host+':'+document.body.dataset.job){jobAction=op.state==='running'?op.label:null;jobActionControls();}
     if(op.state==='running'){text('#show-operation',page==='workflow'?'View submission progress':'View progress');lockWorkflowActions(true);operationTimer=setTimeout(()=>watchOperation(id),1500);}

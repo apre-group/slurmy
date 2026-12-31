@@ -54,6 +54,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
    for(const batch of data.batches){
     const details=el('details',undefined,'batch-inspector'),summary=el('summary'),content=el('div');details.id=`job-batch-${batch.id}`;
     const title=el('span',`Batch ${batch.id}`),progress=el('span',prepared?`${batch.total} solver-problem pairs · Prepared`:`${batch.finished} / ${batch.total} finished${batch.state==='Finished'?'':' · '+batch.state}`,'muted');summary.append(title,progress);
+    if(batch.after?.length)progress.append(` · uses results of batch${batch.after.length===1?'':'es'} ${batch.after.slice(0,8).join(', ')}${batch.after.length>8?', …':''}`);
     const timings=el('span',undefined,'batch-timings');
     const formatTime=value=>value?value.replace('T',' '):'Not recorded';
     const scheduled=el('span',`Scheduled: ${formatTime(batch.scheduled)}`);scheduled.title=host==='local'?'Time this local job was dispatched.':'Time SLURM accepted this batch (Submit time). SSH timestamps are in cluster time; REST timestamps include their UTC offset.';
@@ -76,11 +77,15 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
   if(location.hash!=='#job-batches')return;
   const requested=new URLSearchParams(location.search).get('batch');
   if(requested!==null&&/^\d+$/.test(requested)){focusBatch=Number(requested);expanded.set(focusBatch,0);}
+  show();
+ }
+ function show(){
+  for(let outer=panel.parentElement?.closest('details');outer;outer=outer.parentElement?.closest('details'))outer.open=true;
   const alreadyOpen=panel.open;panel.open=true;
   if(alreadyOpen)loadList();
   panel.scrollIntoView({behavior:'smooth',block:'start'});
  }
  window.addEventListener('hashchange',openLinkedBatches);
  openLinkedBatches();
- window.SlurmyBatches={refresh:loadList};
+ window.SlurmyBatches={refresh:loadList,show};
 }

@@ -423,7 +423,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     capture_combined = '--solver-data' in words and '{{solver_log}}' in limiter
     limiter_path = path_at(words[0], limiter_file.parent)
     try:
-        groups = solver_inputs.link(tasks)
+        groups, stages = solver_inputs.link(tasks)
     except ValueError as error:
         raise SlurmyError(str(error)) from error
     roots = [build.root for build in builds]
@@ -469,22 +469,38 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
     allocation_fields = ('cores', 'threads_per_core', 'cpus', 'exclusive_cpu', 'exclusive_node')
     open_batches = {}
     group_of = {task['task_id']: group for group in groups for task in group}
+    batch_of = {}
+    def earlier(task):
+        """The batches that a task, or the group it is in, needs results from."""
+        return sorted({batch_of[item['task']] for member in group_of.get(task['task_id'], [task])
+                       for item in member.get('inputs', ()) if item['task'] in batch_of})
+    # Stage by stage, so that every batch comes after those whose results it needs.
+    for stage in range(max(stages.values(), default=0) + 1):
+        staged = [task for task in tasks if stages.get(task['task_id'], 0) == stage]
+        if stage:  # Pairs that need the same batches are put together, so that a batch waits for few others.
+            staged.sort(key=earlier)
+        for task in staged:
+            if 'batch_id' in task:
+                continue  # Placed together with a pair it is linked to.
+            # Pairs that use each other's results, with the same core settings, run in one batch, in the order of their results.
+            together = group_of.get(task['task_id'], [task])
+            # Solver identity and per-pair limits do not change the allocation:
+            # pairs run sequentially, each with its own command and limiter settings.
+            key = (stage, *(task[field] for field in allocation_fields))
+            batch_id = open_batches.get(key)
+            if batch_id is None or len(batches[batch_id]) + len(together) > max(batch_size, len(together)):
+                batch_id = len(batches)
+                batches.append([])
+                open_batches[key] = batch_id
+            for member in together:
+                batches[batch_id].append(member)
+                member['batch_id'] = batch_of[member['task_id']] = batch_id
     for task in tasks:
-        if 'batch_id' in task:
-            continue  # Placed together with a pair it is linked to.
-        # Pairs that use each other's results run in one batch, in the order of their results.
-        together = group_of.get(task['task_id'], [task])
-        # Solver identity and per-pair limits do not change the allocation:
-        # pairs run sequentially, each with its own command and limiter settings.
-        key = tuple(task[field] for field in allocation_fields)
-        batch_id = open_batches.get(key)
-        if batch_id is None or len(batches[batch_id]) + len(together) > max(batch_size, len(together)):
-            batch_id = len(batches)
-            batches.append([])
-            open_batches[key] = batch_id
-        for member in together:
-            batches[batch_id].append(member)
-            member['batch_id'] = batch_id
+        for item in task.get('inputs', ()):
+            if batch_of[item['task']] != task['batch_id']:
+                item['batch'] = batch_of[item['task']]
+    # The earlier batches that each batch waits for.
+    dependencies = [sorted({item['batch'] for task in batch for item in task.get('inputs', ()) if 'batch' in item}) for batch in batches]
     output = jobpairs.parent / "submit.sh"
     assets = jobpairs.parent / "submit.sh.files"
     if output.exists() or assets.exists():
@@ -498,6 +514,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         metadata = {"slurmy_version": version(), "build_only": build_only, "workflow_directory": str(jobpairs.parent), "task_count": len(tasks), "batch_count": len(batches),
                     "batch_size": batch_size, "pair_order": pair_order, "local_calls_materialized": materialize_calls, "result_columns": RESULT_COLUMNS,
                     "planned_batch_tasks": [[t["task_id"] for t in batch] for batch in batches],
+                    **({"batch_dependencies": dependencies} if any(dependencies) else {}),
                     "batch_policy": "one solver-problem pair at a time per batch; all orderings group by matching core, socket, thread and sharing requests; batches may mix solver configurations",
                     "get_computer_info": get_computer_info,
                     "shared_axiom_root": shared_axioms,
@@ -599,6 +616,8 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
             config += f"BATCH_ID={i}\nEXCLUSIVE_CPU={int(any(t['exclusive_cpu'] for t in batch))}\nEXCLUSIVE_NODE={int(any(t['exclusive_node'] for t in batch))}\n"
             memory = 0 if any(t["mem_limit"] == 0 for t in batch) else len(batch) * (max(math.ceil(t["mem_limit"] / 2**20) for t in batch) + 128)
             config += f"MEMORY_MIB={memory}\n"
+            if dependencies[i]:
+                config += shell_array("DEPENDS_ON", dependencies[i])
             wall = 604800 if any(t["wc_limit"] == 0 for t in batch) else 60 + sum(t["wc_limit"] + (80 if get_computer_info else 30) + (t["postprocessor_timeout"]+5 if t["postprocessor_mode"]!="none" else 0) for t in batch)
             config += f"WALL_SECONDS={wall}\n"
             config += shell_array("TASK_THREADS_PER_CORE", [t["threads_per_core"] for t in batch])

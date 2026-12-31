@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 import solver_inputs
 from slurmy import COLUMNS, SlurmyError, generate
@@ -51,10 +52,10 @@ class CopyTests(unittest.TestCase):
                     self.assertEqual({row['solver_name']: row['command'] for row in solver_inputs.copies(rows)}, case['copies'])
                     self.assertEqual([row['solver_name'] for row in solver_inputs.copies(rows)], list(case['copies']))
 
-    def test_a_copy_has_the_core_settings_of_its_solver(self):
+    def test_copies_keep_their_own_settings(self):
         rows = [dict(solver_name='E', command='./e', cores='8', exclusive_cpu='true', wc_limit='60'), dict(solver_name='V', command='./v', cores='4', wc_limit='60'),
                 dict(solver_name='P', command='./p {{stdout(*)}}', cores='1', exclusive_cpu='false', wc_limit='30')]
-        self.assertEqual([(row['cores'], row.get('exclusive_cpu'), row['wc_limit']) for row in solver_inputs.copies(rows)[2:]], [('8', 'true', '30'), ('4', 'false', '30')])
+        self.assertEqual([(row['cores'], row.get('exclusive_cpu'), row['wc_limit']) for row in solver_inputs.copies(rows)[2:]], [('1', 'false', '30')] * 2)
         self.assertEqual(rows[2]['command'], './p {{stdout(*)}}')
 
     def test_long_names_and_lists_of_pairs(self):
@@ -107,13 +108,50 @@ class LinkedPairTests(unittest.TestCase):
         self.assertEqual(self.batches(self.prepare(solvers)), [[4, 2, 0], [5, 3, 1], [6], [7]])  # A group may exceed the batch size,
         self.assertEqual(self.batches(self.prepare(solvers, batch_size=4)), [[4, 2, 0], [5, 3, 1, 6], [7]])  # and is never split.
 
+    def plan(self, job):
+        metadata = json.loads((job / 'metadata.json').read_text())
+        rows = [json.loads(line) for line in (job / 'manifest.jsonl').read_text().splitlines()]
+        return [[f"{rows[task]['solver']}{Path(rows[task]['problem']).stem}" for task in batch] for batch in metadata['planned_batch_tasks']], metadata.get('batch_dependencies')
+
+    def test_a_solver_with_other_core_settings_has_later_batches(self):
+        big = dict(cores=2)
+        # P checks E and V, which have two cores each; Q has P's settings and needs P, so they share batches.
+        solvers = [('P-E', './p {{stdout(E)}}', {}), ('Q-E', './q {{stdout(P-E)}} {{stdout(E)}}', {}), ('E', './e', big), ('V', './v', big), ('P-V', './p {{stdout(V)}}', {})]
+        self.assertEqual(self.plan(self.prepare(solvers)), ([['EA'], ['EB'], ['VA'], ['VB'], ['P-EA', 'Q-EA'], ['P-EB', 'Q-EB'], ['P-VA'], ['P-VB']],
+                                                            [[], [], [], [], [0], [1], [2], [3]]))
+        self.assertEqual(self.plan(self.prepare(solvers, batch_size=2)), ([['EA', 'EB'], ['VA', 'VB'], ['P-EA', 'Q-EA'], ['P-EB', 'Q-EB'], ['P-VA', 'P-VB']], [[], [], [0], [0], [1]]))
+        job = self.prepare(solvers, batch_size=2)
+        self.assertIn('DEPENDS_ON=(\n  1\n)', (job / 'plans/batch_000004.sh').read_text())
+        self.assertNotIn('DEPENDS_ON', (job / 'plans/batch_000000.sh').read_text())
+        inputs = [json.loads(line).get('inputs') for line in (job / 'manifest.jsonl').read_text().splitlines()]
+        self.assertEqual([item.get('batch') for item in inputs[2]], [None, 0])  # Q-E on A: P-E is in its own batch, E in batch 0.
+
+    def test_settings_that_change_back_make_a_third_stage(self):
+        big = dict(cores=2)
+        solvers = [('A', './a', big), ('B', './b {{stdout(A)}}', {}), ('C', './c {{stdout(B)}} {{stdout(A)}}', big), ('D', './d', big)]
+        batches, dependencies = self.plan(self.prepare(solvers, problems=('A.p',), batch_size=9))
+        self.assertEqual((batches, dependencies), ([['AA', 'DA'], ['BA'], ['CA']], [[], [0], [0, 1]]))
+
+    def test_without_links_nothing_waits(self):
+        self.assertEqual(self.plan(self.prepare([('A', './a', {}), ('B', './b', dict(cores=2))])), ([['AA'], ['AB'], ['BA'], ['BB']], None))
+
+    def test_results_of_an_earlier_batch(self):
+        self.script('prove', 'echo "SZS status Theorem"; echo step 1')
+        self.script('check', 'cat "$2"; echo "SZS status $1"')
+        job = self.prepare([('P', './check {{data(E,status)}} {{stdout(E)}}', {}), ('E', './prove', dict(cores=2))], problems=('A.p',))
+        with unittest.mock.patch.dict(os.environ, SLURMY_WAIT_SECONDS='1'):
+            result, row = self.call(job, 0, 1)
+            self.assertIn('E has no complete result', result.stderr); self.assertIsNone(row)
+        self.call(job, 1, 0)
+        result, row = self.call(job, 0, 1)
+        self.assertEqual((row['complete'], json.loads(row['postprocess_data'])['status']), ('true', 'Theorem'), result.stderr)
+
     def test_impossible_links_are_refused(self):
         a = ('A', './a', {})
         for solvers, message in (
                 ([a, ('B', './b {{stdout(X)}}', {})], 'refers to the solver X, which'), ([a, ('B', './b {{stdout(a)}}', {})], 'Did you mean A'),
                 ([('A', './a {{stdout(A)}}', {})], 'its own results'), ([('A', './a {{stdout(B)}}', {}), ('B', './b {{stdout(A)}}', {})], 'in a circle: A, B'),
-                ([a, ('B', './b {{stdout(*)}}', {})], 'only for the solvers of a workflow'),
-                ([a, ('B', './b {{stdout(A)}}', dict(cores=2, threads_per_core=2))], 'physical cores, threads per core')):
+                ([a, ('B', './b {{stdout(*)}}', {})], 'only for the solvers of a workflow')):
             with self.subTest(message=message), self.assertRaisesRegex(SlurmyError, message):
                 self.prepare(solvers)
 

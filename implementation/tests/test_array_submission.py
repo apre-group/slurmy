@@ -31,7 +31,11 @@ if name=='scontrol':
  else:print('OverSubscribe=NO MaxTime=06:00:00')
 elif name=='sinfo':print('2 8 2 64000')
 elif name=='sacctmgr':print('tester|research||100|')
-elif name=='squeue':pass # Earlier arrays complete before the next queue check.
+elif name=='squeue':
+ # Earlier arrays complete before the next queue check, except those that a test keeps active.
+ if sys.argv[-1]=='%i|%Z':
+  if os.environ.get('TEST_QUEUE_FAILS'):sys.exit(1)
+  for identifier in os.environ.get('TEST_ACTIVE','').split():print(identifier+'|'+str(Path(os.environ['HOME'])/'slurmy/jobs/array-test'))
 elif name=='sbatch':
  path=Path(os.environ['HOME'])/'requests.json'
  rows=json.loads(path.read_text()) if path.exists() else []
@@ -65,6 +69,43 @@ elif name=='sbatch':
         self.assertEqual({r['slurm_job_id'] for r in rows},{'1001'})
         self.assertEqual((self.job/'submission.state').read_text(),'complete 6 6\n')
         self.assertEqual(json.loads((self.job/'metadata.json').read_text())['planned_batch_tasks'],[[i] for i in range(6)])
+
+    def dependent_job(self):
+        """Four batches with two cores, then a batch with one core for each of them, as when proofs are checked."""
+        self.setup_job(8)
+        metadata=json.loads((self.job/'metadata.json').read_text());metadata['batch_dependencies']=[[]]*4+[[0],[1],[2],[3]]
+        (self.job/'metadata.json').write_text(json.dumps(metadata))
+        for batch in range(4,8):
+            plan=self.job/f'plans/batch_{batch:06d}.sh'
+            plan.write_text(plan.read_text().replace('MAX_CORES=2','MAX_CORES=1').replace('TASK_CORES=(\n  2\n)','TASK_CORES=(\n  1\n)')+f'DEPENDS_ON=(\n  {batch-4}\n)\n')
+
+    def dependencies(self):
+        return [([option[8:] for option in request if option.startswith('--array=')][0],[option[13:] for option in request if option.startswith('--dependency=')]) for request in self.requests()]
+
+    def test_batches_that_use_results_wait_for_the_batches_they_need(self):
+        self.dependent_job();result=self.submit();self.assert_success(result)
+        self.assertEqual(self.dependencies(),[('0-3',[]),*[('0-0',[f'afterany:1001_{index}']) for index in range(4)]])
+        self.assertEqual((self.job/'submission.state').read_text(),'complete 8 8\n')
+        self.assertIn('--cpus-per-task=1',self.requests()[1])
+
+    def test_later_waves_wait_only_for_batches_that_are_still_active(self):
+        self.dependent_job()
+        first=self.submit(TEST_STOP_AFTER='1');self.assertNotEqual(first.returncode,0);(self.job/'.stopped').unlink()
+        self.assert_success(self.submit(resume=2,TEST_ACTIVE='1001_1 1001_3'))
+        self.assertEqual(self.dependencies(),[('0-3',[]),('0-0',[]),('0-0',['afterany:1001_1']),('0-0',[]),('0-0',['afterany:1001_3'])])
+
+    def test_resume_waits_for_the_new_run_of_a_batch(self):
+        self.dependent_job();self.assert_success(self.submit())
+        for task in [0,2,3,4,6,7]:(self.job/'results'/f'batch_{task:06d}_task_{task:09d}.csv').write_text(f'task_id,complete\n{task},true\n')
+        self.assert_success(self.submit(resume=1))
+        self.assertEqual(self.dependencies()[5:],[('0-0',[]),('0-0',['afterany:1006_0'])])
+        self.assertEqual([int(row['batch_id']) for row in self.ledger()[8:]],[1,5])
+
+    def test_an_unreadable_queue_pauses_the_submission(self):
+        self.dependent_job()
+        result=self.submit(TEST_QUEUE_FAILS='1',SLURMY_MANAGED_CONTROLLER='1',SLURMY_CONTROLLER_DEADLINE='99999999999')
+        self.assertEqual(result.returncode,75,result.stdout+result.stderr)
+        self.assertEqual(self.dependencies(),[('0-3',[])]) # Never submitted without knowing what to wait for.
 
     def test_memory_or_wall_request_changes_split_arrays(self):
         for overrides in [[{'mem_limit':value} for value in ['100MiB']*2+['200MiB']*2],

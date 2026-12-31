@@ -143,12 +143,12 @@ def suggest(data):
     options = (data.get('pair_order') or 'solver-major', data.get('max_outstanding', 50), nodes,
                getattr(nodes, 'active_tasks', None))
     try:
-        linked = workflows.linked_solvers(configurations)
+        linked, stages = workflows.linked_solvers(configurations)
     except ValueError:
-        linked = []  # The editor and saving explain what is wrong.
+        linked, stages = [], {}  # The editor and saving explain what is wrong.
     # Pairs that use each other's results are never split, so only whole groups of them fill a batch.
     unit = max(map(len, linked), default=1)
-    fit = submission_fit(configurations, group_counts, data.get('batch_size') or balance, *options, account_submit_limit=submit_limit, linked=linked)
+    fit = submission_fit(configurations, group_counts, data.get('batch_size') or balance, *options, account_submit_limit=submit_limit, linked=linked, stages=stages)
     target = -(-max(balance, fit['recommended_batch_size'] or 1) // unit) * unit
     wall_limits = [int(config.get('wc_limit', 1)) for config in configurations]
     overhead = 80 if data.get('get_computer_info', True) else 30
@@ -162,7 +162,7 @@ def suggest(data):
     max_pair_budget = max(wall + overhead + post for wall, post in zip(wall_limits, post_budgets))
     time_capacity = None if unknown or wall_limit is None else (wall_limit-60)//max_pair_budget
     selected = min(target, max(unit,time_capacity//unit*unit)) if time_capacity is not None else target
-    suggestion = submission_fit(configurations, group_counts, selected, *options, account_submit_limit=submit_limit, linked=linked)
+    suggestion = submission_fit(configurations, group_counts, selected, *options, account_submit_limit=submit_limit, linked=linked, stages=stages)
     result.update(fit)
     result['linked_pairs'] = unit
     result.update(batch_size=selected, balance_batch_size=balance,
@@ -188,7 +188,7 @@ def suggest(data):
     return result
 
 
-def submission_fit(configurations, counts, batch_size, pair_order, maximum_outstanding, nodes, active_tasks=None, account_submit_limit=50, linked=()):
+def submission_fit(configurations, counts, batch_size, pair_order, maximum_outstanding, nodes, active_tasks=None, account_submit_limit=50, linked=(), stages=None):
     """Count the same homogeneous batches the core planner creates."""
     from collections import Counter
     groups = Counter()
@@ -205,7 +205,7 @@ def submission_fit(configurations, counts, batch_size, pair_order, maximum_outst
             cores = per_socket*(sockets if dedicated_node else 1)
         else: cores = positive(core_text, 'solver cores')
         cpus = str(configuration.get('cpus') or 'auto')
-        allocation = (cores, int(configuration.get('threads_per_core') or 1),
+        allocation = ((stages or {}).get(index, 0), cores, int(configuration.get('threads_per_core') or 1),
                       0 if cpus.lower() == 'auto' else int(cpus), dedicated_cpu, dedicated_node)
         groups[allocation] += count
         group = group_of.get(index, [index])

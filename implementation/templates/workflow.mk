@@ -41,7 +41,7 @@ submit.sh: $(REPO_ROOT)/implementation/problem_axioms.py $(REPO_ROOT)/implementa
 	fi
 	@"$(SLURMY_PYTHON)" '$(REPO_ROOT)/implementation/check_threads.py' '$(JOBPAIRS)' --host '$(SLURMY_HOST)' --partition '$(SLURMY_PARTITION)'
 	"$(SLURMY_PYTHON)" '$(REPO_ROOT)/implementation/slurmy.py' '$(JOBPAIRS)' '$(BUILDING)' '$(LIMITER)' $(if $(filter false 0 no,$(GET_COMPUTER_INFO)),--no-computer-info) --batch-size '$(BATCH_SIZE)' --pair-order '$(PAIR_ORDER)' --max-outstanding '$(SLURMY_MAX_OUTSTANDING)' $(if $(AXIOMS),--axioms-file '$(AXIOMS)')
-	@printf '\n✅ Prepared the explicit jobpairs. Inspect submit.sh.files/.\n👉 make prepare-submit prepares again and dispatches; make submit dispatches these prepared files as-is.\n'
+	@printf '\n✅ Prepared the batches, in submit.sh.files/. Nothing has been submitted yet.\n👉 make prepare-submit prepares again and dispatches; make submit dispatches these prepared files as-is.\n'
 
 build: prepare
 	bash ./submit.sh.files/builds/run.sh

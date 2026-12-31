@@ -801,25 +801,24 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   let copies=null,saved=null;
   try{if(single.length<named.length)copies=[...SlurmyCopies.plan(rows).make(index).values()];saved=SlurmyCopies.expand(rows);}
   catch(error){if(copies||single.length<named.length)problems.push(error.message);}
-  // The card whose settings a solver, or the copy for a solver, runs with.
-  const settings=name=>{const copy=saved?.find(item=>item.name===name);return copy?cards[rows.findIndex(row=>row.name===(copy.of||copy.name))]:cards.find(node=>field(node,'solver_name')===name);};
+  // The card of a solver, or of the solver that a copy was made of. Every copy has its core settings.
+  const settings=name=>{const copy=saved?.find(item=>item.name===name);return copy?cards[copy.row]:cards.find(node=>field(node,'solver_name')===name);};
   for(const name of single){
    const other=settings(name);
    if(name===rows[index].name)problems.push('A solver cannot use its own results.');
    else if(rows.some(row=>row.name===name&&SlurmyCopies.references(row.command).some(SlurmyCopies.isMany)))problems.push(SlurmyCopies.asCopies(rows[index].name,name));
    else if(!other)problems.push(`This workflow has no solver named ${name||'(empty)'}.`);
-   else for(const user of copies?copies.map(copy=>settings(copy.of)):[card]){
-    const different=[['cores','physical cores'],['threads_per_core','threads per core'],['exclusive_node','dedicated whole node'],['exclusive_cpu','dedicated whole CPU sockets']].filter(([key])=>user&&field(other,key)!==field(user,key)).map(([,label])=>label);
-    if(different.length){problems.push(`${name} must have the same settings for: ${different.join(', ')}.`);break;}
-   }
   }
+  // Pairs with the same core settings share a batch. Others have batches of their own, which wait in SLURM.
+  const apart=problems.length?[]:[...new Set(copies?copies.flatMap(copy=>SlurmyCopies.references(copy.command)):single)].filter(name=>{const other=settings(name);return other&&['cores','threads_per_core','exclusive_node','exclusive_cpu'].some(key=>field(other,key)!==field(card,key));});
+  const where=apart.length?`in separate batches from ${list(apart)}, because the core settings differ`:'in the same batch';
   const silent=[...new Set(SlurmyCopies.references((command.match(/\{\{\s*data\(.*?\)\s*\}\}/g)||[]).join(' ')).flatMap(name=>copies&&SlurmyCopies.isMany(name)?[...usedSolvers(card)]:[name]))].filter(name=>{
    const other=cards.find(node=>field(node,'solver_name')===name)||cards[saved?.find(item=>item.name===name)?.row];if(!other)return false;
    const mode=field(other,'postprocessor_mode');return mode==='none'||mode==='workflow'&&postField($('#workflow-postprocessing'),'mode').value==='none';});
   if(silent.length)warnings.push(`${list(silent)} ${silent.length>1?'have no postprocessing, so they report':'has no postprocessing, so it reports'} no data except a limit ${silent.length>1?'they':'it'} reached.`);
   note.className='command-links validation '+(problems.length?'invalid':warnings.length?'warning':'valid');
-  note.textContent=[...problems,...warnings].join(' ')||(copies?`${copies.length===1?'One copy is':copies.length+' copies are'} made of this solver: ${list(copies.map(copy=>copy.name))}. ${copies.length===1?'It':'Each'} runs after the solver it is for on each problem, in the same batch and with that solver's core settings.`
-   :`Runs after ${list(named)} on each problem, in the same batch.`);
+  note.textContent=[...problems,...warnings].join(' ')||(copies?`${copies.length===1?'One copy is':copies.length+' copies are'} made of this solver: ${list(copies.map(copy=>copy.name))}. ${copies.length===1?'It':'Each'} runs after the solver it is for on each problem, ${where}.`
+   :`Runs after ${list(named)} on each problem, ${where}.`);
   return !problems.length;
  }
  function updateLinkedSolvers(changed){for(const card of solverCards())if(card!==changed&&usedSolvers(card).size)updateSolverStatus(card);}
@@ -1112,7 +1111,7 @@ function nameFilesStatus(row){return (row._nameFiles||[]).some(file=>file.path)?
   const chosen=data.wall_time_capacity!=null?`min(${amount(data.unconstrained_batch_size,'pair','pairs')}/batch, ${amount(Math.max(1,data.wall_time_capacity),'pair','pairs')}/batch) = ${amount(data.batch_size,'pair','pairs')}/batch`:
    data.fit_batch_size?`max(${amount(data.balance_batch_size,'pair','pairs')}/batch, ${amount(data.fit_batch_size,'pair','pairs')}/batch) = ${amount(data.batch_size,'pair','pairs')}/batch`:`Use ${amount(data.batch_size,'pair')} per batch as the half-capacity estimate`;
   const final=card(data.wall_limit_seconds?'6. Choose the Batch Size':'5. Use the Larger Size',chosen,'Start with the larger capacity/window estimate, then cap it by the WC time budget when a finite bound is available. If the time cap requires more batches than the submission window, later batches must wait locally.');
-  if(data.linked_pairs>1)final.append(el('p',`Solvers that use each other’s results run in the same batch, up to ${amount(data.linked_pairs,'pair','pairs')} for each problem, and are never split. So the size is rounded to a multiple of ${data.linked_pairs}, and never less.`));
+  if(data.linked_pairs>1)final.append(el('p',`Solvers that use each other’s results and have the same core settings run in the same batch, up to ${amount(data.linked_pairs,'pair','pairs')} for each problem, and are never split. So the size is rounded to a multiple of ${data.linked_pairs}, and never less.`));
   if(!(data.linked_pairs>1))groupCount(final,data.batch_size,data.suggested_batches);
   final.append(el('p',noLimit?'All batches can be submitted at once.':data.suggested_fits?`${amount(data.suggested_batches,'batch','batches')} fit the ${amount(data.submission_budget,'usable task slot')}.`:'Some batches must wait. Keep the local server running until all batches are accepted.'));
   final.append(el('p','Each batch runs its pairs sequentially; different batches can run in parallel.'));

@@ -214,7 +214,7 @@ def _run(host, args, script=None, poll_seconds=15):
             directory = auth['home']+'/slurmy/jobs/'+args[0]
             active = sum(j.get('current_working_directory') == directory for j in own)
             limit = slurm_api.account_limit(host, account, args[1])
-            if (limit is None or len(own) < limit) and active < int(args[2]): break
+            if (limit is None or len(own) < limit) and (not int(args[2]) or active < int(args[2])): break
             print('Submission waiting locally: submission window is still full; no SSH session is open.', flush=True)
 
 
