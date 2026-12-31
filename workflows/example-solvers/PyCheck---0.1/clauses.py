@@ -293,10 +293,10 @@ def parseClause(lexer):
 
     res = Clause(lits, type, name)
 
+    # Without an annotation, the derivation stays None (see
+    # parseWFormula()).
     if deriv:
         res.setDerivation(deriv)
-    else:
-        res.setInputDeriv(lexer.getName(), name)
 
     return res
 

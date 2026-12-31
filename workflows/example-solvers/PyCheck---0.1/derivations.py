@@ -36,7 +36,7 @@ Germany
 Email: schulz@eprover.org
 """
 
-from lexer import Token,Lexer
+from lexer import Token,Lexer,ScannerError,IncompleteDataError,InconsistentDataError
 from terms import parseTerm, termIsVar, termArgs, term2String
 import unittest
 from checkutil import VerificationStatus
@@ -174,10 +174,12 @@ class Derivable(object):
         return res
 
     def orderedDerivation(self):
-        self.annotateDerivationGraph()
-        res = self.linearizeDerivation()
-        res.reverse()
-        return res
+        """
+        Return the derivation of self as a list of all its ancestors
+        (including self) in topological order (see
+        orderDerivables()).
+        """
+        return orderDerivables([self])
 
     def computeEqLen(self):
         if self.derivation.isInputDeriv() and "conjecture" in self.type:
@@ -203,6 +205,40 @@ class Derivable(object):
                 VerificationStatus(f"VerifiedBad: Step {self.name} references topologically later {i.name}")
 
 
+def orderDerivables(roots):
+    """
+    Return the given derivables and all their ancestors as a list in
+    topological order, i.e. every step after its parents. Roots are
+    visited in the given order. This is an iterative depth-first
+    search that reports a cyclic derivation as VerifiedBad (the old
+    refcount-based linearization silently dropped steps on cycles).
+    """
+    res = []
+    done = set()      # ids of finished nodes
+    active = set()    # ids of nodes on the current DFS path
+    for root in roots:
+        if id(root) in done:
+            continue
+        stack = [(root, iter(root.getParents()))]
+        active.add(id(root))
+        while stack:
+            node, parents = stack[-1]
+            for p in parents:
+                if id(p) in active:
+                    VerificationStatus("VerifiedBad : Cyclic derivation: "
+                                       +f"'{p.name}' is its own ancestor")
+                if id(p) not in done:
+                    active.add(id(p))
+                    stack.append((p, iter(p.getParents())))
+                    break
+            else:
+                stack.pop()
+                active.discard(id(node))
+                done.add(id(node))
+                res.append(node)
+    return res
+
+
 def enableDerivationOutput():
     Derivable.printDerivation = True
 
@@ -220,7 +256,8 @@ class Derivation(object):
     reference to an existing Derivable object ("reference"), or an
     inference with a list of premises.
     """
-    def __init__(self, operator, parents=None, status="status(thm)", skolemdata=None):
+    def __init__(self, operator, parents=None, status="status(thm)",
+                 skolemdata=None, newsymbols=None):
         """
         Initialize  a derivation object with the operator and a list
         of parents (which can be Derivations or, in the case of
@@ -233,6 +270,7 @@ class Derivation(object):
         self.parents  = parents
         self.status   = status
         self.skolemdata = skolemdata
+        self.newsymbols = newsymbols
 
     def __repr__(self):
         """
@@ -242,13 +280,16 @@ class Derivation(object):
             return f"file('{self.parents[0]}', {self.parents[1]})"
         elif self.operator.startswith("theory("):
             return self.operator
+        elif self.isDefinition():
+            syms = ",".join(self.newsymbols)
+            return f"introduced(definition,[new_symbols(definition,[{syms}])],[])"
         elif self.operator == "reference":
             # print("reference:", self.parents)
             assert(len(self.parents)==1)
             return self.parents[0].name
         elif self.operator == "quasi_ref":
             assert(len(self.parents)==1)
-            return self.parents[0]+"q"
+            return self.parents[0]
         elif self.operator == "skolemize":
             return f"inference({self.operator},[{self.status},"+\
                 f"new_symbols(skolem,[{self.skolemdata[0]}])"+\
@@ -265,6 +306,13 @@ class Derivation(object):
         origin.
         """
         return self.operator == "file"
+
+    def isDefinition(self):
+        """
+        Return true if this derivation introduces a definition
+        (introduced(definition,...)).
+        """
+        return self.operator == "introduced"
 
     def isSimpleQuotation(self):
         return self.operator == "reference"
@@ -285,8 +333,8 @@ class Derivation(object):
             return []
         elif self.operator == "reference":
             assert(len(self.parents)==1)
-            # Return a copy, so that callers can extend the list without
-            # changing the derivation.
+            # Return a copy: callers (e.g. the thm check) extend the
+            # list, which must not change the derivation.
             return list(self.parents)
         elif self.operator == "quasi_ref":
             return []
@@ -406,7 +454,7 @@ def parseSkolemData(lexer):
     varlist = termArgs(skolemterm)
     for t in varlist:
         if not termIsVar(t):
-            raise ScannerError(f"All arguments of a Skolem term must be variables, {term2String(t)} is not")
+            raise InconsistentDataError(f"All arguments of a Skolem term must be variables, {term2String(t)} is not")
     lexer.AcceptTok(Token.ClosePar)
     lexer.AcceptTok(Token.CloseSquare)
     return status,skolem,var,skolemterm,varlist
@@ -418,7 +466,7 @@ def parsePrologishTermList(lexer):
     """
     parsePrologishTerm(lexer)
     while lexer.TestTok(Token.Comma):
-        lexer.AcceptTok(Token,Comma)
+        lexer.AcceptTok(Token.Comma)
         parsePrologishTerm(lexer)
 
 
@@ -479,11 +527,10 @@ def parseInfDataItem(lexer):
         varlist = termArgs(skolemterm)
         for t in varlist:
             if not termIsVar(t):
-                raise ScannerError(f"All arguments of a Skolem term must be variables, {term2String(t)} is not")
+                raise InconsistentDataError(f"All arguments of a Skolem term must be variables, {term2String(t)} is not")
         lexer.AcceptTok(Token.ClosePar)
     else:
-        parsePrologishTerm()
-
+        parsePrologishTerm(lexer)
 
     return status,skolem,var,skolemterm,varlist
 
@@ -568,6 +615,18 @@ def parseDerivation(lexer):
         lexer.AcceptTok([Token.IdentLower,Token.SQString])
         lexer.AcceptTok(Token.ClosePar)
         return Derivation("file", (filename,name))
+    elif lexer.TestLit("introduced"):
+        lexer.AcceptLit("introduced")
+        lexer.AcceptTok(Token.OpenPar)
+        lexer.AcceptLit("definition")
+        lexer.AcceptTok(Token.Comma)
+        newsym = parseInfData(lexer)[1]
+        lexer.AcceptTok(Token.Comma)
+        lexer.AcceptTok(Token.OpenSquare)
+        lexer.AcceptTok(Token.CloseSquare)
+        lexer.AcceptTok(Token.ClosePar)
+        return Derivation("introduced", [], None,
+                          newsymbols=[newsym] if newsym else [])
     else:
         return parseRecDerivation(lexer)
 

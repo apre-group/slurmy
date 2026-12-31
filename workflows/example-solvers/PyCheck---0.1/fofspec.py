@@ -46,36 +46,39 @@ from formulas import WFormula, parseWFormula, negateConjecture
 from formulacnf import wFormulaClausify
 from eqaxioms import generateEquivAxioms, generateCompatAxioms
 from checkutil import VerificationStatus
+from derivations import orderDerivables
 from version import Verbose
 
-def tptpLexer(source, refdir):
+def tptpResolve(source, refdir):
     """
-    Create a lexer for reading a file using the TPTP convention. If
-    refdir exists, interpret name relative to it. If this does not
-    exist, interpret it relative to $TPTP. Return lexer, new refdir.
+    Return the path of a file named using the TPTP convention: If
+    the file exists relative to refdir (default: the current
+    directory), use that. Otherwise interpret it relative to $TPTP.
+    Raise IOError if the file cannot be found.
     """
-    lex = None
-
     if not refdir:
         refdir = os.getcwd()
 
     name = os.path.join(refdir, source)
-    try:
-        fp = open(name, "r")
+    if os.path.isfile(name):
+        return name
+    tptp = os.getenv("TPTP")
+    if tptp:
+        tname = os.path.join(tptp, source)
+        if os.path.isfile(tname):
+            return tname
+    raise IOError(errno.ENOENT, "File not found", name)
+
+
+def tptpLexer(source, refdir):
+    """
+    Create a lexer for reading a file using the TPTP convention (see
+    tptpResolve()). Return lexer, new refdir.
+    """
+    name = tptpResolve(source, refdir)
+    with open(name, "r") as fp:
         lex = Lexer(fp.read(), name)
-        fp.close()
-        refdir = os.path.dirname(name)
-    except IOError: # pragma: nocover
-        tptp = os.getenv("TPTP")
-        if tptp:
-            name = os.path.join(tptp, source)
-            fp = open(name, "r")
-            lex = Lexer(fp.read(), name)
-            fp.close()
-            refdir = os.path.dirname(name)
-        else:
-            raise IOError(errno.ENOENT, "File not found", name)
-    return lex, refdir
+    return lex, os.path.dirname(name)
 
 
 
@@ -225,15 +228,17 @@ class FOFSpec(object):
         other clauses or formulas).
         """
         for c in self.clauses:
-            c.derivation.resolveQuasiReferences(self.deriv_index)
+            if c.derivation:
+                c.derivation.resolveQuasiReferences(self.deriv_index)
         for f in self.formulas:
-            f.derivation.resolveQuasiReferences(self.deriv_index)
+            if f.derivation:
+                f.derivation.resolveQuasiReferences(self.deriv_index)
 
     def checkStructure(self):
         """
         Perform structural tests:
         - check if there is an explicit $false clause or formula
-        - linearize the proof
+        - linearize the proof (all steps, not only ancestors of $false)
         - check for forward-references
         If successful, the linearized proof is returned and stored
         in self.ordered_proof.
@@ -243,7 +248,17 @@ class FOFSpec(object):
             VerificationStatus(f"VerifiedBad: No explicit witness of contradiction")
         if Verbose:
             print("% Proof has explicit witness for contradiction")
-        res = deriv_root.orderedDerivation()
+
+        #res = deriv_root.annotateDerivationGraph()
+        #print("% Relevant steps: ",len(self.filterDerivedByRefCount()))
+        #for d in self.deriv_index.values():
+        #    d.refCount =0
+
+        # Check all steps, not only the ancestors of $false: by the
+        # ProoVer rules every step of the proof must be correct.
+        res = orderDerivables(self.clauses+self.formulas)
+        #print("% Extracted: ",len(res))
+
         count = 0
         # print(res)
         for step in res:
@@ -256,7 +271,9 @@ class FOFSpec(object):
         self.ordered_proof = res
         return res
 
-
+    def filterDerivedByRefCount(self):
+        res = [d for d in self.deriv_index.values() if d.refCount!=0]
+        return res
 
     def computeEqLen(self):
         for c in self.clauses:

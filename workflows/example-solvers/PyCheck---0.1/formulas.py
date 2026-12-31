@@ -377,7 +377,8 @@ class Formula(object):
 
     def collectFreeVarsOrdered(self):
         """
-        Return the set of all free variables in self.
+        Return the list of all free variables in self, in order of
+        first occurrence and without duplicates.
         """
         if self.isLiteral():
             res=self.child1.collectVarsOrdered()
@@ -405,6 +406,27 @@ class Formula(object):
             res = Formula("!", var, res)
         return res
 
+    def quantifiedVarsAreUnique(self, vars = None):
+        """
+        Check if any variable is bound by more than one
+        quantifier. Return false if so, true otherwise.
+        """
+        if vars is None:
+            vars = set()
+        if self.isQuantified():
+            if self.child1 in vars:
+                return False
+            vars.add(self.child1)
+            return self.child2.quantifiedVarsAreUnique(vars)
+        elif self.isLiteral():
+            return True
+        else:
+            if not self.child1.quantifiedVarsAreUnique(vars):
+                return False
+            if self.isBinary():
+                return self.child2.quantifiedVarsAreUnique(vars)
+            return True
+
     def findQuantifierScope(self, quantifier, variable):
         """
         Search the formula for the given quantifier and return the
@@ -416,17 +438,74 @@ class Formula(object):
         elif self.isLiteral():
             return None
         elif self.isQuantified():
-            res = self.child2.findQuantifierScope(quantifier, variable)
-            if res == None:
+            tmp = self.child2.findQuantifierScope(quantifier, variable)
+            if tmp is None:
                 return None
-            return set([(self.op, self.child1)])|res
+            return set([(self.op, self.child1)])|tmp
         else:
             res = self.child1.findQuantifierScope(quantifier, variable)
             if res!=None:
                 return res
             if self.isBinary():
                 return self.child2.findQuantifierScope(quantifier, variable)
+
+    def findSkolemScope(self, variable, polarity=1):
+        """
+        Find the quantifier binding variable and determine whether it
+        can be Skolemized. Polarity is 1 (positive), -1 (negative) or
+        0 (both, i.e. below <=> or <~>). Return None if variable is
+        not bound in the formula, False if it is bound by a quantifier
+        that is not effectively existential (? in positive or ! in
+        negative position), and otherwise the list of variables bound
+        by the effectively universal quantifiers in whose scope it
+        is.
+        """
+        if self.isLiteral():
             return None
+        if self.isQuantified():
+            if self.child1 == variable:
+                if polarity == 0:
+                    return False
+                exq = "?" if polarity == 1 else "!"
+                return [] if self.op == exq else False
+            res = self.child2.findSkolemScope(variable, polarity)
+            if res is None or res is False:
+                return res
+            allq = "!" if polarity == 1 else "?"
+            if polarity != 0 and self.op == allq:
+                return [self.child1] + res
+            return res
+        if self.op == "~":
+            return self.child1.findSkolemScope(variable, -polarity)
+        if self.op in ["<=>", "<~>"]:
+            pol1 = pol2 = 0
+        elif self.op == "=>":
+            pol1, pol2 = -polarity, polarity
+        elif self.op == "<=":
+            pol1, pol2 = polarity, -polarity
+        elif self.op in ["~|", "~&"]:
+            pol1 = pol2 = -polarity
+        else:
+            pol1 = pol2 = polarity
+        res = self.child1.findSkolemScope(variable, pol1)
+        if res is None:
+            res = self.child2.findSkolemScope(variable, pol2)
+        return res
+
+    def getQuantified(self, variable):
+        """
+        Return the subformula Q[variable]:F of this formula, or None.
+        """
+        if self.isLiteral():
+            return None
+        if self.isQuantified():
+            if self.child1 == variable:
+                return self
+            return self.child2.getQuantified(variable)
+        res = self.child1.getQuantified(variable)
+        if res is None and self.isBinary():
+            res = self.child2.getQuantified(variable)
+        return res
 
     def replaceVar(self, var, term):
         """
@@ -453,7 +532,9 @@ class Formula(object):
         Apply the Skolemization replacing ?[var]f(var) with
         f(skolemterm) in this formula.
         """
-        if self.op == "?" and self.child1 == var:
+        if self.isQuantified() and self.child1 == var:
+            # The caller has checked that var is bound exactly once,
+            # by an effectively existential quantifier.
             return self.child2.replaceVar(var, skolemterm)
         elif self.isLiteral():
             # This is never in the scope of ?[var]
@@ -602,10 +683,12 @@ def parseWFormula(lexer):
     lexer.AcceptTok(Token.FullStop)
 
     res = WFormula(form, type, name)
+    # Without an annotation, the derivation stays None. In a proof
+    # this means the step is unjustified. (We used to fake a
+    # file(<this file>, name) derivation, which made any
+    # unannotated proof step "verify" against itself.)
     if deriv:
         res.setDerivation(deriv)
-    else:
-        res.setInputDeriv(lexer.getName(), name)
 
     # print(f"Parsed {res}")
 

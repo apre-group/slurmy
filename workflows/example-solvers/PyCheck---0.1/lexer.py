@@ -316,7 +316,7 @@ class Lexer(object):
             return self.token_stack.pop()
         else:
             old_pos = self.pos
-            if self.source[old_pos:] == "":
+            if old_pos >= len(self.source):
                 return Token(Token.EOFToken, "", self.source, old_pos)
             for i in self.token_defs:
                 # Go through all the token definitions and process the
