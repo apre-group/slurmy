@@ -62,11 +62,13 @@ const source=fs.readFileSync(process.argv[1],'utf8');
 function el(tag,text,cls){return {tag,textContent:text,className:cls,children:[],style:{},attributes:{},events:{},hidden:false,offsetWidth:100,offsetHeight:20,
  append(...nodes){this.children.push(...nodes);},setAttribute(key,value){this.attributes[key]=value;},addEventListener(key,fn){this.events[key]=fn;},classList:{add(){}},getBoundingClientRect(){return {left:20,bottom:30};}};}
 const context={el,badge:value=>el('span',value),outcomeColors:{theorem:'green','not finished':'gray'},otherOutcomeColors:['orange'],document:{body:{append(){}}},innerWidth:1000,innerHeight:800};
-vm.createContext(context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf("window.addEventListener('scroll',()=>{if(jobStatusTooltip)")),context);
+vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function stateLabel('),source.indexOf('function badge(')),context);vm.runInContext(source.slice(source.indexOf('let jobStatusTooltip'),source.indexOf("window.addEventListener('scroll',()=>{if(jobStatusTooltip)")),context);
 assert.equal(context.jobCompletionLabel({total:10,completed:10,percent:100,state:'DONE'}),'Complete · 10 solver-problem pairs finished');
 assert.equal(context.jobCompletionLabel({total:10,completed:4,percent:40,state:'STOPPED'}),'Stopped · 4 / 10 solver-problem pairs finished (40.0%)');
 assert.match(context.jobCompletionLabel({total:0,completed:0,percent:0,state:'SUBMITTED'}),/^Submitted.*Awaiting/);
 const bar=context.jobStatusBar({total:10,completed:4,state:'STOPPED',outcomes:[{label:'Theorem',source:'solver',count:4},{label:'Not finished',source:'',count:6}]});
+assert.equal(bar.children[0].children[0].textContent,'Stopped');
+assert.deepEqual(['RUNNING','NODE_FAIL','DONE · ERRORS','queued'].map(state=>context.stateLabel(state)),['Running','Node fail','Done · Errors','Queued']);
 assert.match(bar.children[0].children[1].textContent,/4 \/ 10 finished.*6 unfinished/);
 assert.equal(bar.children[1].children.length,2);
 const complete=context.jobStatusBar({total:10,completed:10,state:'DONE',outcomes:[{label:'Theorem',count:10}]});

@@ -643,14 +643,17 @@ rejected as a missing prebuilt solver.
 
 ## Inspecting a Preparation Before Dispatch
 
-On a workflow page, choose **Prepare only**, then open **Prepared Batches (for
-SLURM Monitoring)**. Expand a batch to see its exact solver-problem pair IDs,
-solver configurations and problem filenames in execution order. Page sizes are
-configurable, and **Download batch plan** exports the complete mapping as CSV.
-This reads `submit.sh.files/metadata.json` and `manifest.jsonl` locally, without
-submitting anything or contacting SLURM. Preparing again replaces this local plan;
-submitted jobs retain their own saved plans. Editing the workflow invalidates its
-preparation, so prepare again before inspecting an updated plan.
+On a workflow page, choose **Prepare only**. The job is then listed as Prepared, and
+**Start** on its page submits it, as **Dispatch prepared job** does. A workflow has at
+most one prepared job: it is replaced when the workflow is prepared again, and removed
+when changes to the workflow are saved. To see its batches, open its page, or open
+**Prepared Batches (for SLURM Monitoring)**. Expand a batch to see its exact
+solver-problem pair IDs, solver configurations and problem filenames in execution
+order. Page sizes are configurable, and **Download batch plan** exports the complete
+mapping as CSV. This reads `submit.sh.files/metadata.json` and `manifest.jsonl`
+locally, without submitting anything or contacting SLURM. Preparing again replaces
+this local plan; submitted jobs retain their own saved plans. Editing the workflow
+invalidates its preparation, so prepare again before inspecting an updated plan.
 
 `metadata.json` also holds `git_versions` (`implementation/git_versions.py`): for each
 solver, and for the problems and axioms, that are in a git clone on this computer, the
@@ -792,12 +795,12 @@ they run in the same batch. Otherwise the solver that uses the results has batch
 its own, so that a prover with eight cores and a proof checker with one never reserve
 cores that they do not use. SLURM holds such a batch until the batches that it needs
 have ended (`--dependency=afterany`). **Batches** on the job page says which they are,
-and **Prepare only** shows the plan before anything is submitted. A solver can use several others, and
-chains are possible, but not circles; the order of the solvers in the workflow does not
-matter. If SOLVER was interrupted, the solver that uses it does not start, and
-**Resume** runs both. Only stdout, stderr and postprocessor data are available, not
-other files that SOLVER writes: print a proof to stdout, if necessary with a wrapper
-script. `implementation/solver_inputs.py` implements all this.
+and **Prepare only** shows the plan before anything is submitted. A solver can use
+several others, and chains are possible, but not circles; the order of the solvers in
+the workflow does not matter. If SOLVER was interrupted, the solver that uses it does
+not start, and **Resume** runs both. Only stdout, stderr and postprocessor data are
+available, not other files that SOLVER writes: print a proof to stdout, if necessary
+with a wrapper script. `implementation/solver_inputs.py` implements all this.
 
 ### One Solver for Several Others
 

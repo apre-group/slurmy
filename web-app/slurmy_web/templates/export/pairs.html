@@ -72,6 +72,7 @@ function byDependency(order) {
   return result;
 }
 // A copy of a solver, such as V-A, is only called V while it follows A (headings() in solver_inputs.py).
+const stateLabel = state => state[0].toUpperCase() + state.slice(1);
 function headings(names, uses) {
   let group = [];
   return names.map(name => {
@@ -117,9 +118,9 @@ function cell(p, s) {
   const box = make('span', undefined, 'entry'); box.append(make('span', kind.code, 'code'));
   // A postprocessor's display text (entry[3])
   if (entry[3]) box.append(make('span', entry[3], 'display'));
-  box.append(make('span', !kind.finished && kind.state ? kind.state : pairTimes(entry[1], entry[2])));
+  box.append(make('span', !kind.finished && kind.state ? stateLabel(kind.state) : pairTimes(entry[1], entry[2])));
   td.append(box);
-  td.title = `${solvers[s]} · ${problems[p].name} · ${kind.label}` + (entry[3] ? ` · ${entry[3]}` : '') + (!kind.finished && kind.state ? ` · ${kind.state}` : '') + (entry[1] != null ? ` · CPU ${entry[1]} s` : '') + (entry[2] != null ? ` · WC ${entry[2]} s` : '');
+  td.title = `${solvers[s]} · ${problems[p].name} · ${kind.label}` + (entry[3] ? ` · ${entry[3]}` : '') + (!kind.finished && kind.state ? ` · ${stateLabel(kind.state)}` : '') + (entry[1] != null ? ` · CPU ${entry[1]} s` : '') + (entry[2] != null ? ` · WC ${entry[2]} s` : '');
   return td;
 }
 function render() {

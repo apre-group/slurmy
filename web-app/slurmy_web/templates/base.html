@@ -78,7 +78,7 @@
     <p id="connection-status" role="status"></p><div class="tools"><button id="connection-save" type="button">Save connection</button><button id="connection-test" class="secondary" type="button">Test saved connection</button></div>
   </div>
   <div class="page">{% block content %}{% endblock %}</div>
-  <section id="operation" class="operation" hidden aria-live="polite"><div class="section-heading"><h3 id="operation-title">Operation</h3><button id="dismiss-operation" class="secondary">Hide</button></div><pre id="operation-log"></pre></section>
+  <section id="operation" class="operation" hidden aria-live="polite"><div class="section-heading"><h3 id="operation-title">Operation</h3><button id="dismiss-operation" class="secondary">Hide</button></div><div id="operation-progress" class="operation-progress" hidden><progress max="100" aria-label="Progress of this step"></progress><p></p></div><pre id="operation-log"></pre></section>
   <div id="notice" role="status" hidden></div>
   <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
     <form novalidate>

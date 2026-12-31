@@ -25,9 +25,8 @@ class LocalSubmissionShellTests(unittest.TestCase):
                 bin_dir = root / 'bin'
                 bin_dir.mkdir()
                 helpers = {
-                    'python': '#!/bin/bash\ncase "$1" in */ssh_transport.py) cat "$OPTIONS_FILE"; exit "${HELPER_EXIT:-0}";; esac\n',
+                    'python': '#!/bin/bash\ncase "$1" in */ssh_transport.py) cat "$OPTIONS_FILE"; exit "${HELPER_EXIT:-0}";; */upload_inputs.py) printf "UPLOAD\\n" >> "$CAPTURE"; printf "%s\\n" "$@" >> "$CAPTURE";; esac\n',
                     'ssh': '#!/bin/bash\nprintf "SSH\\n" >> "$CAPTURE"\nprintf "%s\\n" "$@" >> "$CAPTURE"\ncat >/dev/null\n',
-                    'scp': '#!/bin/bash\nprintf "SCP\\n" >> "$CAPTURE"\nprintf "%s\\n" "$@" >> "$CAPTURE"\n',
                 }
                 for name, body in helpers.items():
                     target = bin_dir / name
@@ -47,7 +46,7 @@ class LocalSubmissionShellTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 capture = (root / 'capture').read_text()
                 self.assertEqual(capture.count('SSH\n'), 2)
-                self.assertEqual(capture.count('SCP\n'), 1)
+                self.assertEqual(capture.count('UPLOAD\n'), 1)
                 self.assertEqual(capture.count('BatchMode=yes\n'), 3)
                 if options:
                     self.assertEqual(capture.count('ControlPath=/tmp/with space/%C\n'), 3)

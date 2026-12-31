@@ -37,7 +37,7 @@ import solver_inputs
 from .monitor import RemoteCollector, summarize_results, ResultRecord, result_status
 from .cluster import fetch_status
 from .launcher import web_version
-from . import slurmy_paths, workflows
+from . import prepared_jobs, slurmy_paths, submission_progress, workflows
 from .slurmy_paths import download_path, problem_path, problem_source
 from .local_runtime import python_environment, workflow_environment
 from .recovery_watch import RecoveryWatch
@@ -341,6 +341,16 @@ def searched_problems(problems):
     return [path for path in problems if text in problem_path(path).casefold()] if text else problems
 
 
+def following_problems(matrix, problems):
+    """Problems of a count chosen in the table of solutions and following solvers: those that the solver "solved"
+    solved, and, with "by", to which that following solver gave the status "bylabel" ("byorigin")."""
+    root, name = request.args.get('solved'), request.args.get('by')
+    if not root:
+        return problems
+    from .following import chosen_problems
+    return chosen_problems(matrix, problems, root, name, (request.args.get('bylabel', ''), request.args.get('byorigin', '')))
+
+
 def wanted_outcomes(selected):
     return selected | {(szs.canonical(label), source) for label, source in selected if source == 'solver'}
 
@@ -454,16 +464,7 @@ def outcome_breakdown(job):
                 counts.items(), key=lambda item: outcome_rank(*item[0]))]
 
 
-def submission_phase(log):
-    """Summarize the newest visible step of a web-triggered submission."""
-    phase = 'Preparing submission files…'
-    for line in log.splitlines():
-        if line.startswith(('Preparation progress: ', 'Build progress: ', 'Packaging progress: ', 'Submission phase: ', 'Submission waiting: ',
-                            'Submission progress: ', 'Submission complete: ')):
-            phase = line
-        elif match := re.fullmatch(r'Batch \d+: SLURM \d+ \((\d+/\d+) accepted\)', line):
-            phase = f'Submitting batches: {match.group(1)} accepted'
-    return phase
+PREPARING = {'prepare SLURM submission', 'prepare local batches'}
 
 
 def prepared_outcome(directory):
@@ -472,11 +473,13 @@ def prepared_outcome(directory):
         count = len(json.loads((directory / 'submit.sh.files/metadata.json').read_text(encoding='utf-8'))['planned_batch_tasks'])
     except (OSError, ValueError, KeyError, TypeError):
         count = 0
-    return (f"Prepared {count:,} batch{'' if count == 1 else 'es'}." if count else 'Preparation finished.') + ' No job was created.'
+    return (f"Prepared {count:,} batch{'' if count == 1 else 'es'}." if count else 'Preparation finished.') + ' Nothing has been submitted.'
 
 
 def unfinished_call(job, task_id, progress, batch_records=None):
     """Explain a missing result using this solver-problem pair's actual SLURM batch."""
+    if job.submission_state == 'prepared':
+        return 'prepared', 'After Start', 'This job has been prepared but not submitted. Start submits it.', ''
     if job.submission_state == 'stopped':
         return 'stopped', 'After resume', 'This job was stopped. Resume it to run this unfinished solver-problem pair.', ''
     if job.metadata.get('backend')=='local':
@@ -516,7 +519,7 @@ def unfinished_call(job, task_id, progress, batch_records=None):
                  'OUT_OF_MEMORY': 'batch out of memory', 'NODE_FAIL': 'node failed',
                  'CANCELLED': 'batch cancelled', 'FAILED': 'batch failed',
                  'PREEMPTED': 'batch preempted'}.get(code, 'batch ' + code.lower())
-        reason = (f'SLURM batch {batch_id} ended as {code}, but this solver-problem pair has no saved result.'
+        reason = (f'SLURM batch {batch_id} ended as {code.replace("_", " ").capitalize()}, but this solver-problem pair has no saved result.'
                   f'{suffix} See its batch log for details.')
         return label, 'No', reason, log
     if progress and progress.state != 'running':
@@ -897,6 +900,15 @@ def create_app():
         result['recovery_started'] = op.get('started', 0)
         return result
 
+    # Jobs deleted since Slurmy started. The saved data, or an update that was already on its way when a job was
+    # deleted, may still have it; without this it would come back into the lists until the next update.
+    deleted_jobs = set()
+
+    def without_deleted(selected_host, value):
+        if deleted_jobs and value is not None and any((selected_host, job.job_id) in deleted_jobs for job in value.jobs):
+            value.jobs = [job for job in value.jobs if (selected_host, job.job_id) not in deleted_jobs]
+        return value
+
     def snapshot(detail=None, force=False, retry_now=False):
         selected_host = host()
         key = (selected_host, detail)
@@ -924,7 +936,7 @@ def create_app():
                         summarize_results(current, current.results)
                 consider_recovery(value, selected_host)
                 return value
-        value = cache.get(key, ttl, load, force or retry_now, retry_now=retry_now)
+        value = without_deleted(selected_host, cache.get(key, ttl, load, force or retry_now, retry_now=retry_now))
         g.snapshot_refresh = cache.status(key, value)
         return value
 
@@ -951,7 +963,15 @@ def create_app():
 
     app.config['CHECK_IDLE_JOBS'] = check_idle_jobs
 
+    def prepared_job(job_id):
+        if not safe_job(job_id).startswith(prepared_jobs.START):
+            return None
+        return prepared_jobs.job(STATE, host(), job_id) or abort(404, 'This prepared job no longer exists: its workflow has been changed, prepared again or dispatched.')
+
     def job_snapshot(job_id, force=False, retry_now=False):
+        if prepared := prepared_job(job_id):
+            g.snapshot_refresh = dict(updated=time.time(), age_seconds=0, stale=False, refreshing=False, error='', retry_in=0)
+            return prepared
         job = snapshot(safe_job(job_id), force=force, retry_now=retry_now).find_job(job_id)
         if not job:
             abort(404, 'Job not found on this SSH host.')
@@ -1072,6 +1092,8 @@ def create_app():
 
     @app.get('/jobs/<job_id>')
     def job_page(job_id):
+        if submitted := prepared_jobs.started_as(STATE, host(), safe_job(job_id)):
+            return redirect(url_for('job_page', job_id=submitted, host=host()))
         return page('job.html', job_id=safe_job(job_id))
 
     @app.get('/jobs/<job_id>/problems/<int:task_id>')
@@ -1138,7 +1160,7 @@ def create_app():
         limiter = str(data.get('limiter') or '')
         limiter_name = Path(limiter.split(' ')[0].strip("'\"")).name if limiter else ''
         jobs = []
-        value = cache.peek((host(), None))
+        value = without_deleted(host(), cache.peek((host(), None)))
         if value is not None:
             linked = {str(path), *json.loads((workflows.definition_path(path)).read_text(encoding='utf-8')).get('_previous_directories', [])} \
                 if workflows.definition_path(path).is_file() else {str(path)}
@@ -1323,7 +1345,7 @@ def create_app():
                 if item:
                     details = dispatch_metadata(operation, Path(operation['operation_cwd']))
                     item['total'] = int(details.get('task_count', 0) or 0)
-                    item['phase'] = submission_phase(log[-16384:])
+                    item['phase'] = submission_progress.text(submission_progress.current(log[-16384:]))
                     item['state'] = 'DISPATCHING' if operation['state'] == 'running' else operation['state'].upper()
         with guard:
             local = [item.copy() for (item_host, _), item in announced_jobs.items() if item_host == host()]
@@ -1344,6 +1366,13 @@ def create_app():
         remote_ids = {item['id'] for item in items}
         items.extend(item for item in local if item['id'] not in remote_ids and
                      (linked is None or item['directory'] in linked))
+        # Jobs that were only prepared. While one is being dispatched or prepared again, that is listed instead.
+        with guard:
+            busy = {op['scope'] for op in operations.values() if op['state'] == 'running' and op['operation_host'] == host()}
+        for job_id in prepared_jobs.ids(STATE, host()):
+            job = prepared_jobs.job(STATE, host(), job_id)
+            if job and job.metadata['workflow_directory'] not in busy and (linked is None or job.metadata['workflow_directory'] in linked):
+                items.append(monitored_summary(job))
         # Archived jobs are listed only in the Jobs page's recovery archive.
         archived = archived_jobs(host())
         items = [item for item in items if item['id'] not in archived]
@@ -1376,9 +1405,20 @@ def create_app():
         page_number,per_page,sort,direction=call_page_args()
         rows,matched=task_page(job,page_number,per_page,sort,direction,query,selected_outcomes)
         if not hasattr(job,'_view_outcomes'):job._view_outcomes=outcome_breakdown(job)
-        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},tasks=rows,matched=matched, refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
+        return jsonify(**{**monitored_summary(job),"outcomes":job._view_outcomes},following=following(job),tasks=rows,matched=matched, refresh=g.snapshot_refresh, publishing=publisher_status(host(), job_id),
                        view=saved_view_settings(job), archived=job_id in archived_jobs(host()),
                        git_versions=job.metadata.get('git_versions') or [], **job_dimensions(job))
+
+    def following(job):
+        """The solutions of solvers that others follow; only then is the (larger) pairs table needed here."""
+        if not hasattr(job, '_following'):
+            job._following = None
+            if any(getattr(definition, 'uses', ()) for definition in job.tasks.values()):
+                from .following import following_table
+                if not hasattr(job, '_pair_matrix'):
+                    job._pair_matrix = pair_matrix(job)
+                job._following = following_table(job._pair_matrix)
+        return job._following
 
     @app.post('/api/name-file')
     def name_file():
@@ -1422,7 +1462,7 @@ def create_app():
         all_problems = len(problems)
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
+        problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
         summary = filtered_summary(matrix, problems, selected, solvers)
         page = problems[page_number * per_page:(page_number + 1) * per_page]
         rows = [dict(problem=problem_path(path), name=problem_name(path),
@@ -1553,7 +1593,7 @@ def create_app():
             job._pair_matrix = pair_matrix(job)
         directory = web_pages_directory(job)
         written = write_pages(directory, job_name_parts(job)[2], job_id, job._view_outcomes, job._pair_matrix,
-                              problem_name, download_path, job_dimensions(job), running=job.state.upper() in ACTIVE_JOB_STATES,
+                              problem_name, download_path, job_dimensions(job), following=following(job), running=job.state.upper() in ACTIVE_JOB_STATES,
                               view=saved_view_settings(job))
         return directory, written
 
@@ -1746,7 +1786,7 @@ def create_app():
         all_problems = len(problems)
         selected = selected_outcomes()
         solvers = selected_solvers(matrix)
-        problems = matching_problems(matrix, searched_problems(problems), selected, solvers)
+        problems = matching_problems(matrix, following_problems(matrix, searched_problems(problems)), selected, solvers)
         summary = filtered_summary(matrix, problems, selected, solvers)
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
@@ -1782,6 +1822,9 @@ def create_app():
         job_id = safe_job(job_id)
         name = display_name((request.get_json() or {}).get('name', ''))
         job = job_snapshot(job_id)
+        if job_id.startswith(prepared_jobs.START):
+            prepared_jobs.rename(STATE, host(), job_id, name)
+            return jsonify(id=job_id, name=name, warning='')
         if job.active_records or (job.submission_state == 'submitting' and job.controller_state != 'inactive'):
             abort(409, 'Wait until every SLURM allocation for this job has finished before renaming its directory.')
         with guard:
@@ -1842,6 +1885,7 @@ def create_app():
         except (OSError, ValueError, TypeError) as exc:
             warning = f'Cluster job renamed, but local downloaded results need attention: {exc}'
         with guard:
+            deleted_jobs.discard((host(), new_id))
             announced = announced_jobs.pop((host(), job_id), None)
             if announced:
                 announced.update(id=new_id, name=name)
@@ -1957,6 +2001,15 @@ def create_app():
                 stream['explanation'] = 'Unexpectedly missing from the saved result archive. This stream is captured by Slurmy; inspect controller diagnostics or report a capture bug.'
         return jsonify(payload)
 
+    def prepared_problem_text(definition):
+        """A prepared job's problems are still where the workflow finds them."""
+        path=Path(definition.problem)
+        if definition.remote_problem or not path.is_file():
+            return 'The text of this problem is shown once the job has started.',False
+        with path.open(encoding='utf-8',errors='replace') as stream:
+            content=stream.read(2**20+1)
+        return content[:2**20],len(content)>2**20
+
     @app.get('/api/jobs/<job_id>/problems/<int:task_id>')
     def problem_data(job_id, task_id):
         job = job_snapshot(job_id, retry_now=request.args.get('fresh') == '1')
@@ -1969,7 +2022,9 @@ def create_app():
         rows,matched=task_page(job,page_number,per_page,sort,direction,task_ids=ids)
         key=(host(),job_id,path)
         cached=problem_text_cache.get(key)
-        if cached and request.args.get('fresh')!='1' and time.monotonic()-cached[0]<300:
+        if job_id.startswith(prepared_jobs.START):
+            content,truncated=prepared_problem_text(definition)
+        elif cached and request.args.get('fresh')!='1' and time.monotonic()-cached[0]<300:
             content,truncated=cached[1:]
         else:
             content,truncated=app.config.get('COLLECTOR',RemoteCollector)(host(),10).fetch_problem_text(job_id,path)
@@ -2237,6 +2292,7 @@ def create_app():
             if any(op['scope']==str(path) and op['state']=='running' for op in operations.values()):
                 abort(409,'Wait for the active workflow operation to finish before renaming it.')
             destination=workflows.rename_workflow(path,(request.get_json() or {}).get('name'))
+        prepared_jobs.move(STATE, path, destination)
         return jsonify(directory=str(destination),name=destination.name)
 
     @app.post('/api/workflows/duplicate')
@@ -2347,6 +2403,8 @@ def create_app():
                 percent=0.0, issues=0, created=time.time(), directory=directory,
                 workflow_name=Path(directory).name, statuses={}, provisional=False)
             operation['job_id'] = job_id
+        set_job_archived(environment['SLURMY_HOST'], prepared_jobs.identifier(cwd), None)
+        prepared_jobs.started(STATE, environment['SLURMY_HOST'], cwd, job_id)
 
     def announce_dispatching(operation, cwd, environment):
         """Show a dispatching row while submit.sh is still running."""
@@ -2417,6 +2475,11 @@ def create_app():
                             time.sleep(0.2)
                     with python_environment(environment) as child_environment:
                         code = subprocess.run(argv, cwd=cwd, env=child_environment, stdout=stream, stderr=subprocess.STDOUT).returncode
+                if code == 0 and label in PREPARING and not builds_only(cwd, prepared=True):
+                    operations[key]['prepared_job'] = prepared_jobs.record(STATE, environment['SLURMY_HOST'], cwd, requested_name or default_job_name(cwd))
+                    set_job_archived(environment['SLURMY_HOST'], prepared_jobs.identifier(cwd), None)
+                if label == 'delete' and code == 0:
+                    deleted_jobs.add((environment['SLURMY_HOST'], scope.split(':', 1)[1]))  # Before anyone sees that it is done.
                 operations[key].update(state='done' if code == 0 else 'failed', code=code)
                 if label == 'delete' and code == 0:
                     with guard:
@@ -2440,9 +2503,13 @@ def create_app():
     @app.post('/api/workflow/action')
     @app.post('/api/experiment/action')
     def experiment_action():
-        path = directory()
         data = request.get_json() or {}
-        action = data.get('action')
+        return dispatch_action(directory(), data.get('action'), data)
+
+    def default_job_name(path):
+        return path.name.removeprefix('example-') if path.parent == workflows.USER_RUNS else path.name
+
+    def dispatch_action(path, action, data):
         if action not in {'all', 'prepare', 'prepare-submit', 'submit'}:
             raise ValueError('Unknown workflow action.')
         environment = workflow_environment({**os.environ, 'SLURMY_HOST': host(), 'SLURMY_PYTHON': sys.executable,
@@ -2451,8 +2518,8 @@ def create_app():
             target='prepare' if action in {'all','prepare'} else action
             command='dispatch' if target=='submit' else target
             argv=[sys.executable,str(REPO/'implementation/local_backend.py'),command,str(path)]
-            requested_name=display_name(data['name']) if command!='prepare' and data.get('name','').strip() else None
-            if requested_name:argv+=['--name',requested_name]
+            requested_name=display_name(data['name']) if data.get('name','').strip() else None
+            if requested_name and command!='prepare':argv+=['--name',requested_name]
             label={'prepare':'prepare local batches','prepare-submit':'prepare and dispatch SLURM job','dispatch':'dispatch prepared SLURM job'}[command]
             if command!='prepare' and builds_only(path,prepared=command=='dispatch'):label='build and save'
             return operation(argv,path,environment,label,str(path),requested_name)
@@ -2468,7 +2535,7 @@ def create_app():
                  'submit': 'dispatch prepared SLURM job'}[target]
         if target != 'prepare' and builds_only(path, prepared=target == 'submit'):
             label = 'build and save'  # no job: nothing to list as dispatching
-        requested_name = display_name(data['name']) if target != 'prepare' and data.get('name', '').strip() else None
+        requested_name = display_name(data['name']) if data.get('name', '').strip() else None
         if target=='submit' and (path/'submit.sh.files/metadata.json').is_file() and json.loads((path/'submit.sh.files/metadata.json').read_text()).get('backend')=='local':
             raise ValueError('These batches were prepared for the local backend. Use Prepare & dispatch job to prepare them for the cluster.')
         if target == 'submit' and not (path/'submit.sh.files/local_dispatch.py').is_file():
@@ -2476,7 +2543,7 @@ def create_app():
         if requested_name and target == 'submit' and (path / 'submit.sh').is_file() and \
                 'JOB_NAME_B64' not in (path / 'submit.sh').read_text(encoding='utf-8'):
             raise ValueError('Prepared submission files predate job naming. Use Prepare & dispatch job to refresh them.')
-        if requested_name:
+        if requested_name and target != 'prepare':
             environment['SLURMY_JOB_NAME'] = requested_name
         else:
             environment.pop('SLURMY_JOB_NAME', None)
@@ -2492,6 +2559,10 @@ def create_app():
         elif data.get('action') == 'resume':
             recovery_watch.resume(host(), safe_job(job_id))
         job = job_snapshot(job_id)
+        if job_id.startswith(prepared_jobs.START):
+            if data.get('action') != 'start':
+                raise ValueError('This job has only been prepared. Start it first.')
+            return dispatch_action(workflows.existing(job.metadata['workflow_directory'], 'directory').resolve(), 'submit', dict(name=job.job_name))
         if data.get('action') in ('sync', 'sync_debug', 'sync_starexec'):
             kind = {'sync': 'default', 'sync_debug': 'debug', 'sync_starexec': 'starexec'}[data['action']]
             root, destination = download_destination(safe_job(job_id), job, kind)
@@ -2564,7 +2635,8 @@ def create_app():
     def job_archive():
         entries = [dict(id=job_id, name=str(entry.get('name') or job_id), workflow=str(entry.get('workflow') or ''),
                         archived=time.strftime('%Y-%m-%d %H:%M', time.localtime(float(entry.get('archived') or 0))))
-                   for job_id, entry in archived_jobs(host()).items() if isinstance(entry, dict)]
+                   for job_id, entry in archived_jobs(host()).items() if isinstance(entry, dict)
+                   and (not job_id.startswith(prepared_jobs.START) or prepared_jobs.entry(STATE, host(), job_id))]
         entries.sort(key=lambda entry: entry['archived'], reverse=True)
         return jsonify(entries=entries)
 
@@ -2589,6 +2661,14 @@ def create_app():
     @app.post('/api/jobs/<job_id>/delete')
     def delete_job(job_id):
         job_id = safe_job(job_id)
+        if job_id.startswith(prepared_jobs.START):
+            found = prepared_jobs.entry(STATE, host(), job_id)
+            with guard:
+                if found and any(op['scope'] == found['directory'] and op['state'] == 'running' for op in operations.values()):
+                    raise ValueError('Wait for the active workflow operation to finish before deleting this job.')
+                prepared_jobs.delete(STATE, host(), job_id)
+            set_job_archived(host(), job_id, None)
+            return jsonify(state='done')
         recovery_watch.stop(host(), job_id)
         # Deletion is an observable background operation: stop, wait, then remove.
         delete_local = bool((request.get_json() or {}).get('delete_local'))
@@ -2605,6 +2685,8 @@ def create_app():
     @app.get('/api/jobs/<job_id>/delete-options')
     def job_delete_options(job_id):
         job_id = safe_job(job_id)
+        if job_id.startswith(prepared_jobs.START):
+            return jsonify(synced=False, prepared=True, percent_complete=None, updated_at=None)
         local = REPO / 'job-results' / job_id
         verbose_local = REPO / 'job-results' / 'debug' / job_id
         starexec_local = REPO / 'job-results' / 'starexec' / job_id
@@ -2673,12 +2755,18 @@ def create_app():
                   'sync_starexec': 'Download only new results, in StarExec format' if incremental else 'Download all results, in StarExec format',
                   'stop': 'Stop job', 'resume': 'Resume unfinished solver-problem pairs',
                   'delete': 'Stop and delete job', 'cancel': 'Cancel SLURM task'}.get(op['label'])
-                 or submission_phase(content))
-        if op.get('operation_host')=='local':phase=phase.replace('SLURM','local')
+                 or None)
+        progress = None
+        if phase is None:
+            step = submission_progress.current(content)
+            if op.get('operation_host')=='local':step.update(name=step['name'].replace('SLURM','local'),detail=step['detail'].replace('SLURM','local'))
+            phase = submission_progress.text(step)
+            if op['state'] == 'running':
+                progress = submission_progress.follow(operations[key], step)
         outcome = None
-        if op['label'] in {'prepare SLURM submission', 'prepare local batches'} and op['state'] == 'done':
+        if op['label'] in PREPARING and op['state'] == 'done':
             outcome = prepared_outcome(Path(op['operation_cwd']))
-        return jsonify(**op, outcome=outcome, log=content, phase='Automatically resuming idle job' if op.get('automatic') else phase)
+        return jsonify(**op, outcome=outcome, progress=progress, log=submission_progress.shorter(content), phase='Automatically resuming idle job' if op.get('automatic') else phase)
 
     @app.get('/api/workflow/active-operation')
     def active_workflow_operation():

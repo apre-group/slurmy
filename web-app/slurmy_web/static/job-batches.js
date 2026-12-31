@@ -59,7 +59,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
     const formatTime=value=>value?value.replace('T',' '):'Not recorded';
     const scheduled=el('span',`Scheduled: ${formatTime(batch.scheduled)}`);scheduled.title=host==='local'?'Time this local job was dispatched.':'Time SLURM accepted this batch (Submit time). SSH timestamps are in cluster time; REST timestamps include their UTC offset.';
     const started=el('span',`Started: ${batch.started?formatTime(batch.started):['Pending','Not submitted'].includes(batch.state)?'Not started':'Not recorded'}`);
-    if(!prepared){timings.append(scheduled,started);summary.append(timings);}
+    if(!prepared&&batch.state!=='Prepared'){timings.append(scheduled,started);summary.append(timings);}
     const names=el('p',batch.solvers.length?`Solvers in this batch: ${batch.solvers.join(', ')}`:'Solvers unavailable','muted');
     if(batch.slurm_id)names.append(document.createTextNode(` · ${host==='local'?'Process':'SLURM'} ${batch.slurm_id}${batch.node?' · '+batch.node:''}`));
     details.append(summary,names,content);details.addEventListener('toggle',()=>{if(details.open)loadPairs(details,content,batch,expanded.get(batch.id)||0);else expanded.delete(batch.id);});
@@ -87,5 +87,5 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
  }
  window.addEventListener('hashchange',openLinkedBatches);
  openLinkedBatches();
- window.SlurmyBatches={refresh:loadList,show};
+ window.SlurmyBatches={refresh:loadList};
 }

@@ -346,7 +346,7 @@ function clusterTasksForUser(data) {
         if (collapsed) expandedNodes.delete(node.name);else expandedNodes.add(node.name);
       });
       name.append(toggle);
-      const nodeRow = row([name, node.state, used, node.idle, node.other, node.total,
+      const nodeRow = row([name, stateLabel(node.state), used, node.idle, node.other, node.total,
                            `${(node.memory_mib / 1024).toFixed(0)} GiB`]);
       const expansion = document.createElement('td');expansion.colSpan = 7;expansion.className = 'cluster-node-expansion';expansion.append(details);
       const expansionRow = row([expansion]);expansionRow.className = 'cluster-node-expansion-row';
@@ -373,7 +373,7 @@ function clusterTasksForUser(data) {
         tag.textContent = `Slurmy job · ${job.slurmy_id}`;
         name.append(tag);
       }
-      const state = cell(job.state);
+      const state = cell(stateLabel(job.state));
       state.title = job.reason || '';
       const allocation = document.createElement('td');allocation.append(resourceDetails(job));
       jobs.append(row([job.id, name, job.user, state, job.nodelist || job.reason || job.nodes,

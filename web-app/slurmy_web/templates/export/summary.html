@@ -9,6 +9,7 @@
 .count-table tbody th { font-weight: 600; background: color-mix(in srgb, var(--paper) 70%, var(--white)); }
 .count-table td.total { font-weight: 650; }
 .count-table td.with-times { text-align: left; }
+#following td:nth-child(n+3), #following th:nth-child(n+3) { text-align: left; }
 .value { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
 .times { margin-left: .6em; color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
 .times .cpu { display: inline-block; text-align: right; }
@@ -17,9 +18,9 @@
 {% block content %}
 <section class="panel">
 <h2>Solver Results Summary</h2>
-<p class="muted">Counts of solver-problem pairs by solver and status. In the Success column of the Summary table and in the Success status columns, the values in brackets after each count are the average CPU/WC times of that solver’s pairs counted there, in milliseconds (ms) or seconds (s): e.g. <code>46 (2.33/2.45s)</code> is 46 pairs that took 2.33 s of CPU time and 2.45 s of WC (wall-clock) time on average. Click a column heading to sort; when a column with times is sorted, solvers with equal counts are ordered by average time (faster first for decreasing counts), using the time chosen here.</p>
+<p class="muted">Counts of solver-problem pairs by solver and status. In the Success column of the Summary table and in the Success status columns, the values in brackets after each count are the average CPU/WC times of that solver’s pairs counted there, in milliseconds (ms) or seconds (s): e.g. <code>46 (2.33/2.45s)</code> is 46 pairs that took 2.33 s of CPU time and 2.45 s of WC (wall-clock) time on average.{% if data.following and data.following.rows %} The table of solutions and following solvers has the solvers whose results others use, e.g. to check their proofs. It counts the problems that each solved, and the statuses that the following solvers gave for those problems.{% endif %} Click a column heading to sort; when a column with times is sorted, solvers with equal counts are ordered by average time (faster first for decreasing counts), using the time chosen here.</p>
 <div class="tools"><label class="inline">Equal counts ordered by <select id="tie"><option value="cpu">CPU time</option><option value="wall">WC time</option></select></label></div>
-<div class="tables"><div class="table-scroll"><table id="summary" class="count-table"></table></div><div class="table-scroll"><table id="success" class="count-table"></table></div><div class="table-scroll"><table id="nosuccess" class="count-table"></table></div></div>
+<div class="tables"><div class="table-scroll"><table id="summary" class="count-table"></table></div>{% if data.following and data.following.rows %}<div class="table-scroll"><table id="following" class="count-table"></table></div>{% endif %}<div class="table-scroll"><table id="success" class="count-table"></table></div><div class="table-scroll"><table id="nosuccess" class="count-table"></table></div></div>
 </section>
 <footer>A copy of the Solver Results Summary saved from Slurmy. Status names follow the SZS ontology (https://szs.tptp.org/).</footer>
 {% endblock %}
@@ -110,8 +111,25 @@ function fill(table, caption, tableColumns, rows) {
     }
   });
 }
+// The solvers whose results others use, and what the following solvers say of the problems that they solved.
+function fillFollowing(rows) {
+  const table = document.getElementById('following'); if (!table) return;
+  const {columns: titles, rows: items} = DATA.following, head = make('tr'), body = make('tbody'), byName = new Map(items.map(item => [item.solver, item]));
+  head.append(...['Solver', 'Solutions', ...titles].map(title => make('th', title)));
+  for (const item of rows.map(x => byName.get(solvers[x])).filter(Boolean)) {
+    const tr = make('tr'); tr.append(make('th', item.solver), make('td', item.solutions.toLocaleString()));
+    for (const cell of item.cells) {
+      const td = make('td', cell && cell.counts.length ? undefined : '—');
+      (cell ? cell.counts : []).forEach((status, index) => { const span = make('span', `${status.count.toLocaleString()} ${status.short}`); span.title = `${status.name} from ${cell.solver}`; td.append(...(index ? [', '] : []), span); });
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  const thead = make('thead'); thead.append(head); table.replaceChildren(make('caption', 'Solutions and following solvers'), thead, body);
+}
 function render() {
   const rows = order();
+  fillFollowing(rows);
   fill(document.getElementById('summary'), 'Summary', summaryColumns, rows);
   fill(document.getElementById('success'), 'Success statuses', firstColumns, firstColumns.length ? rows : []);
   fill(document.getElementById('nosuccess'), 'NoSuccess statuses', restColumns, restColumns.length ? rows : []);

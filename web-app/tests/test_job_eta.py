@@ -32,7 +32,7 @@ class JobEtaTests(unittest.TestCase):
 
     def test_ui_explains_assumptions_and_marks_cached_eta_as_saved(self):
         source = (Path(__file__).parent.parent / 'slurmy_web/static/app.js').read_text()
-        functions = source[source.index('function jobCompletionLabel(job){'):source.index('function jobStatusBar(job){')]
+        functions = source[source.index('function stateLabel('):source.index('function badge(')] + source[source.index('function jobCompletionLabel(job){'):source.index('function jobStatusBar(job){')]
         code = r'''
 const assert=require('assert');
 class Element {
@@ -43,7 +43,7 @@ class Element {
  addEventListener(key,fn){this.events[key]=fn;}
  get textContent(){return this.text+this.children.map(node=>node.textContent).join('');}
 }
-const target=new Element(),$=()=>target;
+const target=new Element(),$=()=>target;let startProgress='';
 const document={createTextNode:text=>new Element(text)};
 const el=(tag,text='',cls='')=>Object.assign(new Element(text||''),{tag,className:cls});
 ''' + functions + r'''
@@ -66,6 +66,7 @@ assert(target.textContent.includes('ETA estimating'));
 data.state='DONE';data.completed=100;data.percent=100;
 renderJobCompletion(data);
 assert(!target.textContent.includes('ETA'));
+startProgress='Uploading · 39%';renderJobCompletion(data);assert.equal(target.textContent,'Starting · Uploading · 39%');
 assert.equal(etaDuration(90000),'1d 1h');
 '''
         subprocess.run(['node', '-e', code], check=True, capture_output=True, text=True)

@@ -161,7 +161,48 @@ function fillCountTable(target, columns, rows, caption, selectable = false) {
   });
   target.append(body);
 }
-let summaryTable = null;
+let summaryTable = null, followingTable = null;
+// The solvers whose results others use: how many problems each solved, and what the following solvers say of those.
+function fillFollowingTable(rows) {
+  const following = window.followingSolvers, wrap = followingTable.closest('.table-scroll');
+  wrap.hidden = !following?.rows?.length;
+  if (wrap.hidden) return;
+  followingTable.replaceChildren(make('caption', 'Solutions and following solvers'));
+  const head = make('thead'), header = make('tr'), body = make('tbody');
+  for (const title of ['Solver', 'Solutions', ...following.columns]) { const cell = make('th', title); cell.scope = 'col'; header.append(cell); }
+  head.append(header);
+  const count = (text, title, item) => {
+    const pick = make('button', text), chosen = window.sameFollowing?.(item) || false;
+    pick.type = 'button'; pick.className = 'solver-pick following-pick' + (chosen ? ' selected' : '');
+    pick.setAttribute('aria-pressed', String(chosen)); pick.title = title + '\nShow these problems in the Solver-Problem Pairs table (select again to remove)';
+    pick.addEventListener('click', () => window.chooseFollowing(item));
+    return pick;
+  };
+  const byName = new Map(following.rows.map(row => [row.solver, row]));
+  for (const item of rows.map(x => byName.get(solvers[x])).filter(Boolean)) {
+    const row = make('tr'), name = make('th', item.solver), solutions = make('td'); name.scope = 'row';
+    const problems = number => `${number.toLocaleString()} problem${number === 1 ? '' : 's'}`;
+    solutions.append(item.solutions ? count(item.solutions.toLocaleString(), `${problems(item.solutions)} solved by ${item.solver}`, {solver: item.solver, text: `solved by ${item.solver}`}) : '0');
+    row.append(name, solutions);
+    for (const cell of item.cells) {
+      const entry = make('td'); entry.className = 'following-statuses';
+      (cell?.counts || []).forEach((status, index) => {
+        if (index) entry.append(', ');
+        const text = `solved by ${item.solver}, with ${status.name} from ${cell.solver}`;
+        entry.append(count(`${status.count.toLocaleString()} ${status.short}`, `${problems(status.count)} ${text}`, {solver: item.solver, by: cell.solver, outcome: {label: status.label, source: status.source}, text}));
+      });
+      if (!cell?.counts?.length) entry.textContent = '—';
+      row.append(entry);
+    }
+    body.append(row);
+  }
+  followingTable.append(head, body);
+}
+window.renderFollowingSolvers = following => {
+  const changed = JSON.stringify(following ?? null) !== JSON.stringify(window.followingSolvers ?? null);
+  window.followingSolvers = following;
+  if (changed && statuses.length) renderTable();
+};
 function renderTable() {
   legend.replaceChildren();
   if (!restTable) {
@@ -172,6 +213,9 @@ function renderTable() {
     const first = make('div'); first.className = 'table-scroll outcome-summary-scroll';
     summaryTable = make('table'); summaryTable.id = 'outcome-cube-table-summary'; summaryTable.className = 'outcome-count-table';
     first.append(summaryTable); table.closest('.table-scroll').before(first);
+    const after = make('div'); after.className = 'table-scroll outcome-summary-scroll';
+    followingTable = make('table'); followingTable.id = 'outcome-following-table'; followingTable.className = 'outcome-count-table';
+    after.append(followingTable); first.after(after);
   }
   table.classList.add('outcome-count-table');
   const all = statuses.map((_, z) => z);
@@ -211,6 +255,7 @@ function renderTable() {
   if (reordered) rebuild();
   summaryTable.closest('.table-scroll').hidden = !statuses.length;
   if (statuses.length) fillCountTable(summaryTable, summary, rows, 'Summary', true);
+  fillFollowingTable(statuses.length ? rows : []);
   table.closest('.table-scroll').hidden = false;
   fillCountTable(table, first, firstEmpty ? [] : rows, 'Success statuses');
   restTable.closest('.table-scroll').hidden = false;

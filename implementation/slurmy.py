@@ -662,6 +662,7 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         for target in (assets / "site_config.py", assets / "builds/site_config.py"):
             shutil.copyfile(REPO / "implementation/site_config.py", target)
         shutil.copyfile(REPO / "implementation/package_inputs.py", assets / "package_inputs.py")
+        shutil.copyfile(REPO / "implementation/upload_inputs.py", assets / "upload_inputs.py")
         if axioms:
             shutil.copy2(REPO / 'implementation/prepare_axioms.py', assets / 'prepare_axioms.py')
             (assets / 'axiom-paths.json').write_text(json.dumps(

@@ -4,11 +4,11 @@ from functools import lru_cache
 import io
 import json
 from .batches import batch_members, batch_summaries
-from .monitor import JobSnapshot, TaskDefinition
+from .monitor import JobSnapshot, TaskDefinition, used_solvers
 from .slurmy_paths import download_path, problem_path, problem_source
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=16)
 def _read(directory, metadata_stamp, manifest_stamp):
     assets=directory/'submit.sh.files'
     metadata=json.loads((assets/'metadata.json').read_text())
@@ -19,7 +19,7 @@ def _read(directory, metadata_stamp, manifest_stamp):
         for line in stream:
             item=json.loads(line);task=int(item['task_id'])
             job.tasks[task]=TaskDefinition(task,solver=item.get('solver') or item.get('system',''),
-                problem=item.get('problem',''),remote_problem=item.get('remote_problem') is True,command=item.get('remote_command') or item.get('command',''))
+                problem=item.get('problem',''),remote_problem=item.get('remote_problem') is True,command=item.get('remote_command') or item.get('command',''),limiter_command=item.get('limiter_command',''),uses=used_solvers(item))
     if any(task not in job.tasks for batch in metadata['planned_batch_tasks'] for task in batch):
         raise ValueError('The prepared batch plan is incomplete. Run Prepare only again.')
     return job

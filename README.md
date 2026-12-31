@@ -333,9 +333,11 @@ The files Slurmy writes, and how to use a workflow from the command line with
 On a workflow's page, optionally enter a **Job name**, then press **Prepare &
 dispatch job**. This prepares the submission files, runs any builds, uploads the
 solvers and problems, and submits the batches to SLURM. The arrow menu beside it
-offers **Prepare only** (prepare without submitting, e.g. to inspect the batches)
+offers **Prepare only** (prepare without submitting, e.g. to inspect the batches:
+the job is then listed as Prepared, and **Start** on its page submits it)
 and **Dispatch prepared job** (submit what was prepared last). **View submission
-progress** shows the progress of a running submission.
+progress** shows the progress of a running submission. It has a bar when it is known how much of
+a step is done, e.g. the size, speed and time left of the upload.
 
 Without a job name, Slurmy uses the workflow name, adding `(1)`, `(2)` and so on
 when that name is already taken.
@@ -388,6 +390,9 @@ A job's page updates while the job runs.
 - **Solver Results Summary** compares the solvers: counts per status, with the
   average CPU/WC times of successful pairs in brackets. **Show 3D plot** shows
   the same counts as bars.
+  If solvers use the results of others, e.g. to check their proofs, a table also
+  shows how many problems each solver solved, and the statuses that the solvers
+  following it gave for those. Select a count to show its problems in the table below.
 - **Solver-Problem Pairs** has one row per problem and one column per
   solver, each entry giving the status and CPU/WC time, and a postprocessor's
   short display text if it reports one (e.g. `O(n^2), certified`). Solvers are

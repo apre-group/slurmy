@@ -713,6 +713,7 @@ class JobSnapshot:
     submission_offsets: dict[str, int] = field(default_factory=dict)
     submitted_batches: set[int] = field(default_factory=set)
     submission_state: str = ""
+    changed_since: bool = False  # For a prepared job: the workflow was changed after it was prepared.
     controller_state: str = ""
     controller_log: str = ""
     queue_available: bool = False
@@ -778,6 +779,8 @@ class JobSnapshot:
 
     @property
     def attention(self) -> str:
+        if self.submission_state == 'prepared':
+            return 'The workflow has been changed since this job was prepared. Start runs the job as it was prepared.' if self.changed_since else ''
         if self.metadata.get('backend')=='local':
             return '' if self.completed>=self.task_count or self.submission_state=='stopped' or self.controller_state=='active' else 'Local job is not running. Resume to retry unfinished solver-problem pairs; completed results are kept. '+self.controller_error
         if self.completed >= self.task_count or self.submission_state == 'stopped':
@@ -832,6 +835,7 @@ class JobSnapshot:
 
     @property
     def state(self) -> str:
+        if self.submission_state == 'prepared':return 'PREPARED'
         if self.metadata.get('backend')=='local' and self.controller_state=='active' and self.metadata.get('local_state')=='building':return 'BUILDING'
         if not self.metadata and not self.submission_offsets and not self.slurm:
             return "SETUP INCOMPLETE"

@@ -16,7 +16,7 @@ if [[ -z ${SLURMY_PYTHON:-} ]]; then
     }
 fi
 export SLURMY_PYTHON
-for tool in ssh scp tar; do
+for tool in ssh tar; do
     command -v "$tool" >/dev/null || { echo "Missing required tool: $tool. Install it and retry." >&2; exit 1; }
 done
 HOST=${SLURMY_HOST:?Set SLURMY_HOST, or ssh_host in your Slurmy site file (~/.config/slurmy/site.json)}
@@ -91,11 +91,11 @@ if ! ssh_stage remote_prepare.sh 'Preparing upload'; then
 fi
 upload_ok=false
 for attempt in 1 2 3; do
-    if scp "${SSH_REUSE[@]}" -- "$TEMP_DIR/inputs.tar.gz" "$TEMP_DIR/job-files.tar.gz" "$HOST:slurmy/jobs/.staging-$JOB_ID/incoming/"; then
+    if "$SLURMY_PYTHON" "$ASSETS/upload_inputs.py" "$HOST" "slurmy/jobs/.staging-$JOB_ID/incoming" "${SSH_REUSE[@]}" -- "$TEMP_DIR/inputs.tar.gz" "$TEMP_DIR/job-files.tar.gz"; then
         upload_ok=true; break
     fi
     echo "Uploading inputs: SSH attempt $attempt/3 failed." >&2
-    (( attempt == 3 )) || sleep 2
+    (( attempt == 3 )) || { echo "Upload progress: the connection was lost; trying again ($((attempt + 1)) of 3)"; sleep 2; }
 done
 if [[ "$upload_ok" != true ]]; then
     echo 'Upload failed; the incomplete staging directory was not published or submitted.' >&2; exit 1

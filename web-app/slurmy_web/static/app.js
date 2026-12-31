@@ -58,8 +58,18 @@ const otherOutcomeColors=['#6d70b7','#a66b8b','#628b51','#ac7650','#568d9c','#a5
 let selectedOutcomes=[];
 // Solvers chosen in the Solver Results Summary table; they limit the Solver-Problem Pairs table's columns.
 let selectedSolvers=[];
+// A count chosen in the Solutions and Following Solvers table: {solver, by, outcome, text}, or null. The
+// Solver-Problem Pairs table then shows the problems counted there, for the solver and the one that follows it.
+let selectedFollowing=null;
+function sameFollowing(item){return Boolean(selectedFollowing)&&selectedFollowing.solver===item.solver&&selectedFollowing.by===item.by&&selectedFollowing.outcome?.label===item.outcome?.label&&selectedFollowing.outcome?.source===item.outcome?.source;}
+function chooseFollowing(item){
+ const chosen=!sameFollowing(item);selectedFollowing=chosen?item:null;selectedSolvers=chosen?[item.solver,...(item.by?[item.by]:[])]:[];
+ selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);window.rerenderOutcomeTables?.();refresh();window.showPairsMatrixSelection?.(chosen);
+}
+// Any other choice of solvers or statuses replaces it.
+function dropFollowing(){if(!selectedFollowing)return;selectedFollowing=null;selectedSolvers=[];window.rerenderOutcomeTables?.();}
 function isSolverSelected(name){return selectedSolvers.includes(name);}
-function chooseSolver(name){selectedSolvers=isSolverSelected(name)?selectedSolvers.filter(item=>item!==name):[...selectedSolvers,name];window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(selectedSolvers.length>0);}
+function chooseSolver(name){dropFollowing();selectedSolvers=isSolverSelected(name)?selectedSolvers.filter(item=>item!==name):[...selectedSolvers,name];window.rerenderOutcomeTables?.();window.showPairsMatrixSelection?.(selectedSolvers.length>0);}
 const outcomeSelected=item=>selectedOutcomes.some(selected=>selected.label===item.label&&selected.source===item.source);
 const outcomeSelectionKey=()=>JSON.stringify(selectedOutcomes);
 function updateOutcomeFilter(){
@@ -68,11 +78,12 @@ function updateOutcomeFilter(){
  text('#outcome-filter-label',`Selected statuses: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'' )).join(', ')}`);
 }
 function chooseOutcome(item){
+ dropFollowing();
  selectedOutcomes=outcomeSelected(item)?selectedOutcomes.filter(selected=>selected.label!==item.label||selected.source!==item.source):[...selectedOutcomes,{label:item.label,source:item.source}];
  taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
  window.showPairsMatrixSelection?.(true);
 }
-function clearOutcomeSelection(){selectedSolvers=[];window.rerenderOutcomeTables?.();selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();window.showPairsMatrixSelection?.(false);}
+function clearOutcomeSelection(){selectedFollowing=null;selectedSolvers=[];window.rerenderOutcomeTables?.();selectedOutcomes=[];taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();window.showPairsMatrixSelection?.(false);}
 $('#clear-outcome-filter')?.addEventListener('click',clearOutcomeSelection);
 // The exact-counts tables say "limiter"; use the same short source name everywhere.
 function outcomeSource(source){return source==='resource limiter'?'limiter':source;}
@@ -101,6 +112,7 @@ function summaryTable(items,total,open){
 }
 function sameSelection(members){return members.length===selectedOutcomes.length&&members.every(outcomeSelected);}
 function selectOutcomes(members){
+ dropFollowing();
  selectedOutcomes=members.map(item=>({label:item.label,source:item.source}));
  taskPage=0;syncTableUrl(true);updateOutcomeFilter();renderOutcomes(jobData?.outcomes);refresh();
  window.showPairsMatrixSelection?.(members.length>0);
@@ -165,6 +177,8 @@ function renderOutcomes(outcomes,overview){
  window.outcomeCubeData=items;window.renderOutcomeCube?.(items);
  updateOutcomeFilter();
 }
+// States are shown with a capital only at the start: RUNNING and queued as Running and Queued. Solvers' own statuses keep their case.
+function stateLabel(state){return String(state||'Unknown').toLowerCase().replaceAll('_',' ').replace(/(^|· )[a-z]/g,start=>start.toUpperCase());}
 function badge(state){const value=state.toLowerCase();const info=szsCatalog[state.split('(')[0]];if(info){const cls=info.category==='solver-error'?'bad':['time-limit','memory-limit','resource-limit'].includes(info.category)?'limit':info.ontology==='Success'?'good':'';return el('span',state,`badge ${cls}`);}let cls='';if(/error|fail|incomplete|interrupted|cancel|not run/.test(value))cls='bad';else if(/limit|timeout/.test(value))cls='limit';else if(/run|pending|submit|dispatch|completing/.test(value))cls='active';else if(/done|ok|completed|theorem|unsatisfiable|satisfiable|counter/.test(value))cls='good';return el('span',state,`badge ${cls}`);}
 // Status lines are kept to one line (see workflows.css), so their full text is also the tooltip.
 function text(id, value){const node=$(id);if(node){node.textContent=value;if(node.matches('.status-line'))node.title=value;}}
@@ -256,8 +270,13 @@ function jobActionControls(){
  const stopped=jobData?.state==='STOPPED', complete=jobData?.percent>=100;
  $('#stop-job').disabled=(stopped&&jobAction!=='resume')||complete||jobAction==='stop';
  $('#stop-job').textContent=jobAction==='stop'?'Stopping…':'Stop';
- $('#resume-job').disabled=Boolean(jobAction)||!(jobData?.can_resume??stopped)||complete;
- for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-web-pages','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction);
+ // A job that was only prepared has not been submitted: Start does that, and there is nothing to stop or download.
+ const prepared=jobData?.state==='PREPARED',resume=$('#resume-job');
+ resume.disabled=Boolean(jobAction)||!prepared&&(!(jobData?.can_resume??stopped)||complete);
+ resume.textContent=prepared?(jobAction?'Starting…':'Start'):'Resume';
+ resume.title=prepared?'Submit this prepared job':'Keep completed results and retry unfinished solver-problem pairs';
+ $('#stop-job').disabled||=prepared;
+ for(const id of ['delete-job','sync','sync-debug','sync-starexec','sync-web-pages','sync-menu-toggle'])$('#'+id).disabled=Boolean(jobAction)||prepared&&id!=='delete-job';
 }
 function lockWorkflowActions(locked){if(page!=='workflow')return;for(const id of ['prepare','submit','submit-only','submit-menu-toggle']){const control=$('#'+id);if(control)control.disabled=locked;}}
 // Slurmy's own messages about downloads and prepared files; other output stays exactly as it was printed.
@@ -270,15 +289,25 @@ function updateOperationLog(value){
  log.textContent=value;
  log.scrollTop=follow?log.scrollHeight:top;
 }
+// The step that a preparation or submission is at, with a bar when it is known how much of it is done.
+let startProgress='';
+function showProgress(progress){
+ const pane=$('#operation-progress'),bar=pane?.querySelector('progress');if(!pane)return;
+ const soFar=progress&&progress.percent==null&&progress.seconds>=5?`${progress.seconds<90?`${progress.seconds} s`:`${Math.round(progress.seconds/60)} min`} so far`:'';
+ const detail=progress?[progress.detail,soFar].filter(Boolean).join(' · '):'';
+ pane.hidden=!progress||!detail&&progress.percent==null;bar.hidden=progress?.percent==null;if(progress?.percent!=null)bar.value=progress.percent;pane.querySelector('p').textContent=detail;
+ const now=page==='job'&&jobData?.state==='PREPARED'&&progress?[progress.name,detail].filter(Boolean).join(' · '):'';
+ if(now!==startProgress){startProgress=now;if(jobData)renderJobCompletion(jobData);}
+}
 async function watchOperation(id){
   clearTimeout(operationTimer);currentOperationId=id;operationVisibility();sessionStorage.setItem('slurmy-operation',id);
   try{
-    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',op.outcome||`${op.phase} · ${op.state}`);updateOperationLog(shortLogPaths(op.log||'Starting…'));
+    const op=await api('/api/operations/'+encodeURIComponent(id));if(currentOperationId!==id)return;text('#operation-title',op.outcome||`${op.progress?.name||op.phase} · ${op.state}`);showProgress(op.progress);updateOperationLog(shortLogPaths(op.log||'Starting…'));
     const match=op.log.match(/Slurmy job ID: ([A-Za-z0-9._-]+)/);
     $('#submitted-link')?.remove();
-    if(op.outcome&&window.SlurmyBatches){const node=link('View prepared batches →','#job-batches');node.id='submitted-link';node.addEventListener('click',event=>{event.preventDefault();operationHidden=true;sessionStorage.setItem('slurmy-operation-hidden',id);operationVisibility();window.SlurmyBatches.show();});$('#operation').append(node);}
-    if(match&&['prepare and dispatch SLURM job','dispatch prepared SLURM job'].includes(op.label)){announceJob(match[1],op.requested_name);if($('#jobs-body'))renderJobs();const node=link('View submitted job →','/jobs/'+encodeURIComponent(match[1])+'?'+params({}));node.id='submitted-link';$('#operation').append(node);refresh();}
-    if(op.scope===host+':'+document.body.dataset.job){jobAction=op.state==='running'?op.label:null;jobActionControls();}
+    if(op.prepared_job){const node=link('View prepared job →','/jobs/'+encodeURIComponent(op.prepared_job)+'?'+params({}));node.id='submitted-link';node.addEventListener('click',()=>sessionStorage.setItem('slurmy-operation-hidden',id));$('#operation').append(node);}
+    if(match&&['prepare and dispatch SLURM job','dispatch prepared SLURM job'].includes(op.label)){announceJob(match[1],op.requested_name);if(page==='job'&&jobData?.state==='PREPARED'){location.replace('/jobs/'+encodeURIComponent(match[1])+'?'+params({}));return;}if($('#jobs-body'))renderJobs();const node=link('View submitted job →','/jobs/'+encodeURIComponent(match[1])+'?'+params({}));node.id='submitted-link';$('#operation').append(node);refresh();}
+    if(op.scope===host+':'+document.body.dataset.job||page==='job'&&jobData?.state==='PREPARED'&&op.scope===jobData.directory){jobAction=op.state==='running'?op.label:null;jobActionControls();}
     if(op.state==='running'){text('#show-operation',page==='workflow'?'View submission progress':'View progress');lockWorkflowActions(true);operationTimer=setTimeout(()=>watchOperation(id),1500);}
     else{lockWorkflowActions(false);if(page==='workflow')window.SlurmyBatches?.refresh();sessionStorage.removeItem('slurmy-operation');text('#show-operation','View completed operation');if(op.label!=='delete')await refresh(true);}
   }catch(error){jobAction=null;jobActionControls();lockWorkflowActions(false);updateOperationLog(error.message);sessionStorage.removeItem('slurmy-operation');}
@@ -309,7 +338,7 @@ async function deleteJob(id, control, redirect=false, offerArchive=true, name=nu
   const options=await api(`/api/jobs/${encodeURIComponent(id)}/delete-options?`+params({}));
   name=name||jobs.find(job=>job.id===id)?.name||jobData?.name||id;
   const choice=await SlurmyDialog.choose({title:'Delete Job?',danger:true,
-   message:(offerArchive?`How would you like to delete “${name}”? Moving it to the recovery archive hides it from the job lists and keeps its cluster files and downloads; a running job is stopped first. Deleting permanently stops the job and deletes its cluster files; it cannot be undone or resumed.`
+   message:options.prepared?`How would you like to delete “${name}”? It has been prepared but not submitted. ${offerArchive?'Moving it to the recovery archive hides it from the job lists. ':''}Deleting it permanently deletes its prepared files; it cannot be undone. The workflow is kept.`:(offerArchive?`How would you like to delete “${name}”? Moving it to the recovery archive hides it from the job lists and keeps its cluster files and downloads; a running job is stopped first. Deleting permanently stops the job and deletes its cluster files; it cannot be undone or resumed.`
     :`“${name}” will be stopped before its cluster files are deleted. Deleted jobs cannot be resumed or restored.`)+(options.synced?' Choose whether to keep the downloaded results on this computer.':''),
    choices:[...(offerArchive?[{value:'archive',label:'Move to recovery archive',secondary:true}]:[]),
     {value:'keep',label:options.synced?'Delete permanently, keep downloads':'Delete permanently',danger:true},...(options.synced?[{value:'both',label:'Delete permanently with downloads',danger:true}]:[])]});
@@ -344,7 +373,7 @@ async function deleteJob(id, control, redirect=false, offerArchive=true, name=nu
   }
   control.textContent='Stopping and deleting…';
   const deleting=await api(`/api/jobs/${encodeURIComponent(id)}/delete?`+params({}),{delete_local:deleteLocal});
-  operationHidden=false;sessionStorage.removeItem('slurmy-operation-hidden');watchOperation(deleting.id);
+  if(deleting.id){operationHidden=false;sessionStorage.removeItem('slurmy-operation-hidden');watchOperation(deleting.id);}
   let deletion=deleting;
   while(deletion.state==='running'){
    await new Promise(resolve=>setTimeout(resolve,1500));
@@ -354,7 +383,7 @@ async function deleteJob(id, control, redirect=false, offerArchive=true, name=nu
   savePendingJobs(pendingJobs().filter(item=>item.id!==id));
   if(redirect){location.href='/?'+params({});return;}
   jobs=jobs.filter(item=>item.id!==id);renderJobs();
-  notice(`Deleted job ${name} from the cluster${deleteLocal?' and this computer':''}.`);
+  notice(options.prepared?`Deleted prepared job ${name}.`:`Deleted job ${name} from the cluster${deleteLocal?' and this computer':''}.`);
   window.dispatchEvent(new CustomEvent('slurmy-job-deleted',{detail:id}));
  }catch(error){notice(error.message);}finally{control.disabled=false;control.textContent=originalLabel;}
 }
@@ -370,7 +399,7 @@ async function renameJob(id,current){
   notice(result.warning||`Job renamed to ${result.name}.`);
  }catch(error){notice(error.message);}
 }
-function announceJob(id,name){const known=pendingJobs();if(!known.some(job=>job.id===id))known.push({id,host,directory:document.body.dataset.directory||'',name:name||document.querySelector('h1')?.textContent||'Slurmy',state:'SUBMITTED',total:0,completed:0,percent:0,issues:0,created:Date.now()/1000});savePendingJobs(known);}
+function announceJob(id,name){const known=pendingJobs();if(!known.some(job=>job.id===id))known.push({id,host,directory:document.body.dataset.directory||jobData?.directory||'',name:name||document.querySelector('h1')?.textContent||'Slurmy',state:'SUBMITTED',total:0,completed:0,percent:0,issues:0,created:Date.now()/1000});savePendingJobs(known);}
 function remoteState(state){for(const panel of [$('#remote-data'),$('#results-overview')]){if(!panel)continue;panel.classList.remove('loading','refreshing','stale');if(state)panel.classList.add(state);panel.setAttribute('aria-busy',String(state==='loading'||state==='refreshing'));}}
 function loadingRow(body,columns,message,failed=false){body.replaceChildren();const row=el('tr');row.className=failed?'loading-row failed-row':'loading-row';const cell=el('td');cell.colSpan=columns;if(!failed)cell.append(el('span','', 'spinner'));cell.append(document.createTextNode(' '+message));row.append(cell);body.append(row);}
 function beginRefresh(){clearTimeout(staleTimer);remoteState(hasLoadedRemote?'refreshing':'loading');const refresh=$('#refresh');if(refresh){refresh.disabled=true;refresh.textContent='↻ Refreshing…';}if(hasLoadedRemote)text('#connection',`Refreshing data from ${host}… Previously loaded data remains visible.`);}
@@ -383,14 +412,14 @@ function scheduleStaleWarning(){
 }
 let jobStatusTooltip = null;
 function taskStatus(task){
- const status=badge(task.state||'Unknown');status.textContent=szsCode(task.state||'Unknown');status.classList.add('task-status');status.tabIndex=0;
- const lines=[`Status: ${task.state||'Unknown'}`];
+ const state=task.finished===false?stateLabel(task.state):task.state||'Unknown',status=badge(state);status.textContent=szsCode(state);status.classList.add('task-status');status.tabIndex=0;
+ const lines=[`Status: ${state}`];
  if(task.szs_code)lines.push(`SZS: ${task.szs_code} · ${task.szs_ontology}`);
  if(task.finished!==undefined)lines.push(task.finished?'Finished solver-problem pair.':'Not finished.');
  if(task.will_run)lines.push(`Will run: ${task.will_run}`);
  if(task.reason)lines.push(task.reason);
  const description=lines.join('\n');
- status.setAttribute('aria-label',task.state||'Unknown');
+ status.setAttribute('aria-label',state);
  const show=(x,y)=>{
   if(!jobStatusTooltip){jobStatusTooltip=el('div',undefined,'pie-tooltip');jobStatusTooltip.setAttribute('role','tooltip');document.body.append(jobStatusTooltip);}
   jobStatusTooltip.id='pair-status-tooltip';jobStatusTooltip.textContent=description;jobStatusTooltip.hidden=false;
@@ -409,7 +438,7 @@ function taskStatus(task){
 function jobCompletionLabel(job){
  const total=job.total||0, completed=job.completed||0;
  if(total&&completed>=total)return `Complete · ${total.toLocaleString()} solver-problem pairs finished`;
- const state=(job.state||'Pending').toLowerCase().replace(/\b[a-z]/g,letter=>letter.toUpperCase());
+ const state=stateLabel(job.state||'Pending');
  if(!total)return `${state} · Awaiting solver-problem pair count`;
  return `${state} · ${completed.toLocaleString()} / ${total.toLocaleString()} solver-problem pairs finished (${job.percent.toFixed(1)}%)`;
 }
@@ -420,6 +449,7 @@ function etaDuration(seconds){
 // The (i) of every help; the same drawing as info_icon in _help.html.
 const INFO_ICON='<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><circle cx="10" cy="10" r="8.7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11.4" cy="5.5" r="1.3" fill="currentColor"/><path d="M8.6 8.6h2.9l-1.6 5.6c-.15.5.1.7.5.5.4-.2.8-.6 1.2-1.1l.5.4c-.8 1.2-1.7 2-2.9 2-1 0-1.4-.6-1.1-1.6l1.3-4.7c.1-.4-.2-.5-.9-.5z" fill="currentColor"/></svg>';
 function renderJobCompletion(data,node=$('#job-completion')){
+ if(startProgress&&node===$('#job-completion')){node.replaceChildren(document.createTextNode('Starting · '+startProgress));return;}
  node.replaceChildren(document.createTextNode(`${data.refresh?.stale?'Saved status: ':''}${jobCompletionLabel(data)}`));
  if(data.state!=='RUNNING'||data.completed>=data.total)return;
  const saved=data.refresh?.stale?'Saved ETA':'ETA';
@@ -437,7 +467,7 @@ function jobStatusBar(job){
  const total=job.total||0, completed=job.completed||0;
  const description=total?`${completed.toLocaleString()} / ${total.toLocaleString()} finished${completed<total?` · ${(total-completed).toLocaleString()} unfinished`:''}`:job.provisional?'Preparing submission metadata…':'Waiting for cluster metadata…';
  const heading=el('div',undefined,'job-status-heading');
- heading.append(badge(total&&completed>=total?'Complete':job.state),el('span',description,'progress-label'));
+ heading.append(badge(total&&completed>=total?'Complete':stateLabel(job.state)),el('span',description,'progress-label'));
  container.append(heading);
  if(!total)return container;
  const segments=job.outcomes?.length?job.outcomes:[{label:'Finished · outcome pending',count:completed},{label:'Not finished',count:Math.max(0,total-completed)}];
@@ -554,7 +584,7 @@ function showPairHeading(task){
  title.replaceChildren(document.createTextNode(heading.slice(0,at)),el('span',problem,'problem-name'),document.createTextNode(heading.slice(at+problem.length)));
 }
 function pairHeading(task){
- const parts=[String(task.id),task.solver,task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'',task.state?szsCode(task.state):'',
+ const parts=[String(task.id),task.solver,task.problem?String(task.problem).split(/[\\/]/).filter(Boolean).pop():'',task.state?szsCode(task.finished===false?stateLabel(task.state):task.state):'',
   task.cpu!=null?`CPU ${duration(task.cpu)}`:'',task.wall!=null?`WC ${duration(task.wall)}`:'',task.memory!=null?memory(task.memory):'',task.node||'',task.slurm_id||''];
  return parts.filter(Boolean).join(' · ');
 }
@@ -594,7 +624,7 @@ async function fetchJob(fresh=false){
  for(const item of selectedOutcomes){requestParams.append('outcome',item.label);requestParams.append('origin',item.source);}
  const data=await api(`/api/jobs/${encodeURIComponent(jobId)}?${requestParams}`);
  if(requestedPage!==taskPage||perPage!==pageSize('#task-page-size')||sort!==tableSort.tasks.key||direction!==tableSort.tasks.direction||query!==$('#task-filter').value||outcomeKey!==outcomeSelectionKey()){scheduleRefresh();return;}
- jobData=data;
+ jobData=data;if(window.renderFollowingSolvers)window.renderFollowingSolvers(data.following);else window.followingSolvers=data.following;
  if(!jobViewApplied){jobViewApplied=true;applyJobView(data.view);}
  showArchivedJob(data.archived);
  watchRecovery(data);
@@ -729,7 +759,7 @@ $('#sync-all')?.addEventListener('click',()=>{closeSyncMenu();$('#sync')?.click(
 $('#sync-incremental')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync',incremental:true});});
 $('#sync-starexec-incremental')?.addEventListener('click',()=>{closeSyncMenu();startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'sync_starexec',incremental:true});});
 $('#stop-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'stop'}));
-$('#resume-job')?.addEventListener('click',()=>startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:'resume'}));
+$('#resume-job')?.addEventListener('click',async event=>{const start=jobData?.state==='PREPARED';if(start&&host!=='local'&&!await reservationReady(event.currentTarget)){jobActionControls();return;}startOperation(`/api/jobs/${encodeURIComponent(document.body.dataset.job)}/action?`+params({}),{action:start?'start':'resume'});});
 
 $('#delete-job')?.addEventListener('click',event=>deleteJob(document.body.dataset.job,event.currentTarget,true));
 const submitMenu=$('#submit-menu'),submitMenuToggle=$('#submit-menu-toggle');
@@ -747,7 +777,7 @@ function workflowAction(action){closeSubmitMenu();if(action!=='prepare')try{sess
 $('#prepare')?.addEventListener('click',()=>workflowAction('prepare'));
 // Dispatching with a SLURM reservation: check first that it exists, is current, and admits you.
 async function reservationReady(button){
- const directory=document.body.dataset.directory;if(!directory)return true;
+ const directory=document.body.dataset.directory||jobData?.directory;if(!directory)return true;
  const label=button?.textContent;if(button){button.disabled=true;button.dataset.busy='true';button.textContent='Checking reservation…';}
  try{
   const result=await api('/api/workflow/reservation-check?'+params({directory}));
@@ -951,13 +981,13 @@ $('#connection-test')?.addEventListener('click',async()=>{
   const td=el('td',undefined,'matrix-cell');
   if(!entry){td.textContent='—';td.classList.add('matrix-missing');return td;}
   // Unfinished (INP) pairs show their own state (queued, pending, running) where others show times.
-  const times=entry.finished===false&&entry.state?entry.state:pairTimes(entry.cpu,entry.wall);
+  const times=entry.finished===false&&entry.state?stateLabel(entry.state):pairTimes(entry.cpu,entry.wall);
   // Status on the left, the two times on the right of the cell.
   const line=el('div',undefined,'matrix-entry');line.append(el('span',entry.code,'matrix-code'));if(entry.display)line.append(el('span',entry.display,'matrix-display'));if(times)line.append(el('span',times,'matrix-times'));td.append(line);
   const unfinished=entry.finished===false||/^(pending|running|INP)$/.test(entry.code);
   td.classList.add(unfinished?'matrix-unfinished':entry.success?'matrix-success':'matrix-nosuccess');
   if(selectedOutcomes.length&&!selectedCell(entry))td.classList.add('matrix-dimmed');
-  td.title=entry.finished===false?`${entry.label} · ${entry.state||'not finished'}\nClick to show this pair's details`:`${entry.label}${entry.display?` · ${entry.display}`:''}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
+  td.title=entry.finished===false?`${entry.label} · ${stateLabel(entry.state||'not finished')}\nClick to show this pair's details`:`${entry.label}${entry.display?` · ${entry.display}`:''}\nCPU ${duration(entry.cpu)} · WC ${duration(entry.wall)}\nClick to show this pair's output`;
   td.tabIndex=0;td.dataset.taskId=entry.id;td.classList.add('matrix-clickable');return td;
  }
  function render(data){
@@ -980,14 +1010,14 @@ $('#connection-test')?.addEventListener('click',async()=>{
   if(!data.rows.length){const tr=el('tr'),td=el('td',data.all_problems?'No matching problems.':'No solver-problem pairs yet.');td.colSpan=data.solvers.length+1;tr.append(td);body.append(tr);}
   table.replaceChildren(head,body);
   lastPage=Math.max(0,Math.ceil(data.total_problems/data.per_page)-1);
-  const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0,searched=Boolean(searchField?.value.trim());
+  const filtered=selectedOutcomes.length>0,someSolvers=selectedSolvers.length>0,searched=Boolean(searchField?.value.trim())||Boolean(selectedFollowing);
   label.textContent=`${filtered||searched?`${data.total_problems.toLocaleString()} of ${(data.all_problems??data.total_problems).toLocaleString()} problems match`:`${data.total_problems.toLocaleString()} problems`} · ${someSolvers?`${data.solvers.length} of ${data.all_solvers??data.solvers.length}`:data.solvers.length} solvers · page ${data.page+1} of ${lastPage+1}`;
   $('#matrix-filter').hidden=!filtered&&!someSolvers;
-  $('#matrix-filter-label').textContent=[filtered?`Showing problems with: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'')).join(', ')}`:'',someSolvers?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
+  $('#matrix-filter-label').textContent=[selectedFollowing?`Showing problems ${selectedFollowing.text}`:'',filtered?`Showing problems with: ${selectedOutcomes.map(item=>outcomeName(item)+(item.source?` (${outcomeSource(item.source)})`:'')).join(', ')}`:'',someSolvers&&!selectedFollowing?`Solvers: ${selectedSolvers.join(', ')}`:''].filter(Boolean).join(' · ');
   previous.disabled=data.page<=0;next.disabled=data.page>=lastPage;
  }
  // The statuses selected in the Results Overview, and the search text, filter the table (and the CSV) to matching problems.
- function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu',columns:matrixColumns}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);const text=searchField?.value.trim();if(text)search.set('search',text);return search.toString();}
+ function query(values){const search=new URLSearchParams(params({...values,tie:matrixTieBreak?.value||'cpu',columns:matrixColumns}));for(const item of selectedOutcomes){search.append('outcome',item.label);search.append('origin',item.source||'');}for(const solver of selectedSolvers)search.append('solver',solver);if(selectedFollowing){search.set('solved',selectedFollowing.solver);if(selectedFollowing.by){search.set('by',selectedFollowing.by);search.set('bylabel',selectedFollowing.outcome.label);search.set('byorigin',selectedFollowing.outcome.source||'');}}const text=searchField?.value.trim();if(text)search.set('search',text);return search.toString();}
  const selectedCell=entry=>selectedOutcomes.some(item=>item.label===entry.outcome?.[0]&&(item.source||'')===(entry.outcome?.[1]||''));
  async function load(){
   if(!pane.open)return;const mine=++request;
