@@ -2,7 +2,7 @@
 // Font Awesome Free glyphs are decorative; action text and accessible names stay
 // intact when controls are created, relabelled, or moved by other UI code.
 window.SlurmyActionIcons=(()=>{
-  const selector='button,a.button,label.button,a.back';
+  const selector='button,a.button,label.button,a.back,a[data-step-tab]';
   const rules=[
     [/3d|comparison/i,'cube'],[/recovery|archive/i,'box-archive'],
     [/replace/i,'upload'],[/duplicat|copy|import.*configuration|(?:sources|configuration|limiter) from existing workflow/i,'copy'],[/download/i,'download'],[/upload|import/i,'upload'],
@@ -25,7 +25,7 @@ window.SlurmyActionIcons=(()=>{
   function decorate(control){
     if(control.matches('.path-info-icon,.placeholder-insert,.collapse-toggle,.sort-button,.theme-option,.outcome-row-button,.outcome-summary-button,.solver-pick,.cluster-node-button,.theme-toggle')||control.closest('template'))return;
     const label=(control.getAttribute('aria-label')||control.textContent||'').trim();
-    const stepIcons=['list-check','gears','folder-open','shield-halved','sliders','floppy-disk'];
+    const stepIcons=['gears','folder-open','shield-halved','sliders'];
     let icon=stepIcons[control.dataset.stepTab]||iconFor(label);
     if(!icon && control.textContent.trim()==='✕')icon='xmark';
     if(!icon){if(control.dataset.actionIcon)delete control.dataset.actionIcon;return;}

@@ -81,7 +81,7 @@ const api=async()=>{if(result instanceof Error)throw result;return result;};
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the editor regression check')
     def test_account_lookup_does_not_block_editing_the_next_step(self):
         source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        function=source[source.index(' async function validSection(){'):source.index(' let navigating=false;')]
+        function=source[source.index(' async function validSection(at=step){'):source.index(' async function navigate(')]
         # The account field is in SLURM Settings (step 3); validating it must not wait for the lookup.
         script=("const step=3;const sections=[{},{},{},{querySelectorAll:()=>[]}];const rootValue=()=>'';"
                 "const checkSubmissionFit=async()=>{};\n"+function+"\nvalidSection().catch(error=>{console.error(error);process.exitCode=1});")

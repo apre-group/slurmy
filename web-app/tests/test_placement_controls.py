@@ -12,7 +12,7 @@ from slurmy_web import workflows
 class PlacementControlTests(unittest.TestCase):
     def test_navigation_waits_for_current_checks_without_repeating_requests(self):
         source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        helper=source[source.index(' async function waitForPlacement(card){'):source.index(' async function validSection(){')]
+        helper=source[source.index(' async function waitForPlacement(card){'):source.index(' async function validSection(at=step){')]
         code=r'''
 const assert=require('assert');let topologyCalls=0;
 const deferred=()=>{let finish;const ready=new Promise(resolve=>finish=resolve);return {ready,finish};};
@@ -29,7 +29,7 @@ const threadChecks=new WeakMap([[input,thread]]),ensureCoreTopology=()=>{topolog
 '''
         result=subprocess.run(['node','-e',code],capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
-        validation=source[source.index(' async function validSection(){'):source.index(' let navigating=false;')]
+        validation=source[source.index(' async function validSection(at=step){'):source.index(' async function navigate(')]
         self.assertLess(validation.index('.map(waitForPlacement)'),validation.index('input.checkValidity()'))
 
     def test_core_range_and_legacy_values(self):

@@ -174,11 +174,13 @@ click elsewhere closes the overview.
   Jobs created from a workflow are not affected by deleting it.
 
 A workflow's page shows its name, the number of solvers, its folder and when it
-was created. For your own workflows it is the first of six tabs: **1 · Jobs**
-(this page), then the editor's steps **2 · Solvers** to **6 · Save**, each of
+was created. For your own workflows it is the first of five tabs: **1 · Jobs**
+(this page), then the editor's steps **2 · Solvers** to **5 · SLURM Settings**, each of
 which opens the workflow editor at that step. Rename, copy, download and delete a
 workflow on the Workflows page. The page has:
-- **Job name** and **Prepare & dispatch job**; see **Running a job** below.
+- **Job name** and **Prepare & dispatch job**; see **Running a job** below. They are
+  above the tabs in the editor too, where the button is enabled only while there are
+  no unsaved changes.
 - **Jobs Created from this Workflow** lists its jobs.
 - **Generated Workflow Files (for advanced users)** shows the files that define
   the workflow (`solvers.csv`, `problem-globs.txt`, `resource-limiter.txt`,
@@ -198,9 +200,10 @@ workflow on the Workflows page. The page has:
 underscores, starting with a letter or number; letter case is kept as typed, but
 two workflows' names may not differ only in case), then opens the workflow editor; so does one of the steps on a
 workflow's page. Its steps are tabs at the top, after **1 · Jobs** (the
-workflow's page, which asks before leaving unsaved changes); **Continue →** and
-**← Back** move between them, and each section shows whether it is ready or
-still needs setup.
+workflow's page). Click a tab, or **Continue →**, to move between them; each
+section shows whether it is ready or still needs setup. **Save** is to the right of
+**Continue →** on every tab. It is enabled in the editor once every step is
+complete; on **1 · Jobs** there is nothing to save. Leaving the editor with unsaved changes asks for confirmation.
 
 **2 · Solvers.** **Workflow Defaults** holds the starting values for every
 solver: the solver-problem pair resources and the result postprocessor. Then add
@@ -310,8 +313,8 @@ output.
   the cluster's own limits allow. Jobs submitted
   under the same cluster account share the cluster's limit on submitted tasks.
 
-**6 · Save.** **Save workflow →** writes the workflow to
-`workflows/my-workflows/NAME/`. Saving the settings does not submit a job.
+**Save**, to the right of the steps, writes the workflow to
+`workflows/my-workflows/NAME/`. Saving does not submit a job.
 
 The files Slurmy writes, and how to use a workflow from the command line with
 `make`, are described in the [workflow guide](workflows/README.md).

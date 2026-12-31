@@ -16,13 +16,13 @@ const api=context.window.SlurmyActionIcons;
 for(const [label,icon] of [['Duplicate workflow 3d-download','copy'],['Rename workflow download','pen'],['Delete workflow copy','trash-can'],['↓ Download','download'],['More download options','chevron-down'],['Browse cluster TPTP','folder-open'],['Restore','clock-rotate-left']])assert.equal(api.iconFor(label),icon);
 for(const source of ['Problem sources','Axiom sources','Configuration','Copy solver','Copy problem sources','Copy axiom sources','Copy resource limiter'])assert.equal(api.iconFor(source+' from existing workflow'),'copy');
 const text={nodeType:3,nodeValue:'↓ Download'},attributes={};
-const control={nodeType:1,childNodes:[text],dataset:{},matches:selector=>selector==='button,a.button,label.button,a.back',closest:()=>null,
+const control={nodeType:1,childNodes:[text],dataset:{},matches:selector=>selector==='button,a.button,label.button,a.back,a[data-step-tab]',closest:()=>null,
  get textContent(){return text.nodeValue;},getAttribute:key=>attributes[key],setAttribute(key,value){attributes[key]=value;},querySelectorAll:()=>[],querySelector:()=>null,classList:{toggle(){}}};
 api.scan(control);assert.equal(text.nodeValue,'Download');assert.equal(control.dataset.actionIcon,'download');
 text.nodeValue='Duplicate';api.scan(control);assert.equal(control.dataset.actionIcon,'copy');assert.equal(text.nodeValue,'Duplicate');
 api.scan(control);assert.equal(text.nodeValue,'Duplicate');
 text.nodeValue='Something else';api.scan(control);assert.equal(control.dataset.actionIcon,undefined);
-for(const [index,icon] of ['list-check','gears','folder-open','shield-halved','sliders','floppy-disk'].entries()){
+for(const [index,icon] of ['gears','folder-open','shield-halved','sliders'].entries()){
  control.dataset.stepTab=String(index);text.nodeValue=`${index+1} · Step`;
  api.scan(control);assert.equal(control.dataset.actionIcon,icon);assert.equal(text.nodeValue,`${index+1} · Step`);
 }

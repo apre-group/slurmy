@@ -11,15 +11,17 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='workflows.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='action-icons.css') }}">
-  <script src="{{ url_for('static', filename='action-icons.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='shell.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='help.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='pie-tooltip.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='dialog.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='background-image.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='custom-theme.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='sections.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <link rel="preload" href="{{ url_for('static', filename='vendor/fontawesome/fa-solid-900.woff2') }}" as="font" type="font/woff2" crossorigin>
+  {# These scripts complete the page (icons, collapsible panes), so it is first shown after they ran: nothing jumps. #}
+  <script src="{{ url_for('static', filename='action-icons.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='shell.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='help.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='pie-tooltip.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='dialog.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='background-image.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='custom-theme.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='sections.js') }}" defer blocking="render"></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer blocking="render"></script>
   {% block scripts %}{% endblock %}
 </head>
 <body data-host="{{ host }}" data-repo-root="{{ repo }}" {% block data %}{% endblock %}>

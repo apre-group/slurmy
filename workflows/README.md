@@ -217,7 +217,7 @@ Makefile targets are not exported; imports use Slurmy's standard workflow rules.
 
 ## Save, prepare, and dispatch
 
-**Save workflow** validates the current inputs and writes the reusable
+**Save** validates the current inputs and writes the reusable
 definition. It does not build solvers or dispatch a job.
 
 On the saved workflow, **Prepare only** refreshes submission scripts and batch

@@ -699,7 +699,21 @@ details[data-section-state="closing"] > summary::before { transform: rotate(0deg
 .problem-name-file-list .name-file-dragging { position:fixed; inset:auto; margin:0; pointer-events:none; cursor:grabbing; background:var(--panel, var(--bg)); box-shadow:0 6px 20px #0003; }
 .name-file-dragging::backdrop { background:transparent; pointer-events:none; }
 
-#builder.save-step .wizard-actions { margin-top:0; padding-top:0; border-top:0; justify-content:space-between; }
+/* The editor's steps, with Continue and Save to their right. */
+.editor-steps { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:26px 0; }
+/* Every tab has the same size, whichever is selected, so that nothing moves between them. The
+   narrowest size fits the longest name in bold. */
+.editor-steps { --tab-text:130px; --tab-min:142px; }
+[data-host="local"] .editor-steps { --tab-text:145px; --tab-min:158px; }
+.editor-steps .steps { display:grid; grid-template-columns:repeat(5,minmax(var(--tab-min),1fr)); flex:1; margin:0; }
+.editor-steps .steps li { min-width:0; }
+.editor-steps .steps li > :is(a,button,span) { box-sizing:border-box; width:100%; height:42px; padding:0 clamp(6px,calc((100% - var(--tab-text)) / 2),16px); line-height:40px; font-family:inherit; font-size:12px; letter-spacing:normal; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html:has(.editor-steps) { scrollbar-gutter:stable; }
+@media (max-width:760px) { .editor-steps { --tab-min:0px; } .editor-steps .steps { flex-basis:100%; grid-template-columns:repeat(auto-fit,minmax(158px,1fr)); } }
+.step-actions { display:flex; gap:8px; }
+.step-actions button { white-space:nowrap; }
+/* Errors stay in view, as Continue and Save are at the top. */
+#builder-error { position:sticky; bottom:12px; z-index:5; background:color-mix(in srgb, var(--red) 9%, var(--white)); }
 /* Breathing room above the postprocessor timeout field. */
 .postprocessor-timeout { margin-top: 18px; }
 /* Results Overview: Success and NoSuccess lists side by side; status order at the bottom.
@@ -799,7 +813,6 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .card-actions { display: flex; gap: 8px; align-items: center; }
 
 
-.builder-save-note { margin: 6px 0 0; text-align: right; font-size: 13px; }
 
 /* Titles moved from the page header into the first content row. */
 .page-title-block { min-width: 0; margin-right: auto; }
@@ -831,13 +844,16 @@ th[scope="row"], .outcome-count-table th { text-transform: none; letter-spacing:
 .job-archived {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 /* A workflow page's links into the editor look like the editor's own steps. */
 .workflow-edit-steps .steps { flex: 1; margin: 0; }
-.workflow-edit-steps .steps li > a { display: block; padding: 12px 16px; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
+.workflow-edit-steps .steps li > a { display: block; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
 .workflow-edit-steps .steps li > a:hover { color: var(--green); border-bottom-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
-.workflow-edit-steps .steps li > span { display: block; padding: 12px 16px; border-bottom: 2px solid var(--green); color: var(--green); font-size: 12px; font-weight: 700; }
-.steps li.jobs-tab > a, .steps li.jobs-tab > span { display: block; padding: 12px 16px; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
+.workflow-edit-steps .steps li > span { display: block; border-bottom: 2px solid var(--green); color: var(--green); font-size: 12px; font-weight: 700; }
+.steps li.jobs-tab > a, .steps li.jobs-tab > span { display: block; border-bottom: 2px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
 .steps li.jobs-tab > a:hover { color: var(--green); border-bottom-color: var(--green); }
 .steps li.jobs-tab > span { opacity: .55; cursor: default; }
-.dispatch-controls .slurm-summary { flex-basis: 100%; margin: 0; text-align: right; font-size: 12px; }
+/* The workflow's name gets all the room beside the job controls, on every tab alike. */
+.heading:has(> .dispatch-controls) > .page-title-block { flex: 1 1 200px; }
+.heading > .dispatch-controls { flex: 0 1 auto; }
+.dispatch-controls .slurm-summary { contain: inline-size; flex-basis: 100%; margin: 0; text-align: right; font-size: 12px; }
 /* Workflows page: a workflow's overview, shown when hovering over its name. */
 .workflow-summary { position: absolute; z-index: 50; max-height: 70vh; overflow: auto; padding: 16px 18px; font-size: 13px; box-shadow: 0 12px 32px #0003; }
 .workflow-summary h3 { margin: 0; font-size: 15px; }

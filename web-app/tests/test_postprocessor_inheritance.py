@@ -45,10 +45,10 @@ workflow.timeout.value='';assert(!positiveTimeout(workflow));
         workflow_tag=re.search(r'<input name="workflow_postprocessor_timeout"[^>]*>',template).group()
         self.assertIn('required',workflow_tag)
         source=(static/'static/builder.js').read_text()
-        validation=source[source.index('  const inputs=[...sections[step].querySelectorAll'):source.index('  for(const input of inputs.filter')]
+        validation=source[source.index('  const inputs=[...sections[at].querySelectorAll'):source.index('  for(const input of inputs.filter')]
         script=r'''const assert=require('assert');
 const input={value:'',type:'number',dataset:{optional:'true'},closest:()=>null,focus(){},checkValidity(){return this.value===''||(/^[1-9][0-9]*$/.test(this.value)&&Number(this.value)<=600);},reportValidity(){}};
-const step=0,sections=[{querySelectorAll:()=>[input]}];
+const at=0,sections=[{querySelectorAll:()=>[input]}];
 function revealCard(){}
 function validate(){'''+validation+r'''}
 validate();input.value='30';validate();

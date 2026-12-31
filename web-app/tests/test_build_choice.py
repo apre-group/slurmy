@@ -52,7 +52,7 @@ class BuildChoiceTests(unittest.TestCase):
                 (path / 'building.json').write_text(json.dumps(builds))
                 with patch.object(web.workflows, 'USER_RUNS', Path(folder)):
                     page = client.get('/workflow', query_string=dict(host='local', directory=str(path))).get_data(as_text=True)
-                self.assertEqual('type="button">Build and save</button>' in page, only)
+                self.assertEqual('>Build and save</button>' in page, only)
                 self.assertEqual('Dispatch prepared job</button>' in page, not only)
 
 

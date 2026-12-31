@@ -110,6 +110,12 @@ def max_tasks_label(data):
     return 'No maximum' if value == '0' else value
 
 
+def slurm_summary(data):
+    """A workflow's SLURM settings, shown under Prepare & dispatch job."""
+    return dict(partition=data.get('partition') or '', max_tasks=max_tasks_label(data),
+                account=data.get('account') or '', reservation=data.get('reservation') or '')
+
+
 def summary(job):
     workflow_directory, workflow_name, name = job_name_parts(job)
     outcomes = history_outcomes(job)
@@ -1186,9 +1192,7 @@ def create_app():
         created = created_label(path)
         # The SLURM settings, summarised under Prepare & dispatch job.
         try:
-            data = workflows.decisions(path, check_paths=False)
-            slurm = dict(partition=data.get('partition') or '', max_tasks=max_tasks_label(data),
-                         account=data.get('account') or '', reservation=data.get('reservation') or '')
+            slurm = slurm_summary(workflows.decisions(path, check_paths=False))
         except Exception:
             slurm = None
         return page('experiment.html', directory=str(path), name=name, created=created, files=files,
@@ -1204,6 +1208,7 @@ def create_app():
     def new():
         existing = sorted(path.name for path in workflows.USER_RUNS.iterdir() if (path / 'Makefile').is_file()) if workflows.USER_RUNS.is_dir() else []
         return page('new.html', base=str(workflows.BASE), initial=None, editing=False,
+                    slurm=slurm_summary({}), build_only=False,
                     known_hardware=known_hardware(), existing_names=existing)
 
     @app.get('/api/solver-configurations')
@@ -1267,6 +1272,8 @@ def create_app():
             data['limiter_file'] = ''
         return page('new.html', base=str(workflows.BASE), initial=data,
                     editing=True, directory=str(path), known_hardware=known_hardware(),
+                    name=path.name.removeprefix('example-'), created=created_label(path),
+                    slurm=slurm_summary(data), build_only=builds_only(path),
                     counts=workflow_counts(path))
 
     @app.get('/about')
