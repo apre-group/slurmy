@@ -10,7 +10,7 @@ work wherever the repository is cloned.
 | [example-vampire](example-vampire/) | Vampire 5.1.1 (prebuilt binary) on the easy and hard example problems. |
 | [example-build-e](example-build-e/) | E 3.5, built on the cluster by its CASC `build_E` script, on the basic example problems. |
 | [example-e-and-vampire](example-e-and-vampire/) | E 3.5 and Vampire 5.1.1 (both prebuilt) on the basic example problems and the problems in `ATPSystemsProblems.tgz`. |
-| [example-e-pycheck](example-e-pycheck/) | E 3.5, with each of its proofs checked by PyCheck 0.1, on the basic and hard example problems. |
+| [example-pycheck](example-pycheck/) | E 3.5 and Vampire 5.1.1, with the proofs of both checked by PyCheck 0.1, on the basic and hard example problems. |
 
 The solvers are in [example-solvers](../example-solvers/README.md) and the
 problems in [example-problems](../example-problems/README.md). Every solver
@@ -64,11 +64,20 @@ The other examples run prebuilt solvers and build nothing.
 
 ## 🔗 Using one solver's results in another
 
-`example-e-pycheck` shows how one solver can work on the results of another.
-PyCheck's invocation contains `{{stdout(E---3.5)}}`, which becomes the path of
-the file with E's output for the same problem. Slurmy puts the two pairs for a
-problem in the same batch, and runs E first. PyCheck is a Python program, so the
-compute node needs `python3`.
+`example-pycheck` shows how one solver can work on the results of others. PyCheck's
+invocation contains `{{stdout(*)}}`, so Slurmy makes a copy of it for each of the
+other solvers, `PyCheck---0.1-E---3.5` and `PyCheck---0.1-Vampire---5.1.1`. In each
+copy, `{{stdout(*)}}` becomes the path of the file with that solver's output for the
+same problem. Slurmy puts the pairs that belong together in the same batch, and runs
+E or Vampire first. See
+[One Solver for Several Others](../../implementation/README.md#one-solver-for-several-others)
+for lists of solvers and longer chains. PyCheck is a Python program, so the compute
+node needs `python3`.
+
+PyCheck reports `VerifiedBad` for every output that is not a complete proof in the
+form it needs. That includes problems for which there is no proof, and all of Vampire's
+proofs: PyCheck needs the status of each inference, e.g. `status(thm)`, which
+Vampire 5.1.1 does not print. It does not mean that Vampire's proofs are wrong.
 
 ## 📁 What to edit
 
