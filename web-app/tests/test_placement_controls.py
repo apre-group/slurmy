@@ -1,6 +1,6 @@
 """Core choices follow live topology and never silently reduce saved requests."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-from pathlib import Path
+import _editor
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -10,7 +10,7 @@ from slurmy_web.app import create_app
 
 class PlacementControlTests(unittest.TestCase):
     def test_navigation_waits_for_current_checks_without_repeating_requests(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         helper=source[source.index(' async function waitForPlacement(card){'):source.index(' async function validSection(at=step){')]
         code=r'''
 const assert=require('assert');let topologyCalls=0;
@@ -32,8 +32,10 @@ const threadChecks=new WeakMap([[input,thread]]),ensureCoreTopology=()=>{topolog
         self.assertLess(validation.index('.map(waitForPlacement)'),validation.index('input.checkValidity()'))
 
     def test_core_range_and_legacy_values(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        controls=source[source.index(' function syncPlacement(card){'):source.index(' // Commands that use other solvers')]
+        source=_editor.source()
+        controls=source[source.index(' function syncPlacement(card){'):source.index('function startCores()')]
+        listeners=source.index(" form.addEventListener('input',event=>{\n  const card=event.target.closest('.configuration,#workflow-resources')")
+        controls+=source[listeners:source.index('\n}\n',listeners)]
         code=r'''
 const assert=require('assert');let change;let state={topology:{sockets:2,cores_per_socket:32}};
 const core={value:'12',dataset:{coreRequest:'12'},replaceChildren(...options){this.options=options;},setAttribute(){}};
@@ -60,7 +62,7 @@ state={error:'SSH unavailable'};syncPlacement(card);assert.equal(retry.hidden,fa
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_topology_requests_are_shared_and_old_responses_ignored(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         helper=source[source.index(' function ensureCoreTopology(){'):source.index(' function syncPlacement(card){')]
         code=r'''
 const assert=require('assert');let coreTopologyState=null,selectedHost='a',partition='cpu',csrf='token';const knownHardware={};

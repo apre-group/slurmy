@@ -27,7 +27,7 @@ YOUR COMPUTER
   │   • Resource limiter, normally runsolver                                  │
   │   • SSH host, SLURM partition, batch size, submission window               │
   │                                                                          │
-  │ UI: templates/new.html + static/builder.js                                │
+  │ UI: templates/new.html + static/builder.js, editor-*.js                   │
   └──────────────────────────────────┬─────────────────────────────────────────┘
                                      │
                                      │ HTTP POST /api/workflows
@@ -36,7 +36,7 @@ YOUR COMPUTER
   ┌────────────────────────────────────────────────────────────────────────────┐
   │ 2. Local Flask server validates the workflow                              │
   │                                                                          │
-  │ app.py → workflows.save() → workflows.specification()                     │
+  │ editor_pages.py → workflows.save() → workflows.specification()            │
   │                                                                          │
   │   • Validate paths, solver settings, resource declarations and commands    │
   │   • Query cluster topology over SSH                                      │
@@ -74,8 +74,8 @@ YOUR COMPUTER
   │ 4. Start a local background operation                                    │
   │                                                                          │
   │ POST /api/workflow/action                                                │
-  │   → app.py: experiment_action()                                          │
-  │   → app.py: operation()                                                  │
+  │   → operations.py: experiment_action()                                   │
+  │   → operations.py: operation()                                           │
   │   → subprocess: make prepare-submit                                     │
   │                                                                          │
   │ The web server records the operation log under web-app/.state/.           │
@@ -461,8 +461,9 @@ commands, but Slurmy does not insert an `srun` step.
 
 | Component | Source |
 | --- | --- |
-| Workflow editor | `web-app/slurmy_web/templates/new.html`, `web-app/slurmy_web/static/builder.js` |
-| HTTP routes and background operations | `web-app/slurmy_web/app.py` |
+| Workflow editor | `web-app/slurmy_web/templates/new.html`, `web-app/slurmy_web/static/builder.js` and its parts, `editor-*.js` |
+| HTTP routes | `web-app/slurmy_web/app.py`, which adds `job_pages.py`, `job_actions.py`, `job_downloads.py`, `workflow_pages.py`, `editor_pages.py` and `cluster_pages.py` |
+| Background operations | `web-app/slurmy_web/operations.py` |
 | Workflow validation and persistence | `web-app/slurmy_web/workflows.py` |
 | Shared Makefile targets | `implementation/templates/workflow.mk` |
 | All-pairs expansion | `implementation/slurmy-pairs.py` |

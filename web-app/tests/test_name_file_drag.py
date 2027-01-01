@@ -1,6 +1,6 @@
 """Dragging name files updates saved order, while cancellation preserves it."""
 import _bootstrap  # noqa: F401
-import pathlib
+import _editor
 import shutil
 import subprocess
 import unittest
@@ -9,7 +9,7 @@ import unittest
 @unittest.skipUnless(shutil.which('node'), 'Node is required')
 class NameFileDragTests(unittest.TestCase):
     def test_drag_and_cancel(self):
-        source=(pathlib.Path(__file__).parents[1]/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         helpers=source[source.index(' function nameFileContents('):source.index(' function initializeProblemNames(')]
         script=r'''
 const assert=require('assert');

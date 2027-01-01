@@ -1,6 +1,6 @@
 """Exercise the real suggestion controller against delayed responses and edits."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-from pathlib import Path
+import _editor
 import subprocess
 import unittest
 
@@ -8,7 +8,7 @@ import unittest
 class BatchSuggestionUITests(unittest.TestCase):
     def test_explanation_highlights_units_and_explains_fractional_rounding(self):
         script=r'''const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(process.argv[1],'utf8');
+const source=process.argv[1];
 const render=source.slice(source.indexOf(' function renderBatchExplanation('),source.indexOf(' async function suggestBatchSize('));
 function el(tag,text='',className=''){return {tag,text,className,children:[],append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},setAttribute(){}};}
 const content=el('div');
@@ -30,11 +30,11 @@ const accountOutput=text(content);
 assert.match(accountOutput,/No account submission cap was reported for research/);
 assert.doesNotMatch(accountOutput,/50 account task slots/);
 '''
-        source=Path(__file__).parent.parent/'slurmy_web/static/builder.js'
-        subprocess.run(['node','-e',script,str(source)],check=True,capture_output=True,text=True)
+        source=_editor.part('editor-batches')
+        subprocess.run(['node','-e',script,source],check=True,capture_output=True,text=True)
 
     def test_wall_warning_updates_for_manual_edits_and_account_limits(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         function=source[source.index(' function updateBatchTimeWarning()'):source.index(' async function suggestBatchSize()')]
         script=r"""
 const assert=require('assert');const warning={},batchInput={value:'250'};
@@ -53,8 +53,8 @@ batchInput.value='';updateBatchTimeWarning();assert.equal(warning.hidden,true);
     def test_manual_override_stale_response_and_failure(self):
         script = r'''
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
-const source=fs.readFileSync(process.argv[1],'utf8');
-const controller=source.slice(source.indexOf(' const batchInput='),source.indexOf(' function renderStep()'));
+const source=process.argv[1];
+const controller=source.slice(source.indexOf(' const batchInput='))+'startBatches();';
 const fields={};
 function field(name){return fields[name] ||= {value:'',hidden:false,listeners:{},append(){},replaceChildren(){},setAttribute(){},addEventListener(type,fn){this.listeners[type]=fn;}};}
 const form={querySelector:()=>field('batch'),addEventListener:()=>{}};
@@ -90,5 +90,5 @@ const result={batch_size:20,total_pairs:1280,maximum_parallelism:32,assumed_hard
  assert.equal(field('batch').value,30);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 '''
-        source = Path(__file__).parent.parent/'slurmy_web/static/builder.js'
-        subprocess.run(['node', '-e', script, str(source)], check=True, capture_output=True, text=True)
+        source = _editor.part('editor-batches')
+        subprocess.run(['node', '-e', script, source], check=True, capture_output=True, text=True)

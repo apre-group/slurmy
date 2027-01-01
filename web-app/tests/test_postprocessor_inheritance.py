@@ -1,5 +1,6 @@
 """Inherited labels reflect current workflow settings without filling the inputs."""
 import _bootstrap  # noqa: F401
+import _editor
 from pathlib import Path
 import re
 import shutil
@@ -10,7 +11,7 @@ import unittest
 @unittest.skipUnless(shutil.which('node'), 'Node is required')
 class PostprocessorInheritanceTests(unittest.TestCase):
     def test_live_labels_blank_timeout_and_legacy_loading(self):
-        source=(Path(__file__).parents[1]/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         functions=source[source.index(' function positiveTimeout('):source.index(' function postprocessorData(')]
         script=r'''
 const assert=require('assert');
@@ -44,7 +45,7 @@ workflow.timeout.value='';assert(!positiveTimeout(workflow));
         self.assertNotIn('required',tag)
         workflow_tag=re.search(r'<input name="workflow_postprocessor_timeout"[^>]*>',template).group()
         self.assertIn('required',workflow_tag)
-        source=(static/'static/builder.js').read_text()
+        source=_editor.source()
         validation=source[source.index('  const inputs=[...sections[at].querySelectorAll'):source.index('  for(const input of inputs.filter')]
         script=r'''const assert=require('assert');
 const input={value:'',type:'number',dataset:{optional:'true'},closest:()=>null,focus(){},checkValidity(){return this.value===''||(/^[1-9][0-9]*$/.test(this.value)&&Number(this.value)<=600);},reportValidity(){}};

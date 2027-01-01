@@ -1,7 +1,7 @@
 """Account discovery uses the SSH identity and never mistakes failures for no access."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 import subprocess
-from pathlib import Path
 import shutil
 import unittest
 from types import SimpleNamespace
@@ -40,8 +40,8 @@ class AccountTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the browser control regression check')
     def test_dropdown_hides_default_only_and_preserves_saved_choices(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        function=source[source.index(' async function loadAccounts(){'):source.index(" accountRetry.addEventListener('click',loadAccounts);")]
+        source=_editor.source()
+        function=source[source.index(' async function loadAccounts(){'):source.index('\n }\n',source.index(' async function loadAccounts(){'))+3]
         program="""
 const assert=require('assert');
 let editing=false,initial={};
@@ -80,7 +80,7 @@ const api=async()=>{if(result instanceof Error)throw result;return result;};
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the editor regression check')
     def test_account_lookup_does_not_block_editing_the_next_step(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         function=source[source.index(' async function validSection(at=step){'):source.index(' async function navigate(')]
         # The account field is in SLURM Settings (step 3); validating it must not wait for the lookup.
         script=("const step=3;const sections=[{},{},{},{querySelectorAll:()=>[]}];const rootValue=()=>'';"

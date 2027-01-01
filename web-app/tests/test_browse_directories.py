@@ -1,18 +1,17 @@
 """Browse starts in the folder last used for the same kind of field, also with the system's own dialog."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-from pathlib import Path
+import _editor
 import shutil
 import subprocess
 import unittest
-
-BUILDER = Path(__file__).parents[1] / 'slurmy_web/static/builder.js'
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node is optional')
 class BrowseDirectoryTests(unittest.TestCase):
     def test_native_dialog_choices_are_remembered_per_kind_of_field(self):
-        source = BUILDER.read_text()
+        source = _editor.part('editor-browse')
         memory = source[source.index(" let localDirectory='';"):source.index(' async function browse(')]
+        memory += source[source.index(' try{localDirectory='):source.index(' setupBrowsers(form);')]  # as the page opens
         pick = source[source.index(' async function nativePick('):source.index(' function quotedFirstWord(')]
         program = '''const assert=require('assert');
 const saved={'slurmy-last-browser-directory':'/packages/Old'},browserLocationKey='slurmy-last-browser-directory';

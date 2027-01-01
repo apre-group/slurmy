@@ -1,13 +1,13 @@
 """Location choices keep identical local/remote absolute paths distinct."""
 import _bootstrap  # noqa: F401
-from pathlib import Path
+import _editor
 import subprocess,unittest
 
 
 class ClusterSourceUITests(unittest.TestCase):
     def test_plain_absolute_display_roundtrips_location_and_legacy_sources(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
-        helpers=source[source.index(' function clusterDisplay('):source.index(' function fill(')]
+        source=_editor.part('editor-problem-names')
+        helpers=source[source.index(' function clusterDisplay('):]
         code="const assert=require('node:assert/strict');const document={body:{dataset:{tptpVersion:'TPTP-v10.0.0',tptpRoot:'/shared/TPTP'}}};const shortPath=x=>x.replace(/^\/slurmy\//,'slurmy:');"+helpers+r'''
 const input={value:'',_sourceSelect:{get value(){return /^(tptp:\/\/|cluster:)/.test(input.value.trim())?'cluster':'local';}}};
 setSourceValue(input,'tptp://TPTP-v9.2.1/Problems/SET/*.p');

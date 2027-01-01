@@ -1,5 +1,6 @@
 """Workflow defaults, copying source globs, and remote axiom validation."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 import shutil
 import subprocess
 from pathlib import Path
@@ -96,10 +97,11 @@ class BuilderUpdateTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Node is needed for the file import regression check')
     def test_multiple_name_files_are_read_in_order_and_failures_keep_previous_names(self):
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         start=source.index(" form.addEventListener('change',async event=>{\n  if(!event.target.matches('.problem-names-mode")
         end=source.index("\n for(const card",start)
-        handler=source[source.index(' function nameFileContents('):source.index(' function fill(')]+source[start:end]
+        names=_editor.part('editor-problem-names')
+        handler=names[names.index(' function nameFileContents('):]+source[start:end]
         program=r'''
 const assert=require('assert');let change,validated=0;
 const form={addEventListener:(type,fn)=>change=fn};
@@ -138,7 +140,7 @@ text.value='saved.p';initializeProblemNames(row,{problem_selection_mode:'files'}
         html=self.client.get('/new').text
         self.assertIn('class="secondary add-name-files"',html)
         self.assertIn('class="problem-name-files" multiple data-optional="true" hidden',html)
-        source=(Path(__file__).parent.parent/'slurmy_web/static/builder.js').read_text()
+        source=_editor.source()
         start=source.index(' async function validSection(at=step){')
         prefix=source[start:source.index("  if(at===0",start)]+'}'
         script=r"""

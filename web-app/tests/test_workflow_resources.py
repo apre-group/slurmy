@@ -1,5 +1,6 @@
 """Workflow-level solver-problem pair resources seed new solvers; solvers can reset to them."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 from pathlib import Path
 import unittest
 
@@ -13,7 +14,7 @@ class WorkflowResourceTests(unittest.TestCase):
         self.assertIn('data-reset-resources>Reset to workflow solver-problem pair resources</button>', limits[:600])
 
     def test_builder_creates_saves_and_applies_workflow_resources(self):
-        source = (STATIC / 'static/builder.js').read_text()
+        source = _editor.source()
         template = (STATIC / 'templates/new.html').read_text()
         defaults = template.index('<details id="workflow-defaults"')
         self.assertIn('<summary><span>Workflow Defaults{% call help(', template[defaults:defaults+200])

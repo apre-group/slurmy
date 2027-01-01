@@ -1,5 +1,6 @@
 """Solvers that use each other's results, in the editor and when saving."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 import json
 from pathlib import Path
 import shutil
@@ -38,7 +39,7 @@ assert.deepEqual(rename('GDV','G2').slice(1),['./l {{stdout(G2-*)}} {{stdout(E)}
 
     def test_what_opening_a_saved_workflow_needs_is_a_function(self):
         # A constant that is defined further down would stop the editor while it fills in the solvers.
-        source = (STATIC / 'builder.js').read_text()
+        source = _editor.source()
         for name in ('solverRows', 'savedSolvers', 'usedSolvers', 'showLinks'):
             self.assertIn(f' function {name}(', source)
 

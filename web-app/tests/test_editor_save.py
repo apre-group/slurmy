@@ -1,5 +1,6 @@
 """The workflow editor's Save button, and its question before unsaved changes are left."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 from pathlib import Path
 import re
 import shutil
@@ -12,7 +13,7 @@ STATIC = Path(__file__).parents[1] / 'slurmy_web'
 @unittest.skipUnless(shutil.which('node'), 'Node is needed for the editor checks')
 class EditorSaveTests(unittest.TestCase):
     def setUp(self):
-        self.source = (STATIC / 'static/builder.js').read_text()
+        self.source = _editor.source()
 
     def node(self, script):
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
@@ -57,7 +58,9 @@ tabs[1].dataset.state='valid';saving=true;updateSave();assert.equal(save.disable
 
     def test_leaving_asks_only_with_unsaved_changes(self):
         start = self.source.index(' let unchanged=null;')
-        guard = self.source[start:self.source.rindex('\n}')]
+        guard = self.source[start:self.source.index('function startSteps()', start)]
+        begin = self.source.index('function startUnsaved()')
+        guard += self.source[begin:self.source.index('\n}\n', begin) + 3] + 'startUnsaved();'
         self.node(r'''
 const assert=require('assert');let leaving=false,value='a',answer=null,asked=0;
 const listeners={},location={href:'here'};

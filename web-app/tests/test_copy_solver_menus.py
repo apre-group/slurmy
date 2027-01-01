@@ -1,5 +1,6 @@
 """The editor's copy menus list workflows in the order of the Workflows page."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
+import _editor
 from pathlib import Path
 import re
 import tempfile
@@ -24,7 +25,7 @@ class CopySolverMenuTests(unittest.TestCase):
         self.assertEqual([Path(directory).name for directory in cards[:3]], ['alpha', 'Beta_run', 'zeta'])
 
     def test_solvers_to_copy_are_sorted_like_the_solver_list(self):
-        source = (Path(__file__).parents[1] / 'slurmy_web/static/builder.js').read_text()
+        source = _editor.source()
         self.assertIn("copyChoices=shortPaths(data.configurations||[]).sort((a,b)=>compareSolverNames(", source)
 
 

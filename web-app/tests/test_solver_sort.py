@@ -1,6 +1,6 @@
 """Solvers can be listed alphabetically, but are always saved in the order added."""
 import _bootstrap  # noqa: F401 -- support direct unittest discovery
-from pathlib import Path
+import _editor
 import shutil
 import subprocess
 import unittest
@@ -9,7 +9,7 @@ import unittest
 @unittest.skipUnless(shutil.which('node'), 'Node is optional')
 class SolverSortTests(unittest.TestCase):
     def test_alphabetical_order_ignores_case_and_keeps_the_order_added(self):
-        source = (Path(__file__).parents[1] / 'slurmy_web/static/builder.js').read_text()
+        source = _editor.source()
         functions = source[source.index(' let solversAdded=0;'):source.index(' // Sorted again after a change to the solvers')]
         program = '''const assert=require('assert');
 const sort={value:'added'};
