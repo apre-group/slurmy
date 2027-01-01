@@ -396,44 +396,10 @@ def write_script(path: Path, content: str) -> None:
     path.chmod(0o755)
 
 
-def generate(jobpairs: Path, building: Path, limiter_file: Path,
-             axioms_file: Path | None = None, batch_size: int = 1, progress=None,
-             max_outstanding: int = 50, pair_order: str | None = None,
-             materialize_calls: bool = True, host=None, partition=None,
-             get_computer_info: bool = True, report: bool = False) -> Path:
-    tasks = read_pairs(jobpairs, host, partition)
-    positive(str(batch_size), 'batch size')
-    nonnegative(str(max_outstanding), 'maximum submitted SLURM tasks')
-    if pair_order is not None and pair_order not in PAIR_ORDERS:
-        raise SlurmyError("Invalid solver-problem pair order")
-    builds = read_builds(building)
-    shared_axioms = shared_axiom_root(axioms_file)
-    axioms, axiom_destinations = ([], {}) if shared_axioms else read_axioms(axioms_file, progress, host)
-    if progress:
-        progress('phase', 'Generating submission scripts', 0, 0)
-    limiter = limiter_file.read_text(encoding="utf-8").strip()
-    if not limiter or "{{solver_command}}" not in limiter:
-        raise SlurmyError("resource_limiter_template.txt must contain {{solver_command}}")
-    # First word is an executable path, not an arbitrary shell expression.
-    words = shlex.split(limiter)
-    computer_info_timestamp = '--timestamp' in words
-    # Runsolver captures both streams through its native timestamping pipe.
-    # Keep independent raw copies without removing stderr from that pipe.
-    capture_combined = '--solver-data' in words and '{{solver_log}}' in limiter
-    limiter_path = path_at(words[0], limiter_file.parent)
-    try:
-        groups, stages = solver_inputs.link(tasks)
-    except ValueError as error:
-        raise SlurmyError(str(error)) from error
-    roots = [build.root for build in builds]
-    if not any(limiter_path.is_relative_to(root) for root in roots):
-        raise SlurmyError("limiter executable must be inside a building.txt resource root")
-    if not limiter_path.is_file() and not any(build.recipe and limiter_path.is_relative_to(build.root) for build in builds):
-        raise SlurmyError(f"limiter does not exist and no recipe builds it: {limiter_path}")
-    limiter = re.sub(r"^\s*(?:'[^']*'|\"[^\"]*\"|\S+)", lambda _: remote_path(limiter_path), limiter, count=1)
-    # Every command runs in its explicitly selected, mirrored solver directory.
-    problems = {Path(t["problem"]) for t in tasks if not t['remote_problem']}
-    packaged_roots = set(roots + [Path(t['solver_root']) for t in tasks] + [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom'])
+def set_commands(tasks, limiter, problems, packaged_roots):
+    """Give every pair the commands that run on the cluster, with the paths there: its solver, limiter and postprocessor.
+
+    Every command runs in its explicitly selected, mirrored solver directory."""
     for task in tasks:
         try:
             command = solver_inputs.substitute(cluster_command(task['command']))
@@ -461,6 +427,10 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
         for name in ("watcher_log", "var_file", "solver_log"):
             values[name] = '"${' + name.upper() + '}"'
         task["limiter_command"] = render(limiter, values)
+
+
+def make_batches(tasks, groups, stages, batch_size):
+    """Put the pairs into batches. Returns the batches, and for each the earlier batches that it waits for."""
     batches: list[list[dict]] = []
     # Keep each allocation's core count and sharing policy homogeneous. Pairs
     # still run sequentially; compatible requests fill batches even when input
@@ -500,6 +470,270 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
                 item['batch'] = batch_of[item['task']]
     # The earlier batches that each batch waits for.
     dependencies = [sorted({item['batch'] for task in batch for item in task.get('inputs', ()) if 'batch' in item}) for batch in batches]
+    return batches, dependencies
+
+
+def solver_script(task, capture_combined):
+    if capture_combined:
+        return (
+            '#!/usr/bin/env bash\n'
+            '# Tee raw streams while runsolver measures their combined output live.\n'
+            'exec 3> >(tee "$SOLVER_STDOUT_LOG")\nstdout_capture=$!\n'
+            'exec 4> >(tee "$SOLVER_STDERR_LOG" >&2)\nstderr_capture=$!\n'
+            '( ' + task['remote_command'] + ' ) >&3 2>&4\nsolver_status=$?\n'
+            'exec 3>&- 4>&-\n'
+            'wait "$stdout_capture"; stdout_status=$?\n'
+            'wait "$stderr_capture"; stderr_status=$?\n'
+            '(( stdout_status == 0 && stderr_status == 0 )) || exit 74\n'
+            'exit "$solver_status"\n')
+    else:
+        return ('#!/usr/bin/env bash\n'
+                'exec 3> >(tee "$SOLVER_STDOUT_LOG")\nstdout_capture=$!\n'
+                '( ' + task['remote_command'] + ' ) >&3 2> "$SOLVER_STDERR_LOG"\nsolver_status=$?\n'
+                'exec 3>&-\nwait "$stdout_capture" || exit 74\nexit "$solver_status"\n')
+
+
+def postprocess_script(task):
+    if task['postprocessor_mode']=='default':
+        return '#!/usr/bin/env bash\nexec python3 "$JOB_DIR/default_postprocessor.py" "$1" "$2"\n'
+    elif task['postprocessor_mode']=='custom':
+        return ('#!/usr/bin/env bash\nset -e\ncd -- '+remote_path(Path(task['postprocessor_directory']))+'\n'+task['remote_postprocessor_command']+('' if task['postprocessor_explicit_streams'] else ' "$1" "$2"')+'\n')
+    else:return '#!/usr/bin/env bash\nexit 0\n'
+
+
+def limiter_script(task, limiter_path):
+    # Executable bits can be lost when resource trees cross filesystems
+    # (notably when workflows are prepared on macOS and staged on Linux).
+    # Repair the known limiter binary on the cluster immediately before
+    # invocation; if the filesystem is mounted noexec, the subsequent
+    # execution still fails with a useful diagnostic in controller.log.
+    limiter_exec = remote_path(limiter_path)
+    chmod_error = shlex.quote(f"Cannot make resource limiter executable: {limiter_path}")
+    not_exec_error = shlex.quote(
+        f"Resource limiter is not executable (possibly a noexec filesystem): {limiter_path}"
+    )
+    return (
+        "#!/usr/bin/env bash\n"
+        f"if [[ ! -x {limiter_exec} ]]; then\n"
+        f"  chmod u+x -- {limiter_exec} || {{ printf '%s\\n' {chmod_error} >&2; exit 126; }}\n"
+        "fi\n"
+        f"[[ -x {limiter_exec} ]] || {{ printf '%s\\n' {not_exec_error} >&2; exit 126; }}\n"
+        + task["limiter_command"] + "\n"
+    )
+
+
+def pair_config(task, axioms, shared_axioms, get_computer_info, computer_info_timestamp):
+    """The settings of one pair, which call.sh reads."""
+    default_tptp = shared_axioms or (tptp_collection_root(task['problem']) if task['remote_problem'] else None) or TPTP_DEFAULT_ROOT
+    return "".join(key.upper() + "=" + shlex.quote(str(value)) + "\n" for key, value in {
+        "task_id": task["task_id"], "task_key": task["task_key"], "batch_id": task["batch_id"],
+        "cores": task["cores"], "threads_per_core": task["threads_per_core"],
+        "cpus": task["cpus"], "wc_limit": task["wc_limit"],
+        "cpu_limit": task["cpu_limit"], "mem_limit_mib": math.ceil(task["mem_limit"] / 2**20),
+        "postprocessor_mode": task["postprocessor_mode"], "postprocessor_timeout": task["postprocessor_timeout"],
+        "get_computer_info": int(get_computer_info),
+        "computer_info_timestamp": int(computer_info_timestamp),
+        "solver_root_rel": task['solver_root'].lstrip("/"),
+        "tptp_root_rel": '.slurmy-tptp' if axioms else '',
+        "slurmy_inputs": json.dumps(task['inputs']) if task.get('inputs') else '',
+        "tptp_default_root": shared_axioms or os.environ.get('SLURMY_TPTP_ROOT') or default_tptp}.items())
+
+
+def write_pair_scripts(assets, batches, total, limiter_path, axioms, shared_axioms, capture_combined, get_computer_info,
+                       computer_info_timestamp, materialize_calls, progress):
+    """One bundle per batch, with the scripts and settings of its pairs; MATERIALIZE_CALLS also writes them as files."""
+    (assets/'call-bundles').mkdir()
+    index=0
+    for batch_id,batch in enumerate(batches):
+        with tarfile.open(assets/'call-bundles'/f'batch_{batch_id:06d}.tar.gz','w:gz',compresslevel=1) as bundle:
+            for task in batch:
+                index+=1
+                def emit(name,body,mode=0o755):
+                    payload=body.encode('utf-8')
+                    member=tarfile.TarInfo(f"{task['task_id']}/{name}")
+                    member.size=len(payload);member.mode=mode
+                    bundle.addfile(member,io.BytesIO(payload))
+                    if materialize_calls:
+                        target=assets/'calls'/str(task['task_id'])/name
+                        target.write_bytes(payload);target.chmod(mode)
+                if materialize_calls:(assets / "calls" / str(task["task_id"])).mkdir()
+                emit('solver.sh', solver_script(task, capture_combined))
+                emit('postprocess.sh', postprocess_script(task))
+                emit('limiter.sh', limiter_script(task, limiter_path))
+                emit('config.sh', pair_config(task, axioms, shared_axioms, get_computer_info, computer_info_timestamp), 0o644)
+                if progress and (index % 1000 == 0 or index == total):
+                    progress('calls', 'Generating solver-problem pair scripts', index, total)
+
+
+def batch_plan(i, batch, waits_for, get_computer_info):
+    """The pairs of batch I, and what it asks SLURM for."""
+    config = shell_array("TASK_IDS", [t["task_id"] for t in batch])
+    for name, key in (("TASK_CORES", "cores"), ("TASK_CPUS", "cpus"), ("TASK_WALL", "wc_limit")):
+        config += shell_array(name, [t[key] for t in batch])
+    config += shell_array("TASK_MEMORY", [math.ceil(t['mem_limit'] / 2**20) for t in batch])
+    config += f"BATCH_ID={i}\nEXCLUSIVE_CPU={int(any(t['exclusive_cpu'] for t in batch))}\nEXCLUSIVE_NODE={int(any(t['exclusive_node'] for t in batch))}\n"
+    memory = 0 if any(t["mem_limit"] == 0 for t in batch) else len(batch) * (max(math.ceil(t["mem_limit"] / 2**20) for t in batch) + 128)
+    config += f"MEMORY_MIB={memory}\n"
+    if waits_for:
+        config += shell_array("DEPENDS_ON", waits_for)
+    wall = 604800 if any(t["wc_limit"] == 0 for t in batch) else 60 + sum(t["wc_limit"] + (80 if get_computer_info else 30) + (t["postprocessor_timeout"]+5 if t["postprocessor_mode"]!="none" else 0) for t in batch)
+    config += f"WALL_SECONDS={wall}\n"
+    config += shell_array("TASK_THREADS_PER_CORE", [t["threads_per_core"] for t in batch])
+    config += f"MAX_CORES={max(t['cores'] for t in batch)}\nMAX_CPUS={max(t['cpus'] for t in batch)}\n"
+    config += f"MAX_THREADS_PER_CORE={max(t['threads_per_core'] for t in batch)}\n"
+    return config
+
+
+def copy_submission_files(assets, output):
+    """The parts of Slurmy that a prepared job carries with it, so that it stays as it was prepared."""
+    for name in ("submit.sh", "remote_dispatch.sh", "remote_prepare.sh", "remote_finish_upload.sh", "remote_submit.sh", "batch.sh", "call.sh", "timed_call.sh", "csv.sh", "workflow_name.sh"):
+        source = REPO / "implementation/templates" / name
+        destination = output if name == "submit.sh" else assets / name
+        # A generated file should look newly generated. copy2() preserved the
+        # template's old mtime, which made make immediately call it stale.
+        shutil.copyfile(source, destination)
+        shutil.copymode(source, destination)
+    shutil.copyfile(REPO / "implementation/job_names.py", assets / "job_names.py")
+    shutil.copyfile(REPO / "implementation/tools/GetComputerInfo", assets / "GetComputerInfo")
+    shutil.copyfile(REPO / "implementation/problem_axioms.py", assets / "problem_axioms.py")
+    (assets / "szs.sh").write_text(szs.shell_library())
+    shutil.copyfile(REPO/'implementation/szs.py',assets/'szs.py')
+    shutil.copyfile(REPO/'implementation/postprocessing.py',assets/'postprocessing.py')
+    shutil.copyfile(REPO/'implementation/solver_inputs.py',assets/'solver_inputs.py')
+    shutil.copyfile(REPO/'implementation/postprocessors/SZS.py',assets/'default_postprocessor.py')
+    # Reuse the local build driver. Remote recipes build in a disposable
+    # copy of the declared root; downloaded files preserve that layout.
+    shutil.copy2(REPO / "implementation/build/slurmy-build.py", assets / "builds/driver.py")
+    shutil.copyfile(REPO / "implementation/slurm_time_limits.py", assets / "slurm_time_limits.py")
+    shutil.copy2(REPO / "implementation/submit_coordinator.py", assets / "submit_coordinator.py")
+    # The site's scheduling policy, which the coordinator reads on the cluster.
+    import site_config
+    (assets / "site-policy.json").write_text(json.dumps(dict(
+        default_account_submit_limit=site_config.get('default_account_submit_limit'))), encoding='utf-8')
+    shutil.copyfile(REPO / "implementation/check_threads.py", assets / "check_threads.py")
+    shutil.copyfile(REPO / "implementation/ssh_transport.py", assets / "ssh_transport.py")
+    shutil.copyfile(REPO / "implementation/slurm_api.py", assets / "slurm_api.py")
+    shutil.copyfile(REPO / "implementation/local_dispatch.py", assets / "local_dispatch.py")
+    shutil.copyfile(REPO / "implementation/ssh_transport.py", assets / "builds/ssh_transport.py")
+    # slurm_api.py and the build driver read the site file (~/.config/slurmy/site.json) through this.
+    for target in (assets / "site_config.py", assets / "builds/site_config.py"):
+        shutil.copyfile(REPO / "implementation/site_config.py", target)
+    shutil.copyfile(REPO / "implementation/package_inputs.py", assets / "package_inputs.py")
+    shutil.copyfile(REPO / "implementation/upload_inputs.py", assets / "upload_inputs.py")
+
+
+def build_script(assets, active_builds):
+    """The script that runs the recipes on the cluster, together when they are independent."""
+    build_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'HERE=$(cd -- "$(dirname -- "$0")" && pwd)', 'source "$HERE/../workflow_name.sh"']
+    build_total = len(active_builds)
+    # A legacy recipe may rely on the previous build's copied tree. Also
+    # avoid concurrent writes/reads when one runtime root contains another
+    # build's root, source, or recipe. Otherwise the resources are independent.
+    parallel_builds = all(build.artifact for _, build in active_builds)
+    for i, build in active_builds:
+        for j, other in active_builds:
+            if i == j:
+                continue
+            if any(path.is_relative_to(build.root) for path in
+                   (other.root, other.source, other.recipe) if path is not None) \
+               or build.root.is_relative_to(other.root):
+                parallel_builds = False
+    commands = []
+    for i, build in active_builds:
+        wrapper = assets / "builds" / f"recipe_{i}.sh"
+        if build.artifact:
+            # Use the original script at submission time, so editing a
+            # recipe cannot leave a stale copy in submit.sh.files.
+            recipe_arg = shlex.quote(str(build.recipe))
+        else:
+            payload=base64.b64encode(build.recipe.read_bytes()).decode()
+            launch='original=$(mktemp)\ntrap \'rm -f -- "$original"\' EXIT\nprintf %s PAYLOAD | base64 -d > "$original"\nIFS= read -r first < "$original" || true\nif [[ "$first" == \'#!\'* ]]; then chmod u+x "$original"; "$original" "$@"; else bash "$original" "$@"; fi\n'.replace('PAYLOAD',shlex.quote(payload))
+            write_script(wrapper, '#!/usr/bin/env bash\nset -euo pipefail\nOUTPUT_DEST=$SLURMY_BUILD_OUTPUT\nexport SLURMY_BUILD_OUTPUT=$SLURMY_BUILD_WORK\n'+launch+'\ncp -a "$SLURMY_BUILD_WORK/." "$OUTPUT_DEST/"\ntouch "$OUTPUT_DEST/.slurmy-built"\n')
+            recipe_arg = f'"$HERE/recipe_{i}.sh"'
+        command = ('"${SLURMY_PYTHON:-python3}" "$HERE/driver.py" --host "${SLURMY_HOST:?Set SLURMY_HOST}" '
+                   f'--name "$WORKFLOW_NAME-build-{i}" --recipe {recipe_arg} '
+                   + ''.join('--recipe-arg='+shlex.quote(arg)+' ' for arg in build.arguments)
+                   + (f'--context {shlex.quote(str(build.source))} ' if build.source else '')
+                   + ('--in-place ' if build.source == build.root else '')
+                   + f'--output {shlex.quote(str(build.root))} '
+                   + f'--build-policy {"changed" if build.build_policy == "changed" else "always"} --cpus-per-task={"socket" if build.parallel else 1} '
+                   + f'--artifact={shlex.quote(build.artifact or ".slurmy-built")} '
+                   + '--sbatch-option="--partition=${SLURMY_PARTITION:?Set SLURMY_PARTITION}" '
+                   + '${SLURMY_RESERVATION:+--sbatch-option=--reservation=$SLURMY_RESERVATION} '
+                   + '${SLURMY_ACCOUNT:+--sbatch-option=--account=$SLURMY_ACCOUNT}')
+        commands.append((i, command))
+    if parallel_builds and build_total > 1:
+        build_lines += [f'echo "Starting {build_total} independent cluster builds in parallel"', 'build_pids=()', 'build_names=()']
+        for i, command in commands:
+            build_lines += [f'echo "Starting resource-{i}"', command + ' &', 'build_pids+=("$!")', f'build_names+=(resource-{i})']
+        build_lines += ['failed=0', 'for index in "${!build_pids[@]}"; do',
+                        '    if wait "${build_pids[$index]}"; then',
+                        '        echo "Finished ${build_names[$index]}"',
+                        '    else',
+                        '        echo "Failed ${build_names[$index]}" >&2',
+                        '        failed=1',
+                        '    fi',
+                        'done', '(( failed == 0 )) || exit 1']
+    else:
+        for number, (i, command) in enumerate(commands, 1):
+            build_lines += [f'echo "Build progress: {number}/{build_total} resources (resource-{i})"', command]
+    write_script(assets / "builds/run.sh", "\n".join(build_lines) + "\n")
+
+
+def packaged_paths(roots, axioms, tasks, progress):
+    """What to upload: every root, solver, axiom, problem and postprocessor, without those inside another."""
+    entries = sorted(set(roots + [source for source in axioms if not str(source).startswith('tptp:')] + [Path(t['solver_root']) for t in tasks] +
+                         [Path(t['problem']) for t in tasks if not t['remote_problem']] +
+                         [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom']))
+    entry_set = set(entries)
+    selected = []
+    for index, path in enumerate(entries, 1):
+        if not any(parent in entry_set for parent in path.parents):
+            selected.append(path)
+        if progress and (index % 1000 == 0 or index == len(entries)):
+            progress('paths', 'Collecting resource paths for packaging', index, len(entries))
+    return selected
+
+
+def generate(jobpairs: Path, building: Path, limiter_file: Path,
+             axioms_file: Path | None = None, batch_size: int = 1, progress=None,
+             max_outstanding: int = 50, pair_order: str | None = None,
+             materialize_calls: bool = True, host=None, partition=None,
+             get_computer_info: bool = True, report: bool = False) -> Path:
+    tasks = read_pairs(jobpairs, host, partition)
+    positive(str(batch_size), 'batch size')
+    nonnegative(str(max_outstanding), 'maximum submitted SLURM tasks')
+    if pair_order is not None and pair_order not in PAIR_ORDERS:
+        raise SlurmyError("Invalid solver-problem pair order")
+    builds = read_builds(building)
+    shared_axioms = shared_axiom_root(axioms_file)
+    axioms, axiom_destinations = ([], {}) if shared_axioms else read_axioms(axioms_file, progress, host)
+    if progress:
+        progress('phase', 'Generating submission scripts', 0, 0)
+    limiter = limiter_file.read_text(encoding="utf-8").strip()
+    if not limiter or "{{solver_command}}" not in limiter:
+        raise SlurmyError("resource_limiter_template.txt must contain {{solver_command}}")
+    # First word is an executable path, not an arbitrary shell expression.
+    words = shlex.split(limiter)
+    computer_info_timestamp = '--timestamp' in words
+    # Runsolver captures both streams through its native timestamping pipe.
+    # Keep independent raw copies without removing stderr from that pipe.
+    capture_combined = '--solver-data' in words and '{{solver_log}}' in limiter
+    limiter_path = path_at(words[0], limiter_file.parent)
+    try:
+        groups, stages = solver_inputs.link(tasks)
+    except ValueError as error:
+        raise SlurmyError(str(error)) from error
+    roots = [build.root for build in builds]
+    if not any(limiter_path.is_relative_to(root) for root in roots):
+        raise SlurmyError("limiter executable must be inside a building.txt resource root")
+    if not limiter_path.is_file() and not any(build.recipe and limiter_path.is_relative_to(build.root) for build in builds):
+        raise SlurmyError(f"limiter does not exist and no recipe builds it: {limiter_path}")
+    limiter = re.sub(r"^\s*(?:'[^']*'|\"[^\"]*\"|\S+)", lambda _: remote_path(limiter_path), limiter, count=1)
+    problems = {Path(t["problem"]) for t in tasks if not t['remote_problem']}
+    packaged_roots = set(roots + [Path(t['solver_root']) for t in tasks] + [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom'])
+    set_commands(tasks, limiter, problems, packaged_roots)
+    batches, dependencies = make_batches(tasks, groups, stages, batch_size)
     output = jobpairs.parent / "submit.sh"
     assets = jobpairs.parent / "submit.sh.files"
     if output.exists() or assets.exists():
@@ -531,211 +765,27 @@ def generate(jobpairs: Path, building: Path, limiter_file: Path,
             print(git_versions.describe(record), flush=True)
         (assets / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
         (assets / "manifest.jsonl").write_text("".join(json.dumps(t) + "\n" for t in tasks))
-        (assets/'call-bundles').mkdir()
-        index=0
-        for batch_id,batch in enumerate(batches):
-            with tarfile.open(assets/'call-bundles'/f'batch_{batch_id:06d}.tar.gz','w:gz',compresslevel=1) as bundle:
-                for task in batch:
-                    index+=1
-                    def emit(name,body,mode=0o755):
-                        payload=body.encode('utf-8')
-                        member=tarfile.TarInfo(f"{task['task_id']}/{name}")
-                        member.size=len(payload);member.mode=mode
-                        bundle.addfile(member,io.BytesIO(payload))
-                        if materialize_calls:
-                            target=assets/'calls'/str(task['task_id'])/name
-                            target.write_bytes(payload);target.chmod(mode)
-                    call = assets / "calls" / str(task["task_id"])
-                    if materialize_calls:call.mkdir()
-                    if capture_combined:
-                        solver_script = (
-                            '#!/usr/bin/env bash\n'
-                            '# Tee raw streams while runsolver measures their combined output live.\n'
-                            'exec 3> >(tee "$SOLVER_STDOUT_LOG")\nstdout_capture=$!\n'
-                            'exec 4> >(tee "$SOLVER_STDERR_LOG" >&2)\nstderr_capture=$!\n'
-                            '( ' + task['remote_command'] + ' ) >&3 2>&4\nsolver_status=$?\n'
-                            'exec 3>&- 4>&-\n'
-                            'wait "$stdout_capture"; stdout_status=$?\n'
-                            'wait "$stderr_capture"; stderr_status=$?\n'
-                            '(( stdout_status == 0 && stderr_status == 0 )) || exit 74\n'
-                            'exit "$solver_status"\n')
-                    else:
-                        solver_script = ('#!/usr/bin/env bash\n'
-                                         'exec 3> >(tee "$SOLVER_STDOUT_LOG")\nstdout_capture=$!\n'
-                                         '( ' + task['remote_command'] + ' ) >&3 2> "$SOLVER_STDERR_LOG"\nsolver_status=$?\n'
-                                         'exec 3>&-\nwait "$stdout_capture" || exit 74\nexit "$solver_status"\n')
-                    emit('solver.sh', solver_script)
-                    if task['postprocessor_mode']=='default':
-                        post_script='#!/usr/bin/env bash\nexec python3 "$JOB_DIR/default_postprocessor.py" "$1" "$2"\n'
-                    elif task['postprocessor_mode']=='custom':
-                        post_script=('#!/usr/bin/env bash\nset -e\ncd -- '+remote_path(Path(task['postprocessor_directory']))+'\n'+task['remote_postprocessor_command']+('' if task['postprocessor_explicit_streams'] else ' "$1" "$2"')+'\n')
-                    else:post_script='#!/usr/bin/env bash\nexit 0\n'
-                    emit('postprocess.sh',post_script)
-
-                    # Executable bits can be lost when resource trees cross filesystems
-                    # (notably when workflows are prepared on macOS and staged on Linux).
-                    # Repair the known limiter binary on the cluster immediately before
-                    # invocation; if the filesystem is mounted noexec, the subsequent
-                    # execution still fails with a useful diagnostic in controller.log.
-                    limiter_exec = remote_path(limiter_path)
-                    chmod_error = shlex.quote(f"Cannot make resource limiter executable: {limiter_path}")
-                    not_exec_error = shlex.quote(
-                        f"Resource limiter is not executable (possibly a noexec filesystem): {limiter_path}"
-                    )
-                    limiter_script = (
-                        "#!/usr/bin/env bash\n"
-                        f"if [[ ! -x {limiter_exec} ]]; then\n"
-                        f"  chmod u+x -- {limiter_exec} || {{ printf '%s\\n' {chmod_error} >&2; exit 126; }}\n"
-                        "fi\n"
-                        f"[[ -x {limiter_exec} ]] || {{ printf '%s\\n' {not_exec_error} >&2; exit 126; }}\n"
-                        + task["limiter_command"] + "\n"
-                    )
-                    emit("limiter.sh", limiter_script)
-                    default_tptp = shared_axioms or (tptp_collection_root(task['problem']) if task['remote_problem'] else None) or TPTP_DEFAULT_ROOT
-                    config = "".join(key.upper() + "=" + shlex.quote(str(value)) + "\n" for key, value in {
-                        "task_id": task["task_id"], "task_key": task["task_key"], "batch_id": task["batch_id"],
-                        "cores": task["cores"], "threads_per_core": task["threads_per_core"],
-                        "cpus": task["cpus"], "wc_limit": task["wc_limit"],
-                        "cpu_limit": task["cpu_limit"], "mem_limit_mib": math.ceil(task["mem_limit"] / 2**20),
-                        "postprocessor_mode": task["postprocessor_mode"], "postprocessor_timeout": task["postprocessor_timeout"],
-                        "get_computer_info": int(get_computer_info),
-                        "computer_info_timestamp": int(computer_info_timestamp),
-                            "solver_root_rel": task['solver_root'].lstrip("/"),
-                            "tptp_root_rel": '.slurmy-tptp' if axioms else '',
-                            "slurmy_inputs": json.dumps(task['inputs']) if task.get('inputs') else '',
-                            "tptp_default_root": shared_axioms or os.environ.get('SLURMY_TPTP_ROOT') or default_tptp}.items())
-                    emit("config.sh",config,0o644)
-                    if progress and (index % 1000 == 0 or index == len(tasks)):
-                        progress('calls', 'Generating solver-problem pair scripts', index, len(tasks))
+        write_pair_scripts(assets, batches, len(tasks), limiter_path, axioms, shared_axioms, capture_combined, get_computer_info,
+                           computer_info_timestamp, materialize_calls, progress)
         for i, batch in enumerate(batches):
-            config = shell_array("TASK_IDS", [t["task_id"] for t in batch])
-            for name, key in (("TASK_CORES", "cores"), ("TASK_CPUS", "cpus"), ("TASK_WALL", "wc_limit")):
-                config += shell_array(name, [t[key] for t in batch])
-            config += shell_array("TASK_MEMORY", [math.ceil(t['mem_limit'] / 2**20) for t in batch])
-            config += f"BATCH_ID={i}\nEXCLUSIVE_CPU={int(any(t['exclusive_cpu'] for t in batch))}\nEXCLUSIVE_NODE={int(any(t['exclusive_node'] for t in batch))}\n"
-            memory = 0 if any(t["mem_limit"] == 0 for t in batch) else len(batch) * (max(math.ceil(t["mem_limit"] / 2**20) for t in batch) + 128)
-            config += f"MEMORY_MIB={memory}\n"
-            if dependencies[i]:
-                config += shell_array("DEPENDS_ON", dependencies[i])
-            wall = 604800 if any(t["wc_limit"] == 0 for t in batch) else 60 + sum(t["wc_limit"] + (80 if get_computer_info else 30) + (t["postprocessor_timeout"]+5 if t["postprocessor_mode"]!="none" else 0) for t in batch)
-            config += f"WALL_SECONDS={wall}\n"
-            config += shell_array("TASK_THREADS_PER_CORE", [t["threads_per_core"] for t in batch])
-            config += f"MAX_CORES={max(t['cores'] for t in batch)}\nMAX_CPUS={max(t['cpus'] for t in batch)}\n"
-            config += f"MAX_THREADS_PER_CORE={max(t['threads_per_core'] for t in batch)}\n"
-            (assets / "plans" / f"batch_{i:06d}.sh").write_text(config)
+            (assets / "plans" / f"batch_{i:06d}.sh").write_text(batch_plan(i, batch, dependencies[i], get_computer_info))
             if progress and ((i + 1) % 100 == 0 or i + 1 == len(batches)):
                 progress('batches', 'Generating SLURM batch plans', i + 1, len(batches))
         if progress:
             progress('phase', 'Finalizing submission files', 0, 0)
-        for name in ("submit.sh", "remote_dispatch.sh", "remote_prepare.sh", "remote_finish_upload.sh", "remote_submit.sh", "batch.sh", "call.sh", "timed_call.sh", "csv.sh", "workflow_name.sh"):
-            source = REPO / "implementation/templates" / name
-            destination = output if name == "submit.sh" else assets / name
-            # A generated file should look newly generated. copy2() preserved the
-            # template's old mtime, which made make immediately call it stale.
-            shutil.copyfile(source, destination)
-            shutil.copymode(source, destination)
+        copy_submission_files(assets, output)
         (assets / "submission_settings.sh").write_text(f'MAX_OUTSTANDING_DEFAULT={max_outstanding}\nBUILD_COUNT_DEFAULT={len(active_builds)}\nBUILD_ONLY_DEFAULT={int(build_only)}\nLOCAL_PROBLEM_FILES_DEFAULT={len(problems)}\nCLUSTER_PROBLEM_FILES_DEFAULT={len({task["problem"] for task in tasks if task["remote_problem"]})}\n', encoding='utf-8')
-        shutil.copyfile(REPO / "implementation/job_names.py", assets / "job_names.py")
-        shutil.copyfile(REPO / "implementation/tools/GetComputerInfo", assets / "GetComputerInfo")
-        shutil.copyfile(REPO / "implementation/problem_axioms.py", assets / "problem_axioms.py")
-        (assets / "szs.sh").write_text(szs.shell_library())
-        shutil.copyfile(REPO/'implementation/szs.py',assets/'szs.py')
-        shutil.copyfile(REPO/'implementation/postprocessing.py',assets/'postprocessing.py')
-        shutil.copyfile(REPO/'implementation/solver_inputs.py',assets/'solver_inputs.py')
-        shutil.copyfile(REPO/'implementation/postprocessors/SZS.py',assets/'default_postprocessor.py')
-        # Reuse the local build driver. Remote recipes build in a disposable
-        # copy of the declared root; downloaded files preserve that layout.
-        shutil.copy2(REPO / "implementation/build/slurmy-build.py", assets / "builds/driver.py")
-        shutil.copyfile(REPO / "implementation/slurm_time_limits.py", assets / "slurm_time_limits.py")
-        shutil.copy2(REPO / "implementation/submit_coordinator.py", assets / "submit_coordinator.py")
-        # The site's scheduling policy, which the coordinator reads on the cluster.
-        import site_config
-        (assets / "site-policy.json").write_text(json.dumps(dict(
-            default_account_submit_limit=site_config.get('default_account_submit_limit'))), encoding='utf-8')
-        shutil.copyfile(REPO / "implementation/check_threads.py", assets / "check_threads.py")
-        shutil.copyfile(REPO / "implementation/ssh_transport.py", assets / "ssh_transport.py")
-        shutil.copyfile(REPO / "implementation/slurm_api.py", assets / "slurm_api.py")
-        shutil.copyfile(REPO / "implementation/local_dispatch.py", assets / "local_dispatch.py")
-        shutil.copyfile(REPO / "implementation/ssh_transport.py", assets / "builds/ssh_transport.py")
-        # slurm_api.py and the build driver read the site file (~/.config/slurmy/site.json) through this.
-        for target in (assets / "site_config.py", assets / "builds/site_config.py"):
-            shutil.copyfile(REPO / "implementation/site_config.py", target)
-        shutil.copyfile(REPO / "implementation/package_inputs.py", assets / "package_inputs.py")
-        shutil.copyfile(REPO / "implementation/upload_inputs.py", assets / "upload_inputs.py")
         if axioms:
             shutil.copy2(REPO / 'implementation/prepare_axioms.py', assets / 'prepare_axioms.py')
             (assets / 'axiom-paths.json').write_text(json.dumps(
                 [(str(source), relative.as_posix()) for source, relative in axiom_destinations.items()]), encoding='utf-8')
             write_script(assets / 'prepare_axioms.sh', '#!/usr/bin/env bash\nset -euo pipefail\n'
                          'exec python3 "${JOB_DIR:?}/prepare_axioms.py"\n')
-        build_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'HERE=$(cd -- "$(dirname -- "$0")" && pwd)', 'source "$HERE/../workflow_name.sh"']
-        build_total = len(active_builds)
-        # A legacy recipe may rely on the previous build's copied tree. Also
-        # avoid concurrent writes/reads when one runtime root contains another
-        # build's root, source, or recipe. Otherwise the resources are independent.
-        parallel_builds = all(build.artifact for _, build in active_builds)
-        for i, build in active_builds:
-            for j, other in active_builds:
-                if i == j:
-                    continue
-                if any(path.is_relative_to(build.root) for path in
-                       (other.root, other.source, other.recipe) if path is not None) \
-                   or build.root.is_relative_to(other.root):
-                    parallel_builds = False
-        commands = []
-        for i, build in active_builds:
-            wrapper = assets / "builds" / f"recipe_{i}.sh"
-            if build.artifact:
-                # Use the original script at submission time, so editing a
-                # recipe cannot leave a stale copy in submit.sh.files.
-                recipe_arg = shlex.quote(str(build.recipe))
-            else:
-                payload=base64.b64encode(build.recipe.read_bytes()).decode()
-                launch='original=$(mktemp)\ntrap \'rm -f -- "$original"\' EXIT\nprintf %s PAYLOAD | base64 -d > "$original"\nIFS= read -r first < "$original" || true\nif [[ "$first" == \'#!\'* ]]; then chmod u+x "$original"; "$original" "$@"; else bash "$original" "$@"; fi\n'.replace('PAYLOAD',shlex.quote(payload))
-                write_script(wrapper, '#!/usr/bin/env bash\nset -euo pipefail\nOUTPUT_DEST=$SLURMY_BUILD_OUTPUT\nexport SLURMY_BUILD_OUTPUT=$SLURMY_BUILD_WORK\n'+launch+'\ncp -a "$SLURMY_BUILD_WORK/." "$OUTPUT_DEST/"\ntouch "$OUTPUT_DEST/.slurmy-built"\n')
-                recipe_arg = f'"$HERE/recipe_{i}.sh"'
-            command = ('"${SLURMY_PYTHON:-python3}" "$HERE/driver.py" --host "${SLURMY_HOST:?Set SLURMY_HOST}" '
-                       f'--name "$WORKFLOW_NAME-build-{i}" --recipe {recipe_arg} '
-                       + ''.join('--recipe-arg='+shlex.quote(arg)+' ' for arg in build.arguments)
-                       + (f'--context {shlex.quote(str(build.source))} ' if build.source else '')
-                       + ('--in-place ' if build.source == build.root else '')
-                       + f'--output {shlex.quote(str(build.root))} '
-                       + f'--build-policy {"changed" if build.build_policy == "changed" else "always"} --cpus-per-task={"socket" if build.parallel else 1} '
-                       + f'--artifact={shlex.quote(build.artifact or ".slurmy-built")} '
-                       + '--sbatch-option="--partition=${SLURMY_PARTITION:?Set SLURMY_PARTITION}" '
-                       + '${SLURMY_RESERVATION:+--sbatch-option=--reservation=$SLURMY_RESERVATION} '
-                       + '${SLURMY_ACCOUNT:+--sbatch-option=--account=$SLURMY_ACCOUNT}')
-            commands.append((i, command))
-        if parallel_builds and build_total > 1:
-            build_lines += [f'echo "Starting {build_total} independent cluster builds in parallel"', 'build_pids=()', 'build_names=()']
-            for i, command in commands:
-                build_lines += [f'echo "Starting resource-{i}"', command + ' &', 'build_pids+=("$!")', f'build_names+=(resource-{i})']
-            build_lines += ['failed=0', 'for index in "${!build_pids[@]}"; do',
-                            '    if wait "${build_pids[$index]}"; then',
-                            '        echo "Finished ${build_names[$index]}"',
-                            '    else',
-                            '        echo "Failed ${build_names[$index]}" >&2',
-                            '        failed=1',
-                            '    fi',
-                            'done', '(( failed == 0 )) || exit 1']
-        else:
-            for number, (i, command) in enumerate(commands, 1):
-                build_lines += [f'echo "Build progress: {number}/{build_total} resources (resource-{i})"', command]
-        write_script(assets / "builds/run.sh", "\n".join(build_lines) + "\n")
+        build_script(assets, active_builds)
         # NUL-separated paths allow spaces, commas, quotes and newlines.
         if progress:
             progress('phase', 'Collecting resource paths for packaging', 0, 0)
-        entries = sorted(set(roots + [source for source in axioms if not str(source).startswith('tptp:')] + [Path(t['solver_root']) for t in tasks] +
-                             [Path(t['problem']) for t in tasks if not t['remote_problem']] +
-                             [Path(t['postprocessor_directory']) for t in tasks if t['postprocessor_mode']=='custom']))
-        entry_set = set(entries)
-        selected = []
-        for index, path in enumerate(entries, 1):
-            if not any(parent in entry_set for parent in path.parents):
-                selected.append(path)
-            if progress and (index % 1000 == 0 or index == len(entries)):
-                progress('paths', 'Collecting resource paths for packaging', index, len(entries))
-        entries = selected
+        entries = packaged_paths(roots, axioms, tasks, progress)
         if progress:
             progress('phase', 'Writing resource manifest', 0, 0)
         (assets / "archive-paths.txt").write_bytes(b"".join(str(p).lstrip("/").encode() + b"\0" for p in entries))
