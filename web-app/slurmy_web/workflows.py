@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from slurmy_archives import expand_cluster_tptp_many, expand_cluster_paths_many
 import problem_selection
+import site_config
 import solver_inputs
 from . import slurmy_paths
 from .workflow_paths import ALIASES, workflow_file
@@ -102,7 +103,7 @@ def expand_repo_root(value):
 def problem_glob(value, materialize=True, progress=None, host=''):
     if not isinstance(value, str) or not value.strip():
         raise ValueError('Enter a problem path or glob.')
-    host = host or __import__('site_config').ssh_host()
+    host = host or site_config.ssh_host()
     if value.startswith('cluster:'):
         return value, expand_cluster_paths_many([value],host)[value]
     if value.startswith('tptp://'):
@@ -210,7 +211,7 @@ def check_cluster_executable(executable, host):
                 _cluster_executables[(host, name)] = (now + (CLUSTER_EXECUTABLE_TTL if isinstance(found, str) else CLUSTER_EXECUTABLE_MISS_TTL), found)
         batch['done'].set()
     elif not batch['done'].wait(60):
-        raise OSError('timed out checking executables on ' + host)
+        raise OSError('timed out checking executables on ' + site_config.shown(host))
     found = batch['results'].get(executable)
     if isinstance(found, OSError):
         raise found
@@ -236,7 +237,7 @@ def lookup_cluster_executables(executables, host):
     result = run_ssh(ssh_command(host, remote),
                      capture_output=True, text=True, timeout=25, check=False)
     if result.returncode == 255:
-        raise OSError('cannot reach ' + host)
+        raise OSError('cannot reach ' + site_config.shown(host))
     found = {}
     for line in result.stdout.splitlines():
         index, _, path = line.partition('\t')
@@ -280,9 +281,9 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
             found = check_cluster_executable(executable, host)
         except (OSError, subprocess.TimeoutExpired):
             return dict(path=executable, command=command, cluster=True,
-                        message=f'Could not reach {host} to check {executable}; it is assumed to exist on the cluster.')
+                        message=f'Could not reach {site_config.shown(host)} to check {executable}; it is assumed to exist on the cluster.')
         if not found:
-            raise ValueError(f'Not found on the cluster ({host}), or not executable: {executable}')
+            raise ValueError(f'Not found on the cluster ({site_config.shown(host)}), or not executable: {executable}')
         return dict(path=found, command=command, cluster=True, message='Found on the cluster: ' + found)
     path = path_at(executable, root)
     if not path.is_file() and '/' not in executable and not build_on_cluster:
@@ -301,7 +302,7 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
             if found:
                 return dict(path=found, command=mark_cluster_executable(command), cluster=True,
                             message='Found on the cluster, so marked cluster: ' + found)
-            raise ValueError(f'Solver executable not found on this computer or on the cluster ({host}): {executable}. '
+            raise ValueError(f'Solver executable not found on this computer or on the cluster ({site_config.shown(host)}): {executable}. '
                              'Write cluster: before it if it exists only on the cluster.')
         raise ValueError('Solver executable does not exist: '+str(path))
     if not path.is_file():
@@ -463,7 +464,7 @@ def specification(data, destination_override=None, progress=None):
     if destination_override is None and (destination.exists() or workflow_name_taken(name)):
         raise ValueError(f'Workflow already exists: {workflow_name_taken(name) or destination}')
     from flask import has_request_context, request
-    selected_host=(request.args.get('host') or 'local') if has_request_context() and 'host' in request.args else data.get('host') or __import__('site_config').ssh_host()
+    selected_host=(request.args.get('host') or 'local') if has_request_context() and 'host' in request.args else data.get('host') or site_config.ssh_host()
     host, partition = alias(selected_host), alias(data.get('partition'))
     data['host']=host
     reservation = alias(data['reservation'].strip()) if data.get('reservation', '').strip() else ''
@@ -976,9 +977,9 @@ def decisions(directory, check_paths=True):
         if len(values) == 1 and all(row.get(field) not in (None, '') for row in configs):
             shared[field] = values.pop()
     pair_resources = dict(shared, cpu_auto=False) if configs and shared else None
-    return resource_roles(dict(name=directory.name, host=setting('SLURMY_HOST', __import__('site_config').ssh_host()),
+    return resource_roles(dict(name=directory.name, host=setting('SLURMY_HOST', site_config.ssh_host()),
                 reservation=setting('SLURMY_RESERVATION', ''), account=setting('SLURMY_ACCOUNT', ''),
-                partition=setting('SLURMY_PARTITION', __import__('site_config').get('partition')), batch_size=setting('BATCH_SIZE', '1'),
+                partition=setting('SLURMY_PARTITION', site_config.get('partition')), batch_size=setting('BATCH_SIZE', '1'),
                 max_outstanding=setting('SLURMY_MAX_OUTSTANDING', '50'),
                 pair_order=setting('PAIR_ORDER', 'solver-major'),
                 get_computer_info=setting('GET_COMPUTER_INFO', 'true').lower() not in {'false', '0', 'no'},

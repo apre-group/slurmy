@@ -11,7 +11,7 @@ class RefreshFreshnessTests(unittest.TestCase):
         source = script.read_text()
         function = source.split('function refreshLabel(data){', 1)[1].split('\nasync function fetchJobs(', 1)[0]
         hint = 'function connectionHint' + source.split('function connectionHint', 1)[1].split('\nfunction refreshLabel', 1)[0]
-        program = '''const assert=require('assert');let lastRefreshMeta={},lastLoadedAt=null,host='cluster';
+        program = '''const assert=require('assert');let lastRefreshMeta={},lastLoadedAt=null,hostName='cluster';
 ''' + hint + '''
 function refreshLabel(data){''' + function + '''
 const stamp=100;

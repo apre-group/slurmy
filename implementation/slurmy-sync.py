@@ -848,7 +848,7 @@ def fetch_export(args, job_id: str, stage: Path, *, starexec: bool, incremental:
                           options=['-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'])
     command += [flag for flag, wanted in (('--starexec', starexec), ('--incremental', incremental),
                                           ('--skip-unchanged', skip_unchanged)) if wanted]
-    print(f'Packaging results on {args.host}…', flush=True)
+    print(f'Packaging results on {site_config.shown(args.host)}…', flush=True)
     names = directory = None
     nothing_new = False
     try:
@@ -880,7 +880,7 @@ def fetch_export(args, job_id: str, stage: Path, *, starexec: bool, incremental:
     except OSError as exc:
         raise SyncError(f'Could not package the results over SSH: {exc}') from exc
     if code:
-        raise SyncError(f'Packaging the results on {args.host} failed (SSH exit {code}); existing local files were kept.')
+        raise SyncError(f'Packaging the results on {site_config.shown(args.host)} failed (SSH exit {code}); existing local files were kept.')
     if nothing_new:
         return None
     if names is None or directory is None:

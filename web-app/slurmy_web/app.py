@@ -957,7 +957,7 @@ def create_app():
 
     def page(template, **kwargs):
         session.setdefault('csrf', secrets.token_hex(32))
-        return render_template(template, host=host(), csrf=session['csrf'], repo=str(REPO), local_platform=__import__('platform').system(),
+        return render_template(template, host=host(), host_name=site_config.shown(host()), csrf=session['csrf'], repo=str(REPO), local_platform=__import__('platform').system(),
                                tptp_version=TPTP_DEFAULT_VERSION, tptp_default_root=TPTP_DEFAULT_ROOT,
                                site_partition=site_config.get('partition'), site_rest_url=site_config.get('rest_url'),
                                site_rest_version=site_config.get('rest_api_version'),

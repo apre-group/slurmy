@@ -49,6 +49,7 @@ function clusterTasksForUser(data) {
 (() => {
   const find = selector => document.querySelector(selector);
   const host = document.body.dataset.host;
+  const hostName = document.body.dataset.hostName || host; // As messages name it.
   const partitionSelect = find('#cluster-partition');
   const nodeScope = find('#cluster-node-scope');
   const jobChoice = find('#cluster-job-choice');
@@ -375,13 +376,13 @@ function clusterTasksForUser(data) {
     const button = find('#cluster-refresh');
     button.disabled = true;
     const message = find('#cluster-connection');
-    message.textContent = status ? 'Refreshing cluster status… Previously loaded data remains visible.' : `Connecting to ${host}…`; message.title = message.textContent;
+    message.textContent = status ? 'Refreshing cluster status… Previously loaded data remains visible.' : `Connecting to ${hostName}…`; message.title = message.textContent;
     const selected = partitionSelect.value;
     const started = Date.now();
     const waiting = setInterval(() => {
       const seconds = Math.round((Date.now() - started) / 1000);
       if (seconds < 5) return;
-      const text = `${host} has not answered yet (${seconds} s). The cluster or the network may be slow.`;
+      const text = `${hostName} has not answered yet (${seconds} s). The cluster or the network may be slow.`;
       message.textContent = `${text}${status ? ' Previously loaded data remains visible.' : ''}`; message.title = message.textContent;
       if (!status) find('#cluster-core-chart-status').textContent = text;
     }, 1000);
@@ -400,7 +401,7 @@ function clusterTasksForUser(data) {
       partitionSelect.value = prior;
           updateJobChoices();
       render();
-      message.textContent = `Connected to ${host} · ${selected} · refreshed ${new Date(data.updated * 1000).toLocaleTimeString()} · refreshes every 30 seconds`; message.title = message.textContent;
+      message.textContent = `Connected to ${hostName} · ${selected} · refreshed ${new Date(data.updated * 1000).toLocaleTimeString()} · refreshes every 30 seconds`; message.title = message.textContent;
     } catch (error) {
       if (partitionSelect.value !== selected) { queued = true; return; }
       find('#cluster-core-chart-status').textContent = `Allocations for ${selected} unavailable: ${error.message}.`;

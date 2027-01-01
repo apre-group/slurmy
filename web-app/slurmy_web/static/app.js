@@ -1,6 +1,7 @@
 'use strict';
 const $ = (selector, root=document) => root.querySelector(selector);
 const host = document.body.dataset.host;
+const hostName = document.body.dataset.hostName || host; // As messages name it.
 const csrf = $('meta[name="csrf-token"]')?.content;
 const page = document.body.dataset.page;
 const params = values => new URLSearchParams({host, ...values}).toString();
@@ -557,7 +558,7 @@ function refreshLabel(data){
   // Say what went wrong and when Slurmy tries again; Refresh tries at once.
   const reason=String(info.error).split('\n').find(line=>line.trim())?.trim().slice(0,200)||'unknown error';
   const again=info.retry_in>0?`Slurmy tries again in ${info.retry_in} s, or press Refresh.`:'Slurmy tries again shortly, or press Refresh.';
-  return `Saved snapshot from ${when}, possibly out of date. Could not reach ${host}: ${connectionHint(reason)} (${reason}). ${again}`;
+  return `Saved snapshot from ${when}, possibly out of date. Could not reach ${hostName}: ${connectionHint(reason)} (${reason}). ${again}`;
  }
  if(info.stale)return `Saved snapshot from ${when} · might be out of date`;
  return `Last refreshed ${when}`;
@@ -913,7 +914,7 @@ $('#workflow-file-replacement')?.addEventListener('change',async event=>{
 const connectionPanel=$('#connection-settings');
 connectionPanel?.addEventListener('toggle',async event=>{
  if(event.newState!=='open')return;
- text('#connection-host',$('#host').value||'this computer');text('#connection-status','Loading settings…');
+ text('#connection-host',$('#host').value===host?hostName:$('#host').value||'this computer');text('#connection-status','Loading settings…');
  try{const value=await api('/api/connection?'+params({host:$('#host').value}));if(value.mode==='local'){for(const [id,key] of [['local-max-cores','max_cores'],['local-max-batches','max_parallel_batches'],['local-memory','memory_mib'],['local-tptp-root','tptp_root']])$('#'+id).value=value[key];text('#connection-status','');return;}$('#connection-mode').value=value.mode;$('#connection-url').value=value.url;$('#connection-version').value=value.version;connectionFields();text('#connection-status','');}catch(error){text('#connection-status',error.message);}
 });
 function connectionFields(){$('#connection-api-fields').hidden=$('#connection-mode').value!=='rest';}

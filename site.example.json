@@ -1,5 +1,6 @@
 {
   "ssh_host": "mycluster",
+  "cluster_name": "",
   "partition": "cpu",
   "account": "",
   "reservation": "",

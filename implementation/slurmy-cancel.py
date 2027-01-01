@@ -108,10 +108,10 @@ def active_jobs(host: str, timeout: float) -> list[ActiveJob]:
 
 def choose_job(jobs: Sequence[ActiveJob], host: str) -> str | None:
     if not jobs:
-        print(f"No active SLURM jobs were found on {host}.")
+        print(f"No active SLURM jobs were found on {site_config.shown(host)}.")
         return None
 
-    print(f"Active SLURM jobs on {host}:\n")
+    print(f"Active SLURM jobs on {site_config.shown(host)}:\n")
     for index, job in enumerate(jobs, start=1):
         state = ", ".join(sorted(job.states))
         elements = f" · {job.elements} array elements" if job.elements > 1 else ""
@@ -147,7 +147,7 @@ def cancel_job(host: str, job_id: str, timeout: float) -> None:
         slurm_api._reads.clear()
     else:
         run_remote(host, REMOTE_CANCEL, job_id, timeout=timeout)
-    print(f"Cancellation requested for SLURM job {job_id} on {host}.")
+    print(f"Cancellation requested for SLURM job {job_id} on {site_config.shown(host)}.")
 
 
 def build_parser() -> argparse.ArgumentParser:

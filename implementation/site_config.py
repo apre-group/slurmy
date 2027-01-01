@@ -18,6 +18,7 @@ import sys
 # Every setting, with its value when the site file does not give one.
 DEFAULTS = {
     'ssh_host': '',                       # SSH alias of the cluster; empty: run on this computer
+    'cluster_name': '',                   # the cluster's name in messages (empty: its SSH alias)
     'partition': '',                      # default SLURM partition
     'account': '',                        # default SLURM account (empty: the cluster's default)
     'reservation': '',                    # default SLURM reservation
@@ -67,6 +68,11 @@ def get(key: str, environment: bool = True):
 def ssh_host() -> str:
     """The default SSH host; 'local' (this computer) when none is configured."""
     return get('ssh_host') or 'local'
+
+
+def shown(host: str) -> str:
+    """HOST as messages name it. Commands and stored data always use the SSH alias itself."""
+    return get('cluster_name') if host and host == get('ssh_host') and get('cluster_name') else host
 
 
 if __name__ == '__main__':

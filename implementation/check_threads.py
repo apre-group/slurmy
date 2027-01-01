@@ -2,6 +2,7 @@
 """Check requested hardware threads against a SLURM partition before preparing."""
 from __future__ import annotations
 from ssh_transport import ssh_command
+import site_config
 import slurm_api
 
 import argparse
@@ -72,20 +73,20 @@ def check_requested(host: str, partition: str, maximum: int) -> int:
             capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(f"Cannot check threads per core on {host}/{partition}: {error}") from error
+        raise ValueError(f"Cannot check threads per core on {site_config.shown(host)}/{partition}: {error}") from error
     if process.returncode:
-        raise ValueError(f"Cannot check threads per core on {host}/{partition}: "
+        raise ValueError(f"Cannot check threads per core on {site_config.shown(host)}/{partition}: "
                          f"{process.stderr.strip() or 'SSH or sinfo failed'}")
     values = set(process.stdout.split())
     if not values or any(not value.isdecimal() or int(value) < 1 for value in values):
-        raise ValueError(f"Cannot determine threads per core for partition {partition} on {host}.")
+        raise ValueError(f"Cannot determine threads per core for partition {partition} on {site_config.shown(host)}.")
     if len(values) != 1:
         raise ValueError(f"Partition {partition} has mixed threads-per-core topology; "
                          "choose a homogeneous partition.")
     supported = int(values.pop())
     if maximum > supported:
         raise ValueError(f"Workflow requests {maximum} threads per core, but partition "
-                         f"{partition} on {host} supports {supported}. Edit the solver configuration.")
+                         f"{partition} on {site_config.shown(host)} supports {supported}. Edit the solver configuration.")
     return supported
 
 

@@ -111,7 +111,7 @@ def expand_cluster_tptp(pattern: str, host: str) -> list[str]:
         raise ValueError('Select a TPTP version and Problems glob.')
     files = [('' if host=='local' else 'tptp:') + path.decode() for path in remote_tptp(host, relative).split(b'\0') if path]
     if not files:
-        raise ValueError(f'No TPTP problems matched {pattern} on {host}.')
+        raise ValueError(f'No TPTP problems matched {pattern} on {site_config.shown(host)}.')
     return files
 
 
@@ -126,7 +126,7 @@ def expand_cluster_tptp_many(patterns: list[str], host: str) -> dict[str, list[s
     result={}
     for pattern,key in zip(unique,relative):
         files=[('' if host=='local' else 'tptp:')+name for name in matches.get(key,[])]
-        if not files:raise ValueError(f'No TPTP problems matched {pattern} on {host}.')
+        if not files:raise ValueError(f'No TPTP problems matched {pattern} on {site_config.shown(host)}.')
         result[pattern]=files
     return result
 
@@ -150,7 +150,7 @@ def expand_axiom_source(pattern: str, host: str = '', materialize=True, progress
         raise ValueError('Select a TPTP version and Axioms glob.')
     paths = [Path(value.decode()) for value in remote_tptp(host, relative, axioms=True).split(b'\0') if value]
     if not paths:
-        raise ValueError(f'No TPTP axioms matched {pattern} on {host}.')
+        raise ValueError(f'No TPTP axioms matched {pattern} on {site_config.shown(host)}.')
     return [(path if host=='local' else Path('tptp:'+str(path)), Path(*path.parts[path.parts.index('Axioms')+1:])) for path in paths]
 
 

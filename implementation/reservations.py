@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess
 
+import site_config
 from ssh_transport import run_ssh, ssh_command
 
 
@@ -66,11 +67,11 @@ def check(host: str, reservation: str, account: str = '', partition: str = '', t
         result = run_ssh(ssh_command(host, command),
                          capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RuntimeError(f'Could not check the reservation on {host}: {exc}') from exc
+        raise RuntimeError(f'Could not check the reservation on {site_config.shown(host)}: {exc}') from exc
     if result.returncode == 255:
-        raise RuntimeError(f'Could not connect to {host} to check the reservation.')
+        raise RuntimeError(f'Could not connect to {site_config.shown(host)} to check the reservation.')
     user, _, rest = result.stdout.partition('\n')
     fields = parse(rest)
     if result.returncode or not fields.get('ReservationName'):
-        return dict(name=reservation, errors=[f'Reservation {reservation} was not found on {host}.'], warnings=[])
+        return dict(name=reservation, errors=[f'Reservation {reservation} was not found on {site_config.shown(host)}.'], warnings=[])
     return assess(fields, user.strip(), account, partition)

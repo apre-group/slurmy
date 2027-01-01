@@ -72,6 +72,7 @@ your cluster's administrators, not by Slurmy.
    | Setting | Meaning |
    | --- | --- |
    | `ssh_host` | The SSH alias from step 1. Without one, Slurmy runs jobs on this computer. |
+   | `cluster_name` | The cluster's name as Slurmy's pages and messages show it, e.g. `MyCluster`. Empty: the SSH alias. |
    | `partition` | The default SLURM partition for new workflows. |
    | `account`, `reservation` | Default SLURM account and reservation (usually empty). |
    | `rest_url`, `rest_api_version` | The cluster's SLURM REST API, if it has one and you want to use it. |
