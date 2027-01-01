@@ -8,6 +8,7 @@ import re
 import subprocess
 import threading
 import time
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +25,7 @@ _lock = threading.RLock()
 _credentials = {}
 _reads = {}
 _read_locks = {}
+_read_failures = {}
 _account_limits = {}
 
 
@@ -41,7 +43,7 @@ def account_limit(host, account='', partition=''):
         cached = _account_limits.get(key)
         if cached and time.monotonic()-cached[0] < 300:
             return cached[1]
-        command = 'sacctmgr -nP show assoc user="$USER" ' + shlex.join([f'account={account}', 'format=User,Account,Partition,MaxSubmitJobs'])
+        command = 'sacctmgr -nP show assoc user="${USER:-$(id -un)}" ' + shlex.join([f'account={account}', 'format=User,Account,Partition,MaxSubmitJobs'])
         try:
             result = run_ssh(ssh_command(host, command),
                              capture_output=True, text=True, timeout=20, check=False)
@@ -171,10 +173,26 @@ def error_details(errors, token=''):
     return result
 
 
+LONGEST_ANSWER = 60
+
+
+def answer(response):
+    """The JSON value that the web service sends. The timeout of a connection only notices silence, so an answer that
+    trickles in could take for ever: give up after LONGEST_ANSWER seconds, long enough for a slow connection."""
+    end = time.monotonic()+LONGEST_ANSWER
+    parts = []
+    while part := response.read1(1 << 16):
+        parts.append(part)
+        if time.monotonic() > end:
+            raise TimeoutError()
+    return json.loads(b''.join(parts))
+
+
 def request(host, endpoint, method='GET', payload=None, timeout=12):
     config = settings(host)
     if not re.fullmatch(r'[a-zA-Z0-9_/-]+', endpoint):
         raise ValueError('Invalid SLURM API endpoint.')
+    connected = False
     for attempt in range(2):
         auth = credentials(host, renew=bool(attempt))
         body = json.dumps(payload).encode() if payload is not None else None
@@ -185,7 +203,8 @@ def request(host, endpoint, method='GET', payload=None, timeout=12):
                                          'Accept': 'application/json', 'Content-Type': 'application/json'})
         try:
             with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
-                value = json.load(response)
+                connected = True
+                value = answer(response)
         except urllib.error.HTTPError as exc:
             if exc.code in {401, 403} and not attempt: continue
             detail = ''
@@ -195,8 +214,10 @@ def request(host, endpoint, method='GET', payload=None, timeout=12):
                 pass
             detail = detail.replace(auth['token'], '[redacted]')
             raise RuntimeError(f'SLURM API returned HTTP {exc.code}: {detail or "request rejected"}. No SSH fallback was used.') from None
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            raise RuntimeError('SLURM API request failed or timed out. Check the configured URL and VPN connection. No SSH fallback was used.') from exc
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            reason = ('The SLURM API started to answer, but the answer stopped or was incomplete. The network or VPN connection may be slow or interrupted.'
+                      if connected else 'SLURM API request failed or timed out. Check the configured URL and VPN connection.')
+            raise RuntimeError(reason + ' No SSH fallback was used.') from exc
         if not isinstance(value, dict):
             raise RuntimeError('Invalid SLURM API response.')
         if value.get('errors'):
@@ -210,6 +231,7 @@ def request(host, endpoint, method='GET', payload=None, timeout=12):
 
 def read(host, endpoint, max_age=5):
     key = (host, settings(host)['url'], settings(host)['version'], endpoint)
+    asked = time.monotonic()
     with _lock:
         read_lock = _read_locks.setdefault(key, threading.Lock())
     # Different endpoints must not block each other behind a slow network read.
@@ -218,7 +240,16 @@ def read(host, endpoint, max_age=5):
             cached = _reads.get(key)
             if cached and time.monotonic()-cached[0] < max_age:
                 return cached[1]
-        value = request(host, endpoint)
+            # Those who were waiting for a request that failed share its failure, rather than each trying in turn.
+            failed = _read_failures.get(key)
+            if failed and failed[0] >= asked:
+                raise RuntimeError(failed[1])
+        try:
+            value = request(host, endpoint)
+        except RuntimeError as exc:
+            with _lock:
+                _read_failures[key] = (time.monotonic(), str(exc))
+            raise
         with _lock:
             _reads[key] = (time.monotonic(), value)
         return value

@@ -61,7 +61,7 @@ def check(host: str, reservation: str, account: str = '', partition: str = '', t
     """Look the reservation up on the cluster and assess it for this user."""
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', reservation or ''):
         return dict(name=reservation, errors=[f'"{reservation}" is not a valid reservation name.'], warnings=[])
-    command = 'printf "%s\\n" "$USER"; scontrol -o show reservation ' + shlex.quote(reservation)
+    command = 'printf "%s\\n" "${USER:-$(id -un)}"; scontrol -o show reservation ' + shlex.quote(reservation)
     try:
         result = run_ssh(ssh_command(host, command),
                          capture_output=True, text=True, timeout=timeout, check=False)

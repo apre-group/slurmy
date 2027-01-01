@@ -103,6 +103,36 @@ class ApiTests(unittest.TestCase):
             for thread in threads:thread.join(timeout=3)
         self.assertFalse(errors,errors)
 
+    def test_an_answer_that_stops_or_trickles_is_given_up_and_explained(self):
+        class Stops(io.BytesIO):
+            def read1(self,size=-1):
+                part=super().read1(4)
+                if not part:raise TimeoutError()
+                return part
+        class Trickles(io.BytesIO):
+            def read1(self,size=-1):return b' '
+        for body in (Stops(b'{"nodes":'),io.BytesIO(b'{"nodes":'),Trickles()):
+            with self.subTest(body=type(body).__name__),patch.object(api,'LONGEST_ANSWER',0.01),patch.object(api,'credentials',return_value=self.auth),patch.object(api.urllib.request,'build_opener') as opener:
+                opener.return_value.open.return_value=body
+                with self.assertRaisesRegex(RuntimeError,'started to answer.*No SSH fallback'):api.request('testcluster','nodes')
+
+    def test_those_waiting_for_a_failed_request_share_its_failure(self):
+        import threading
+        begun,finish=threading.Event(),threading.Event();errors=[]
+        def request(host,endpoint):
+            begun.set();finish.wait(5);raise RuntimeError('stalled')
+        def run():
+            try:api.read('shared','nodes')
+            except RuntimeError as error:errors.append(str(error))
+        with patch.object(api,'request',side_effect=request) as calls:
+            threads=[threading.Thread(target=run) for _ in range(4)]
+            for thread in threads:thread.start()
+            begun.wait(5);time.sleep(.2);finish.set()
+            for thread in threads:thread.join(5)
+            self.assertEqual((errors,calls.call_count),(['stalled']*4,1))
+            with self.assertRaisesRegex(RuntimeError,'stalled'):api.read('shared','nodes')
+            self.assertEqual(calls.call_count,2)  # A later question is asked again.
+
     def test_failed_refresh_does_not_return_an_expired_cached_response(self):
         with patch.object(api,'request',side_effect=[{'jobs':[]},RuntimeError('offline')]) as request:
             first=api.read('host','jobs')

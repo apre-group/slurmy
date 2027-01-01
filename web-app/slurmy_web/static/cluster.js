@@ -377,6 +377,14 @@ function clusterTasksForUser(data) {
     const message = find('#cluster-connection');
     message.textContent = status ? 'Refreshing cluster status… Previously loaded data remains visible.' : `Connecting to ${host}…`; message.title = message.textContent;
     const selected = partitionSelect.value;
+    const started = Date.now();
+    const waiting = setInterval(() => {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      if (seconds < 5) return;
+      const text = `${host} has not answered yet (${seconds} s). The cluster or the network may be slow.`;
+      message.textContent = `${text}${status ? ' Previously loaded data remains visible.' : ''}`; message.title = message.textContent;
+      if (!status) find('#cluster-core-chart-status').textContent = text;
+    }, 1000);
     try {
       const url = `/api/cluster?${new URLSearchParams({host, partition: selected, fresh: fresh ? '1' : '0'})}`;
       const response = await fetch(url);
@@ -405,6 +413,7 @@ function clusterTasksForUser(data) {
         }
       }
     } finally {
+      clearInterval(waiting);
       button.disabled = false;
       busy = false;
       if (queued) { queued = false; queueMicrotask(() => refresh(true)); }

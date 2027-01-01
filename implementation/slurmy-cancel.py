@@ -24,7 +24,7 @@ SLURM_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+|\+[0-9]+|\.[A-Za-z0-9]+)?$")
 REMOTE_LIST = r"""
 set -euo pipefail
 command -v squeue >/dev/null || { echo "squeue is not available" >&2; exit 1; }
-squeue --noheader --array --user "$USER" --format='%F|%T|%j|%R'
+squeue --noheader --array --user "${USER:-$(id -un)}" --format='%F|%T|%j|%R'
 """
 
 
