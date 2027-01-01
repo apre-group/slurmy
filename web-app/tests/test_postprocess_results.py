@@ -9,7 +9,8 @@ import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from slurmy_web.app import call_outcome, history_outcomes, outcome_breakdown, task_rows, create_app
+from slurmy_web.app import create_app
+from slurmy_web.job_results import call_outcome, history_outcomes, outcome_breakdown, task_rows
 from slurmy_web.monitor import (JobSnapshot, parse_csv_results, parse_jsonl_results,
                                summarize_results, parse_summary, REMOTE_SNAPSHOT_SCRIPT)
 
@@ -29,7 +30,7 @@ def csv_text(fields):
 class PostprocessResultsTests(unittest.TestCase):
     def test_running_postprocessor_is_distinguished_from_solver_startup(self):
         from types import SimpleNamespace
-        from slurmy_web.app import unfinished_call
+        from slurmy_web.job_results import unfinished_call
         job=JobSnapshot('job','/jobs/job',0,metadata={'task_count':1})
         job.task_batches={0:0}
         record=SimpleNamespace(source='queue',state='RUNNING',array_job_id='123',array_task_id='0')
@@ -38,7 +39,7 @@ class PostprocessResultsTests(unittest.TestCase):
 
     def test_a_waiting_batch_says_what_it_waits_for(self):
         from types import SimpleNamespace
-        from slurmy_web.app import unfinished_call
+        from slurmy_web.job_results import unfinished_call
         job=JobSnapshot('job','/jobs/job',0,metadata=dict(task_count=3,batch_dependencies=[[],[],[0,1]]));job.task_batches={0:0,2:2}
         def reason(task,location):
             return unfinished_call(job,task,None,{task:SimpleNamespace(source='queue',state='PENDING',array_job_id='123',array_task_id='0',location=location)})[2]
@@ -101,7 +102,7 @@ class PostprocessResultsTests(unittest.TestCase):
         client=app.test_client()
         with client.session_transaction() as session:session['csrf']='test'
         for extra, expected in [({}, []), ({'allowed_roots':['/tmp/imported']}, ['/tmp/imported'])]:
-            with self.subTest(extra=extra), patch('slurmy_web.app.workflows.validate_postprocessor_command',return_value={'valid':True,'message':'ready'}) as validate:
+            with self.subTest(extra=extra), patch('slurmy_web.workflows.validate_postprocessor_command',return_value={'valid':True,'message':'ready'}) as validate:
                 response=client.post('/api/validate-postprocessor',json={'command':'./parse','directory':'/tmp/parser',**extra},headers={'X-CSRF-Token':'test'})
                 self.assertEqual(response.status_code,200)
                 self.assertEqual(response.json,{'valid':True,'message':'ready'})

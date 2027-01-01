@@ -55,13 +55,13 @@ class RecoveryWatchTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         import tempfile
-        from slurmy_web import app as web
+        from slurmy_web import app as web, places, operations
         job = self.job()
         job.controller_state = 'active'
         value = SimpleNamespace(jobs=[job], fetched_epoch=100, find_job=lambda key: job)
         with tempfile.TemporaryDirectory() as folder, \
-             patch.object(web, 'STATE', Path(folder)), \
-             patch.object(web.threading, 'Thread') as thread:
+             patch.object(places, 'STATE', Path(folder)), \
+             patch.object(operations.threading, 'Thread') as thread:
             app = web.create_app()
             app.config['COLLECTOR'] = lambda *args: SimpleNamespace(fetch=lambda *args: value)
             app.config['RECOVERY_WATCH'].idle_seconds = 0

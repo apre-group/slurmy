@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 class JobArchiveTests(unittest.TestCase):
     def client(self):
-        from slurmy_web import app as app_module
+        from slurmy_web import app as app_module, job_pages
         from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, TaskDefinition, ResultRecord
         job = JobSnapshot('finished', '/jobs/finished', time.time(), metadata={'task_count': 1, 'batch_size': 1, 'batch_count': 1, 'job_name': 'my run'})
         job.tasks = {0: TaskDefinition(0, solver='E', problem='/T/A.p')}
@@ -17,7 +17,7 @@ class JobArchiveTests(unittest.TestCase):
         snapshot = ClusterSnapshot('testcluster', '/home/test', 'example', time.time(), [job])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot
         cache.status.return_value = dict(stale=False, updated=snapshot.fetched_epoch)
-        with patch.object(app_module, 'SnapshotCache', return_value=cache):
+        with patch.object(job_pages, 'SnapshotCache', return_value=cache):
             app = app_module.create_app()
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
         client = app.test_client()
@@ -26,11 +26,11 @@ class JobArchiveTests(unittest.TestCase):
         return client
 
     def test_archive_hides_restore_returns_and_the_archive_is_per_host(self):
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         client = self.client()
         post = lambda path: client.post(f'{path}?host=testcluster', json={}, headers={'X-CSRF-Token': 'test'})
         listed = lambda: [job['id'] for job in client.get('/api/jobs?host=testcluster').get_json()['jobs']]
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'STATE', Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'STATE', Path(folder)):
             self.assertEqual(listed(), ['finished'])
             self.assertFalse(client.get('/api/jobs/finished?host=testcluster').get_json()['archived'])
             # A finished job is archived at once, without a stop operation.

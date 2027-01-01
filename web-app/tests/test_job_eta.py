@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from slurmy_web.app import naive_eta_seconds, summary
+from slurmy_web.job_results import naive_eta_seconds, summary
 from slurmy_web.monitor import JobSnapshot, SlurmRecord
 
 

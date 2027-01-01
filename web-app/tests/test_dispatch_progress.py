@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from slurmy_web import app as web
+from slurmy_web import app as web, job_pages, places, operations
 
 
 class DispatchProgressTests(unittest.TestCase):
@@ -24,9 +24,9 @@ class DispatchProgressTests(unittest.TestCase):
         (self.metadata.parent / 'local_dispatch.py').touch()
         self.metadata.write_text(json.dumps(dict(task_count=26990)))
         os.utime(self.metadata, (1, 1))
-        for target, value in [('STATE', root / 'state'), ('workflows.USER_RUNS', root),
-                              ('threading.Thread', unittest.mock.Mock()), ('shutil.which', lambda tool: '/usr/bin/' + tool)]:
-            patcher = patch('slurmy_web.app.' + target, value)
+        for target, value in [('places.STATE', root / 'state'), ('workflows.USER_RUNS', root),
+                              ('operations.threading.Thread', unittest.mock.Mock()), ('operations.shutil.which', lambda tool: '/usr/bin/' + tool)]:
+            patcher = patch('slurmy_web.' + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.app = web.create_app()
@@ -39,8 +39,8 @@ class DispatchProgressTests(unittest.TestCase):
     def test_workflow_dispatch_drops_parent_make_overrides_and_resume_marker(self):
         with patch.dict(os.environ,MAKEFLAGS='-- SLURMY_RESERVATION=slurm-cpu',GNUMAKEFLAGS='-e',SLURMY_RESUME_JOB_ID='old-job'):
             self.start()
-        worker=web.threading.Thread.call_args.kwargs['target']
-        with patch.object(web.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
+        worker=operations.threading.Thread.call_args.kwargs['target']
+        with patch.object(operations.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
             worker()
         child=run.call_args.kwargs['env']
         for key in ('MAKEFLAGS','GNUMAKEFLAGS','SLURMY_RESUME_JOB_ID'):
@@ -51,11 +51,11 @@ class DispatchProgressTests(unittest.TestCase):
         selected=JobSnapshot('selected','/jobs/selected',123,metadata={'workflow_directory':str(self.workflow)})
         other=JobSnapshot('other','/jobs/other',123,metadata={'workflow_directory':'/other-workflow'})
         self.app.config['COLLECTOR']=lambda *args:SimpleNamespace(fetch=lambda *args:SimpleNamespace(jobs=[selected,other],fetched_epoch=123))
-        original=web.summary
+        original=job_pages.summary
         def summarize(job):
             self.assertEqual(job.job_id,'selected')
             return original(job)
-        with patch.object(web,'summary',side_effect=summarize) as summary:
+        with patch.object(job_pages, 'summary',side_effect=summarize) as summary:
             jobs=self.jobs()
         self.assertEqual([job['id'] for job in jobs],['selected'])
         self.assertEqual(summary.call_count,1)
@@ -87,13 +87,13 @@ class DispatchProgressTests(unittest.TestCase):
     def test_unchanged_prepared_inputs_become_known_when_submission_starts(self):
         operation = self.start()
         self.assertEqual(self.jobs()[0]['total'], 0)
-        (web.STATE / (operation + '.log')).write_text('Submission phase: Building dependencies on cluster compute nodes\n')
+        (places.STATE / (operation + '.log')).write_text('Submission phase: Building dependencies on cluster compute nodes\n')
         self.assertEqual(self.jobs()[0]['total'], 26990)
 
     def test_running_submit_promotes_real_id_before_worker_finishes(self):
         operation = self.start()
         self.metadata.write_text(json.dumps(dict(task_count=2858)))
-        (web.STATE / (operation + '.log')).write_text('Slurmy job ID: current-job_1234567890_12\n')
+        (places.STATE / (operation + '.log')).write_text('Slurmy job ID: current-job_1234567890_12\n')
         jobs = self.jobs()
         self.assertEqual(len(jobs), 1)
         self.assertEqual(jobs[0]['id'], 'current-job_1234567890_12')

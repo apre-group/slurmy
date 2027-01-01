@@ -6,7 +6,7 @@ import subprocess
 import unittest
 
 import slurmy_web as web
-from slurmy_web.app import outcome_breakdown, summary
+from slurmy_web.job_results import outcome_breakdown, summary
 from slurmy_web.monitor import JobSnapshot, ResultRecord, TaskDefinition
 
 STATIC = Path(__file__).parents[1] / 'slurmy_web/static'

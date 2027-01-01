@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import slurmy_web as web
-from slurmy_web.app import download_path, pair_matrix, problem_name, problem_path
+from slurmy_web.pairs_table import pair_matrix, problem_name
+from slurmy_web.slurmy_paths import download_path, problem_path
 
 
 def result(szs='', status='ok', cpu=1.0, wall=0.5):
@@ -49,7 +50,7 @@ class PairsMatrixTests(unittest.TestCase):
 
 
     def test_interrupted_pairs_are_szs_stopped(self):
-        from slurmy_web.app import call_outcome
+        from slurmy_web.job_results import call_outcome
         stopped = result(status='interrupted')
         self.assertEqual(call_outcome(stopped), ('Stopped', 'controller'))
         matrix = pair_matrix(NS(tasks={0: NS(solver='V', problem='/T/A.p')}, results={0: stopped}, call_progress={}))
@@ -57,7 +58,7 @@ class PairsMatrixTests(unittest.TestCase):
 
 
     def client(self, display=None):
-        from slurmy_web import app as app_module
+        from slurmy_web import app as app_module, job_pages
         from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, TaskDefinition, ResultRecord
         job = JobSnapshot('example', '/jobs/example', time.time(), metadata={'task_count': 4, 'batch_size': 4, 'batch_count': 1})
         pairs = [('E', '/T/B+Eq.p'), ('V', '/T/B+Eq.p'), ('E', '/T/A.p'), ('V', '/T/A.p')]
@@ -69,18 +70,18 @@ class PairsMatrixTests(unittest.TestCase):
         snapshot = ClusterSnapshot('testcluster', '/home/test', 'example', time.time(), [job])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot
         cache.status.return_value = dict(stale=False, updated=snapshot.fetched_epoch)
-        with patch.object(app_module, 'SnapshotCache', return_value=cache):
+        with patch.object(job_pages, 'SnapshotCache', return_value=cache):
             app = app_module.create_app()
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('reuse the snapshot'))
         return app.test_client()
 
     def test_web_pages_are_written_with_embedded_data(self):
         import json, re, tempfile
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         client = self.client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)):
             response = client.post('/api/jobs/example/web-pages?host=testcluster', json={}, headers={'X-CSRF-Token': 'test'})
             self.assertEqual(response.status_code, 200)
             # The job's display name, without a date.
@@ -108,7 +109,7 @@ class PairsMatrixTests(unittest.TestCase):
 
     def test_display_text_is_in_the_table_the_csv_and_the_web_page(self):
         import re, tempfile
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         client = self.client(display='  O(n^2)' + 'x' * 100)
         shown = ('O(n^2)' + 'x' * 100)[:60]
         csv_rows = lambda client: list(csv.reader(io.StringIO(client.get('/api/jobs/example/matrix.csv?host=testcluster').get_data(as_text=True))))
@@ -120,7 +121,7 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertNotIn('E display', csv_rows(self.client())[0])  # no column unless a postprocessor reported one
         with client.session_transaction() as session:
             session['csrf'] = 'test'
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)):
             client.post('/api/jobs/example/web-pages?host=testcluster', json={}, headers={'X-CSRF-Token': 'test'})
             html = next(Path(folder).rglob('solver-problem-pairs-table.html')).read_text()
         pairs = json.loads(re.search(r'<script id="page-data" type="application/json">(.*?)</script>', html, re.S).group(1))
@@ -130,12 +131,12 @@ class PairsMatrixTests(unittest.TestCase):
 
     def test_publish_command_runs_in_the_web_pages_folder(self):
         import tempfile
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         client = self.client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
         post = lambda path, body: client.post(f'/api/jobs/example/{path}?host=testcluster', json=body, headers={'X-CSRF-Token': 'test'})
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)), patch.object(app_module, 'STATE', Path(folder) / 'state'), patch.dict('os.environ', {'SHELL': '/bin/sh'}):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)), patch.object(places, 'STATE', Path(folder) / 'state'), patch.dict('os.environ', {'SHELL': '/bin/sh'}):
             # Publishing exports the pages from the latest results first, even without a download.
             target = Path(folder) / 'published'
             result = post('web-pages/publish', {'command': f'mkdir -p {target} && cp * {target} && echo copied', 'repeat': 0}).get_json()
@@ -160,12 +161,12 @@ class PairsMatrixTests(unittest.TestCase):
 
     def test_sort_order_is_remembered_per_workflow_and_used_by_saved_pages(self):
         import tempfile, re
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         client = self.client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
         post = lambda path, body: client.post(f'/api/jobs/example/{path}?host=testcluster', json=body, headers={'X-CSRF-Token': 'test'})
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)), patch.object(app_module, 'STATE', Path(folder) / 'state'):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)), patch.object(places, 'STATE', Path(folder) / 'state'):
             self.assertEqual(client.get('/api/jobs/example?host=testcluster').get_json()['view'], {})
             # Changes are merged; unknown keys and values are dropped.
             post('view', {'summarySort': {'status': '["Theorem", "solver"]', 'direction': 'desc'}, 'matrixTie': 'wall', 'bogus': 1})
@@ -182,14 +183,14 @@ class PairsMatrixTests(unittest.TestCase):
     def test_repeated_publishing_runs_until_the_job_finishes(self):
         import tempfile, time as clock
         from unittest.mock import PropertyMock
-        from slurmy_web import app as app_module
+        from slurmy_web import places
         from slurmy_web.monitor import JobSnapshot
         client = self.client()
         with client.session_transaction() as session:
             session['csrf'] = 'test'
         post = lambda path, body: client.post(f'/api/jobs/example/{path}?host=testcluster', json=body, headers={'X-CSRF-Token': 'test'})
         states = ['RUNNING']
-        with tempfile.TemporaryDirectory() as folder, patch.object(app_module, 'REPO', Path(folder)), patch.object(app_module, 'STATE', Path(folder) / 'state'), patch.dict('os.environ', {'SHELL': '/bin/sh'}), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)), patch.object(places, 'STATE', Path(folder) / 'state'), patch.dict('os.environ', {'SHELL': '/bin/sh'}), \
                 patch.object(JobSnapshot, 'state', new_callable=PropertyMock, side_effect=lambda: states[0]):
             post('web-pages', {})
             log = Path(folder) / 'log'
@@ -298,7 +299,7 @@ class PairsMatrixTests(unittest.TestCase):
         self.assertIn('>Show full paths</button>', html)
 
     def test_solver_orders_of_the_workflow_editor(self):
-        from slurmy_web import app as app_module
+        from slurmy_web import app as app_module, pairs_table
         from slurmy_web.monitor import TaskDefinition, used_solvers
         self.assertEqual(used_solvers({'inputs': [dict(kind='data', solver='E', field='a'), dict(kind='stdout', solver='E'), dict(kind='stdout', solver='V')]}), ('E', 'V'))
         names = [('Check', ('E---3.10', 'Vampire')), ('Zebra', ()), ('E---3.10', ()), ('Vampire', ()), ('E---3.5', ())]
@@ -307,7 +308,7 @@ class PairsMatrixTests(unittest.TestCase):
         app = app_module.Flask('test')
         def order(columns):
             with app.test_request_context(f'/?columns={columns}'):
-                return app_module.ordered_solvers(matrix)
+                return pairs_table.ordered_solvers(matrix)
         self.assertEqual(order('added'), [name for name, _ in names])
         self.assertEqual(order('name'), ['Check', 'E---3.5', 'E---3.10', 'Vampire', 'Zebra'])
         self.assertEqual(order('dependency-name'), ['E---3.5', 'E---3.10', 'Vampire', 'Check', 'Zebra'])

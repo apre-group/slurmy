@@ -3,7 +3,7 @@ import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import json
 import unittest
 
-from slurmy_web.app import batch_allocations, unfinished_call
+from slurmy_web.job_results import batch_allocations, unfinished_call
 from slurmy_web.batches import batch_summaries
 from slurmy_web.monitor import parse_snapshot
 

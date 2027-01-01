@@ -3,7 +3,7 @@ import _bootstrap  # noqa: F401 -- support direct unittest discovery
 import time
 import unittest
 from unittest.mock import Mock, patch
-from slurmy_web import app as web
+from slurmy_web import app as web, job_pages, job_results
 from slurmy_web.batches import batch_members, batch_summaries
 from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, TaskDefinition, ResultRecord
 
@@ -23,7 +23,7 @@ class BatchInspectorTests(unittest.TestCase):
         snapshot=ClusterSnapshot('testcluster','/home/test','example',time.time(),[job])
         cache=Mock();cache.get.return_value=snapshot;cache.peek.return_value=snapshot
         cache.status.return_value=dict(stale=stale,updated=snapshot.fetched_epoch)
-        with patch.object(web,'SnapshotCache',return_value=cache):
+        with patch.object(job_pages, 'SnapshotCache',return_value=cache):
             app=web.create_app()
         app.config['COLLECTOR']=Mock(side_effect=AssertionError('Inspector must reuse the snapshot'))
         return app.test_client()
@@ -61,7 +61,7 @@ class BatchInspectorTests(unittest.TestCase):
 
     def test_detail_pagination_only_builds_requested_rows_and_preserves_stale_flag(self):
         client=self.client(self.job(),stale=True)
-        with patch.object(web,'unfinished_call',wraps=web.unfinished_call) as diagnostics:
+        with patch.object(job_results, 'unfinished_call',wraps=job_results.unfinished_call) as diagnostics:
             response=client.get('/api/jobs/example/batches/1?page=1&per_page=2')
         self.assertEqual(response.status_code,200)
         self.assertEqual([row['id'] for row in response.json['tasks']],[5,3])
@@ -72,7 +72,7 @@ class BatchInspectorTests(unittest.TestCase):
 
     def test_summaries_are_paginated_without_pair_diagnostics(self):
         client=self.client(self.job())
-        with patch.object(web,'task_rows',side_effect=AssertionError('No rich rows for summaries')):
+        with patch.object(job_pages, 'task_rows',side_effect=AssertionError('No rich rows for summaries')):
             response=client.get('/api/jobs/example/batches?page=1&per_page=1')
         self.assertEqual(response.status_code,200)
         self.assertEqual([row['id'] for row in response.json['batches']],[1])

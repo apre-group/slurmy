@@ -236,8 +236,8 @@ class LocalBackendTests(unittest.TestCase):
 
     def test_prepare_dispatch_monitor_download_and_delete_through_api(self):
         import re
-        from slurmy_web import app as web
-        with patch.object(workflows,'USER_RUNS',self.directory),patch.object(web,'STATE',self.directory/'web-state'):
+        from slurmy_web import places
+        with patch.object(workflows,'USER_RUNS',self.directory),patch.object(places, 'STATE',self.directory/'web-state'):
             client=create_app().test_client()
             with client.session_transaction() as session:session['csrf']='local-api'
             query={'directory':str(self.workflow),'host':'local'};headers={'X-CSRF-Token':'local-api'}

@@ -3,7 +3,7 @@ import _bootstrap  # noqa: F401 -- support direct unittest discovery
 from types import SimpleNamespace as NS
 import unittest
 
-from slurmy_web import app as app_module
+from slurmy_web import app as app_module, pairs_table
 from slurmy_web.following import followers, following_table
 from slurmy_web.monitor import TaskDefinition
 
@@ -22,7 +22,7 @@ class FollowingSolversTests(unittest.TestCase):
                 tasks[task] = TaskDefinition(task, solver=name, problem=f'/T/{problem}.p', uses=tuple(uses))
                 if status:
                     results[task] = result(status=status) if status == 'time-limit' else result(status)
-        return app_module.pair_matrix(NS(tasks=tasks, results=results, call_progress={}, metadata={}))
+        return pairs_table.pair_matrix(NS(tasks=tasks, results=results, call_progress={}, metadata={}))
 
     def checked(self):
         return self.matrix({'LP-GDV-E': (['GDV-E', 'E'], 'VerifiedGood', 'VerifiedGood', None, 'VerifiedBad'), 'GDV-E': (['E'], 'VerifiedGood', 'VerifiedBad', 'VerifiedGood', 'VerifiedBad'),
@@ -41,7 +41,7 @@ class FollowingSolversTests(unittest.TestCase):
         matrix, app = self.checked(), app_module.Flask('test')
         def problems(query):
             with app.test_request_context('/?' + query):
-                return [path[-3] for path in app_module.following_problems(matrix, matrix['problems'])]
+                return [path[-3] for path in pairs_table.following_problems(matrix, matrix['problems'])]
         self.assertEqual(problems('solved=E'), ['A', 'B', 'C'])
         self.assertEqual(problems('solved=E&by=GDV-E&bylabel=VerifiedBad&byorigin=solver'), ['B'])  # Not D, which E did not solve.
         self.assertEqual(problems('solved=E&by=LP-GDV-E&bylabel=Not finished&byorigin='), ['C'])

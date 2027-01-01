@@ -134,7 +134,7 @@ def main(argv=None):
         migrate()
         # Logs of earlier operations (prepare, dispatch, download, …) accumulate, one per operation.
         try:
-            from .app import STATE
+            from .places import STATE
             removed = remove_old_operation_logs(STATE)
             if removed:
                 print(f'Removed {removed} operation log(s) older than {OPERATION_LOG_DAYS} days.', flush=True)

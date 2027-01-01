@@ -7,7 +7,7 @@ import re
 import subprocess
 import unittest
 
-from slurmy_web.app import history_outcomes, summary
+from slurmy_web.job_results import history_outcomes, summary
 from slurmy_web.monitor import JobSnapshot, ResultRecord, parse_summary, REMOTE_SNAPSHOT_SCRIPT
 
 

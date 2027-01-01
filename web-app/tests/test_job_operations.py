@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from threading import Barrier, Thread
 from unittest.mock import Mock, patch
 
-from slurmy_web import app as web
+from slurmy_web import app as web, operations, places
 
 
 class JobOperationTests(unittest.TestCase):
@@ -16,10 +16,9 @@ class JobOperationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         for target, value in (
-                ('STATE', Path(temporary.name)),
-                ('threading.Thread', Mock())):
-            patcher = patch.object(web, target, value) if '.' not in target else patch(
-                'slurmy_web.app.' + target, value)
+                ('places.STATE', Path(temporary.name)),
+                ('operations.threading.Thread', Mock())):
+            patcher = patch('slurmy_web.' + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.job = SimpleNamespace(percent=20, submission_state='submitting', active_records=[], task_count=10)
@@ -37,7 +36,7 @@ class JobOperationTests(unittest.TestCase):
 
     def test_timestamped_script_downloads_offer_local_cleanup(self):
         import json
-        with tempfile.TemporaryDirectory() as folder, patch.object(web, 'REPO', Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(places, 'REPO', Path(folder)):
             root=Path(folder)/'job-results';destination=root/'starexec'/'Readable-name'
             destination.mkdir(parents=True)
             (destination/'.Readable-name_downloaded-pairs.json').write_text(json.dumps(dict(host='testcluster',job_id='test-job')))
@@ -52,7 +51,7 @@ class JobOperationTests(unittest.TestCase):
         self.assertEqual(first.status_code, 202)
         self.assertEqual(second.status_code, 202)
         self.assertEqual(first.json['id'], second.json['id'])
-        self.assertEqual(web.threading.Thread.call_count, 1)
+        self.assertEqual(operations.threading.Thread.call_count, 1)
 
     def test_download_does_not_block_stop(self):
         download = self.action('sync')
@@ -65,8 +64,8 @@ class JobOperationTests(unittest.TestCase):
     def test_debug_download_uses_debug_mode(self):
         response=self.action('sync_debug')
         self.assertEqual(response.status_code,202)
-        worker=web.threading.Thread.call_args.kwargs['target']
-        with patch.object(web.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
+        worker=operations.threading.Thread.call_args.kwargs['target']
+        with patch.object(operations.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
             worker()
         self.assertIn('--debug',run.call_args.args[0])
         operation=self.client.get('/api/operations/'+response.json['id']).json
@@ -75,17 +74,17 @@ class JobOperationTests(unittest.TestCase):
     def test_prepare_only_says_that_nothing_was_submitted(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory=Path(temporary)
-            self.assertEqual(web.prepared_outcome(directory),'Preparation finished. Nothing has been submitted.')
+            self.assertEqual(operations.prepared_outcome(directory),'Preparation finished. Nothing has been submitted.')
             (directory/'submit.sh.files').mkdir()
             for plan,text in [([[0]],'Prepared 1 batch.'),([[0],[1],[2]],'Prepared 3 batches.')]:
                 (directory/'submit.sh.files/metadata.json').write_text(json.dumps(dict(planned_batch_tasks=plan)))
-                self.assertEqual(web.prepared_outcome(directory),text+' Nothing has been submitted.')
+                self.assertEqual(operations.prepared_outcome(directory),text+' Nothing has been submitted.')
 
     def test_starexec_download_uses_new_format_and_does_not_block_stop(self):
         response=self.action('sync_starexec')
         self.assertEqual(response.status_code,202)
-        worker=web.threading.Thread.call_args.kwargs['target']
-        with patch.object(web.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
+        worker=operations.threading.Thread.call_args.kwargs['target']
+        with patch.object(operations.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run:
             worker()
         self.assertIn('--starexec',run.call_args.args[0]);self.assertNotIn('--verbose',run.call_args.args[0])
         operation=self.client.get('/api/operations/'+response.json['id']).json
@@ -118,16 +117,16 @@ class JobOperationTests(unittest.TestCase):
         self.assertEqual(len(responses), 2)
         self.assertEqual([status for status, _ in responses], [202, 202])
         self.assertEqual(responses[0][1]['id'], responses[1][1]['id'])
-        self.assertEqual(web.threading.Thread.call_count, 1)
+        self.assertEqual(operations.threading.Thread.call_count, 1)
 
     def test_successful_resume_is_not_reclassified_as_a_new_submission(self):
         def resumed(*args, stdout, **kwargs):
             stdout.write('Keeping previously completed results.\nSlurmy job ID: test-job\nSubmission complete: 2/2 batches accepted\n')
             return SimpleNamespace(returncode=0)
-        with patch.dict(web.os.environ, {}, clear=True), patch.object(web.subprocess, 'run', side_effect=resumed):
+        with patch.dict(operations.os.environ, {}, clear=True), patch.object(operations.subprocess, 'run', side_effect=resumed):
             response = self.action('resume')
             self.assertEqual(response.status_code, 202)
-            worker = web.threading.Thread.call_args.kwargs['target']
+            worker = operations.threading.Thread.call_args.kwargs['target']
             worker()
         state = self.client.get('/api/operations/'+response.json['id']).json
         self.assertEqual(state['state'], 'done')
@@ -138,7 +137,7 @@ class JobOperationTests(unittest.TestCase):
 
     def test_polling_running_resume_does_not_announce_a_new_job(self):
         response = self.action('resume')
-        (web.STATE/(response.json['id']+'.log')).write_text('Slurmy job ID: test-job\n')
+        (places.STATE/(response.json['id']+'.log')).write_text('Slurmy job ID: test-job\n')
         state = self.client.get('/api/operations/'+response.json['id']).json
         self.assertEqual(state['state'], 'running')
         self.assertNotIn('job_id', state)
@@ -152,9 +151,9 @@ class JobOperationTests(unittest.TestCase):
         self.assertEqual(self.action('resume').status_code, 202)
         response = self.delete()
         self.assertEqual(response.status_code, 202)
-        worker = web.threading.Thread.call_args.kwargs['target']
-        with patch.object(web.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
-                patch.object(web.time, 'sleep', side_effect=AssertionError('Delete waited for Resume')):
+        worker = operations.threading.Thread.call_args.kwargs['target']
+        with patch.object(operations.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                patch.object(operations.time, 'sleep', side_effect=AssertionError('Delete waited for Resume')):
             worker()
         self.assertEqual(self.client.get('/api/operations/'+response.json['id']).json['state'], 'done')
 
@@ -165,8 +164,8 @@ class JobOperationTests(unittest.TestCase):
         response = self.delete(delete_local=True)
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json['label'], 'delete')
-        with patch.object(web.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
-            web.threading.Thread.call_args.kwargs['target']()
+        with patch.object(operations.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+            operations.threading.Thread.call_args.kwargs['target']()
         argv = run.call_args.args[0]
         self.assertIn('delete', argv)
         self.assertIn('--delete-local', argv)
@@ -178,7 +177,7 @@ class JobOperationTests(unittest.TestCase):
         first, second = self.delete(), self.delete()
         self.assertEqual(first.status_code, 202)
         self.assertEqual(first.json['id'], second.json['id'])
-        self.assertEqual(web.threading.Thread.call_count, 1)
+        self.assertEqual(operations.threading.Thread.call_count, 1)
 
     def test_delete_waits_for_stop_and_blocks_resume(self):
         stopping = self.action('stop')
@@ -186,10 +185,10 @@ class JobOperationTests(unittest.TestCase):
         self.assertEqual(deleting.status_code, 202)
         self.assertEqual(self.action('resume').status_code, 409)
         # Complete the preceding Stop before executing the Delete worker.
-        worker = web.threading.Thread.call_args.kwargs['target']
-        with patch.object(web.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
+        worker = operations.threading.Thread.call_args.kwargs['target']
+        with patch.object(operations.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
             # Operation objects are returned by reference through the worker closure.
-            stop_worker = web.threading.Thread.call_args_list[0].kwargs['target']
+            stop_worker = operations.threading.Thread.call_args_list[0].kwargs['target']
             stop_worker()
             worker()
         state = self.client.get('/api/operations/'+deleting.json['id']).json

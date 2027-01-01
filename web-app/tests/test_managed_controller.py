@@ -4,7 +4,7 @@ import json
 import unittest
 
 from slurmy_web.monitor import parse_snapshot
-from slurmy_web.app import naive_eta_seconds
+from slurmy_web.job_results import naive_eta_seconds
 
 
 class ManagedControllerTests(unittest.TestCase):

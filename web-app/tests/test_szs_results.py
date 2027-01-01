@@ -6,7 +6,7 @@ import re
 import subprocess
 import unittest
 import szs
-from slurmy_web.app import call_outcome, task_rows
+from slurmy_web.job_results import call_outcome, task_rows
 from slurmy_web.monitor import JobSnapshot, ResultRecord, REMOTE_SNAPSHOT_SCRIPT, parse_summary, normalize_szs_result
 
 

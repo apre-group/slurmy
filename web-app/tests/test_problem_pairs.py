@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from slurmy_web import app as web
+from slurmy_web import app as web, job_pages
 from slurmy_web.monitor import ClusterSnapshot, JobSnapshot, ResultRecord, TaskDefinition
 
 STATIC = Path(__file__).parent.parent / 'slurmy_web/static'
@@ -21,7 +21,7 @@ class ProblemPairsTests(unittest.TestCase):
                 job.results[index] = ResultRecord(index, True, 'ok', cpu_seconds=index / 10, wall_seconds=2000 - index, max_memory_kib=index + 1, szs_status='Theorem')
         snapshot = ClusterSnapshot('cluster', '/jobs', '', time.time(), [job])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot; cache.status.return_value = dict(stale=False)
-        with patch.object(web, 'SnapshotCache', return_value=cache):
+        with patch.object(job_pages, 'SnapshotCache', return_value=cache):
             app = web.create_app()
         app.config['COLLECTOR'] = lambda *_: Mock(fetch_problem_text=Mock(return_value=('cnf(a,axiom,p).', False)))
         self.client = app.test_client()

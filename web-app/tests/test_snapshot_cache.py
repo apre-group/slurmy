@@ -100,7 +100,7 @@ class SnapshotCacheTests(unittest.TestCase):
 
     def test_incremental_api_preserves_definitions_results_and_metadata(self):
         from unittest.mock import patch
-        from slurmy_web import app as web
+        from slurmy_web import app as web, job_pages
         from slurmy_web.monitor import JobSnapshot, ClusterSnapshot, ResultRecord, TaskDefinition
         original = JobSnapshot('job', '/jobs/job', 1,
                                metadata={'task_count': 10001, 'planned_batch_tasks': [[0, 1]]},
@@ -110,7 +110,7 @@ class SnapshotCacheTests(unittest.TestCase):
         first = ClusterSnapshot('testcluster', '/jobs', 'job', 100, [original])
         second = ClusterSnapshot('testcluster', '/jobs', 'job', 120, [incremental])
         with \
-             patch.object(web, 'RemoteCollector') as factory:
+             patch.object(job_pages, 'RemoteCollector') as factory:
             factory.return_value.fetch.side_effect = [first, second]
             app = web.create_app()
             client = app.test_client()
@@ -153,11 +153,11 @@ class SnapshotCacheTests(unittest.TestCase):
 
     def test_cached_responses_are_not_fed_back_into_automatic_recovery(self):
         from unittest.mock import patch
-        from slurmy_web import app as web
+        from slurmy_web import app as web, job_pages
         from slurmy_web.monitor import ClusterSnapshot
         snapshot = ClusterSnapshot('testcluster', '/jobs', '', time.time(), [])
         with \
-             patch.object(web, 'RemoteCollector') as collector:
+             patch.object(job_pages, 'RemoteCollector') as collector:
             collector.return_value.fetch.return_value = snapshot
             app = web.create_app()
             with patch.object(app.config['RECOVERY_WATCH'], 'observe', return_value=[]) as observe:

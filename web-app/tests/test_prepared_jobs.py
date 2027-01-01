@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from slurmy_web import app as web, prepared_jobs
+from slurmy_web import app as web, prepared_jobs, operations
 from slurmy_web.monitor import ClusterSnapshot
 
 
@@ -21,8 +21,8 @@ class PreparedJobTests(unittest.TestCase):
         self.prepare()
         snapshot = ClusterSnapshot('cluster', '/home/me', '', time.time(), [])
         cache = Mock(); cache.get.return_value = snapshot; cache.peek.return_value = snapshot; cache.status.return_value = dict(stale=False, updated=time.time())
-        for target, value in (('STATE', self.state), ('SnapshotCache', Mock(return_value=cache)), ('threading.Thread', Mock()), ('workflows.USER_RUNS', self.root)):
-            patcher = patch.object(web if '.' not in target else getattr(web, target.split('.')[0]), target.split('.')[-1], value); patcher.start(); self.addCleanup(patcher.stop)
+        for target, value in (('places.STATE', self.state), ('job_pages.SnapshotCache', Mock(return_value=cache)), ('operations.threading.Thread', Mock()), ('workflows.USER_RUNS', self.root)):
+            patcher = patch('slurmy_web.' + target, value); patcher.start(); self.addCleanup(patcher.stop)
         self.client = web.create_app().test_client()
         self.client.get('/jobs?host=cluster')
         with self.client.session_transaction() as session: session['csrf'] = 'x'
@@ -41,10 +41,10 @@ class PreparedJobTests(unittest.TestCase):
         """Runs the operation just started, with OUTPUT in place of its command."""
         def run(argv, stdout, **_):
             stdout.write(output); stdout.flush(); self.argv = argv; return SimpleNamespace(returncode=code)
-        with patch.object(web.subprocess, 'run', run): web.threading.Thread.call_args.kwargs['target']()
+        with patch.object(operations.subprocess, 'run', run): operations.threading.Thread.call_args.kwargs['target']()
 
     def prepared(self, name=''):
-        with patch.object(web.shutil, 'which', return_value='/bin/true'):
+        with patch.object(operations.shutil, 'which', return_value='/bin/true'):
             response = self.post('/api/workflow/action', dict(action='prepare', name=name), directory=str(self.workflow))
         self.assertEqual(response.status_code, 202, response.json); self.run_operation()
         return self.get('/api/operations/' + response.json['id']).json
@@ -73,7 +73,7 @@ class PreparedJobTests(unittest.TestCase):
 
     def test_start_submits_it_and_the_page_leads_to_the_new_job(self):
         job_id = self.prepared('My job')['prepared_job']
-        with patch.object(web.shutil, 'which', return_value='/bin/true'):
+        with patch.object(operations.shutil, 'which', return_value='/bin/true'):
             response = self.post(f'/api/jobs/{job_id}/action', dict(action='start'))
         self.assertEqual((response.status_code, response.json['label'], response.json['requested_name']), (202, 'dispatch prepared SLURM job', 'My job'), response.json)
         self.assertEqual([job['state'] for job in self.get('/api/jobs').json['jobs']], ['DISPATCHING'])  # Not twice.
@@ -84,13 +84,13 @@ class PreparedJobTests(unittest.TestCase):
 
     def test_a_failed_start_leaves_it_prepared(self):
         job_id = self.prepared()['prepared_job']
-        with patch.object(web.shutil, 'which', return_value='/bin/true'): self.post(f'/api/jobs/{job_id}/action', dict(action='start'))
+        with patch.object(operations.shutil, 'which', return_value='/bin/true'): self.post(f'/api/jobs/{job_id}/action', dict(action='start'))
         self.run_operation('No connection\n', code=1)
         self.assertEqual([job['id'] for job in self.get('/api/jobs').json['jobs']], [job_id])
 
     def test_it_disappears_with_its_files_and_says_when_the_workflow_changed(self):
         job_id = self.prepared()['prepared_job']
-        later = time.time() + 10; web.os.utime(self.workflow / 'solvers.csv', (later, later))
+        later = time.time() + 10; operations.os.utime(self.workflow / 'solvers.csv', (later, later))
         self.assertIn('changed since', self.get('/api/jobs').json['jobs'][0]['attention'])
         (self.workflow / 'submit.sh').unlink()
         self.assertEqual(self.get('/api/jobs').json['jobs'], []); self.assertEqual(self.get('/api/jobs/' + job_id).status_code, 404)

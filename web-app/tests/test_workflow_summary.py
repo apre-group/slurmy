@@ -6,12 +6,12 @@ from unittest.mock import Mock, patch
 
 class WorkflowSummaryTests(unittest.TestCase):
     def test_example_workflow_summary(self):
-        from slurmy_web import app as app_module
+        from slurmy_web import app as app_module, job_pages, workflows
         cache = Mock(); cache.peek.return_value = None
-        with patch.object(app_module, 'SnapshotCache', return_value=cache):
+        with patch.object(job_pages, 'SnapshotCache', return_value=cache):
             app = app_module.create_app()
         app.config['COLLECTOR'] = Mock(side_effect=AssertionError('the overview never queries the cluster'))
-        directory = app_module.workflows.REPO / 'workflows/example-workflows/example-e-and-vampire'
+        directory = workflows.REPO / 'workflows/example-workflows/example-e-and-vampire'
         data = app.test_client().get('/api/workflows/summary', query_string=dict(directory=str(directory), host='testcluster')).get_json()
         self.assertEqual(data['name'], 'example-e-and-vampire')
         self.assertTrue(data['example'])

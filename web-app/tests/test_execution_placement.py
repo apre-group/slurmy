@@ -3,7 +3,7 @@ import _bootstrap  # noqa: F401
 import csv
 import io
 import unittest
-from slurmy_web.app import task_rows
+from slurmy_web.job_results import task_rows
 from slurmy_web.monitor import JobSnapshot, ResultRecord, TaskDefinition, SlurmRecord, parse_csv_results, parse_slurm_lines
 
 

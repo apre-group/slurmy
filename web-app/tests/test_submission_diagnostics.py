@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from slurmy_web.monitor import REMOTE_SNAPSHOT_SCRIPT, parse_snapshot
-from slurmy_web.app import summary
+from slurmy_web.job_results import summary
 
 
 class SubmissionDiagnosticTests(unittest.TestCase):
