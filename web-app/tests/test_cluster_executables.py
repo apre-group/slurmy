@@ -29,11 +29,11 @@ class ClusterExecutableTests(unittest.TestCase):
     def test_executable_missing_locally_but_on_the_cluster_is_marked(self):
         result, _ = self.check('/home/me/.local/swipl/bin/swipl GLoop.pl {{problem}}')
         self.assertEqual(result['command'], 'cluster:/home/me/.local/swipl/bin/swipl GLoop.pl {{problem}}')
-        with self.assertRaisesRegex(ValueError, 'not found on this computer or on the cluster'):
+        with self.assertRaisesRegex(ValueError, 'not found on this computer or on the SLURM cluster'):
             self.check('/home/me/missing x', found=None)
 
     def test_invalid_cluster_executables_are_explained(self):
-        with self.assertRaisesRegex(ValueError, 'Not found on the cluster'):
+        with self.assertRaisesRegex(ValueError, 'Not found on the SLURM cluster'):
             self.check('cluster:/nope x', found=None)
         with self.assertRaisesRegex(ValueError, 'need a cluster'):
             self.check('cluster:/home/me/x', host='local')

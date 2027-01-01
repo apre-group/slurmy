@@ -73,9 +73,9 @@ def check_requested(host: str, partition: str, maximum: int) -> int:
             capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(f"Cannot check threads per core on {site_config.shown(host)}/{partition}: {error}") from error
+        raise ValueError(f"Cannot check threads per core for partition {partition} on {site_config.shown(host)}: {error}") from error
     if process.returncode:
-        raise ValueError(f"Cannot check threads per core on {site_config.shown(host)}/{partition}: "
+        raise ValueError(f"Cannot check threads per core for partition {partition} on {site_config.shown(host)}: "
                          f"{process.stderr.strip() or 'SSH or sinfo failed'}")
     values = set(process.stdout.split())
     if not values or any(not value.isdecimal() or int(value) < 1 for value in values):

@@ -36,15 +36,13 @@ class SiteConfigTests(unittest.TestCase):
                                         env={**os.environ, 'SLURMY_SITE': str(path)}).stdout
                 self.assertEqual(output.strip(), 'mycluster')
 
-    def test_the_cluster_is_shown_by_its_name_and_used_by_its_alias(self):
+    def test_how_messages_name_the_cluster(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'site.json'
+            path.write_text(json.dumps({'ssh_host': 'mycluster'}))
             with patch.dict(os.environ, {'SLURMY_SITE': str(path), 'SLURMY_HOST': ''}):
-                path.write_text(json.dumps({'ssh_host': 'mycluster', 'cluster_name': 'MyCluster'}))
-                self.assertEqual([site_config.shown(host) for host in ('mycluster', 'other', 'local', '')], ['MyCluster', 'other', 'local', ''])
-                self.assertEqual(site_config.ssh_host(), 'mycluster')
-                path.write_text(json.dumps({'ssh_host': 'mycluster'}))
-                self.assertEqual(site_config.shown('mycluster'), 'mycluster')
+                self.assertEqual([site_config.shown(host) for host in ('mycluster', 'other', 'local')],
+                                 ['the SLURM cluster', 'the SLURM cluster other', 'this computer'])
 
     def test_repository_holds_no_site_file(self):
         root = Path(site_config.__file__).resolve().parents[1]

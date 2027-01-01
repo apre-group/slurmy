@@ -283,7 +283,7 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
             return dict(path=executable, command=command, cluster=True,
                         message=f'Could not reach {site_config.shown(host)} to check {executable}; it is assumed to exist on the cluster.')
         if not found:
-            raise ValueError(f'Not found on the cluster ({site_config.shown(host)}), or not executable: {executable}')
+            raise ValueError(f'Not found on {site_config.shown(host)}, or not executable: {executable}')
         return dict(path=found, command=command, cluster=True, message='Found on the cluster: ' + found)
     path = path_at(executable, root)
     if not path.is_file() and '/' not in executable and not build_on_cluster:
@@ -302,7 +302,7 @@ def validate_solver_command(command, directory, build_on_cluster=False, host='lo
             if found:
                 return dict(path=found, command=mark_cluster_executable(command), cluster=True,
                             message='Found on the cluster, so marked cluster: ' + found)
-            raise ValueError(f'Solver executable not found on this computer or on the cluster ({site_config.shown(host)}): {executable}. '
+            raise ValueError(f'Solver executable not found on this computer or on {site_config.shown(host)}: {executable}. '
                              'Write cluster: before it if it exists only on the cluster.')
         raise ValueError('Solver executable does not exist: '+str(path))
     if not path.is_file():

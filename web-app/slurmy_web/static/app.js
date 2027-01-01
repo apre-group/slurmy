@@ -682,7 +682,7 @@ async function refresh(fresh=false){
  if(fresh&&(page==='job'||page==='problem'))lastForcedRefreshStarted=Date.now();
  refreshInFlight=true;beginRefresh();
  try{if(page==='jobs'||page==='workflow')await fetchJobs(fresh);else if(page==='job')await fetchJob(fresh);else if(page==='problem')await fetchProblem(fresh);hasLoadedRemote=true;loadingSnapshot=false;finishRefresh();scheduleStaleWarning();}
- catch(error){if(error.message.startsWith('Cluster refresh is running in the background')){loadingSnapshot=true;remoteState(hasLoadedRemote?'refreshing':'loading');text('#connection','Loading cluster data in the background…');return;}loadingSnapshot=false;remoteState('stale');const retained=hasLoadedRemote?'Previously loaded data is still shown.':'No server data has been loaded.';text('#connection',`Data is stale: ${error.message}. ${retained} Check the reported error; SSH failures may require reconnecting your VPN.`);if(!hasLoadedRemote){if(page==='problem')loadingRow($('#problem-tasks-body'),7,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='jobs'||page==='workflow')loadingRow($('#jobs-body'),6,'Jobs could not be loaded. Use Refresh to try again.',true);}const refresh=$('#refresh');if(refresh){refresh.disabled=false;refresh.textContent='↻ Try again';}}
+ catch(error){if(error.message.startsWith('Cluster refresh is running in the background')){loadingSnapshot=true;remoteState(hasLoadedRemote?'refreshing':'loading');text('#connection','Loading cluster data in the background…');return;}loadingSnapshot=false;remoteState('stale');const retained=hasLoadedRemote?'Previously loaded data is still shown.':'No server data has been loaded.';text('#connection',`Data is stale: ${error.message}. ${retained} Check the reported error; SSH failures may require reconnecting your VPN.`);if(!hasLoadedRemote){if(page==='problem')loadingRow($('#problem-tasks-body'),7,'Solver-problem pairs could not be loaded. Use Refresh to try again.',true);else if(page==='jobs'||page==='workflow')loadingRow($('#jobs-body'),6,'Jobs could not be loaded. Use Refresh to try again.',true);}const refresh=$('#refresh');if(refresh){refresh.disabled=false;refresh.textContent='↻ Refresh';}}
  finally{refreshInFlight=false;if(refreshPending){refreshPending=false;scheduleRefresh();}}
 }
 $('#refresh')?.addEventListener('click',()=>refresh(true));
@@ -914,7 +914,7 @@ $('#workflow-file-replacement')?.addEventListener('change',async event=>{
 const connectionPanel=$('#connection-settings');
 connectionPanel?.addEventListener('toggle',async event=>{
  if(event.newState!=='open')return;
- text('#connection-host',$('#host').value===host?hostName:$('#host').value||'this computer');text('#connection-status','Loading settings…');
+ text('#connection-host',$('#host').value||'this computer');text('#connection-status','Loading settings…');
  try{const value=await api('/api/connection?'+params({host:$('#host').value}));if(value.mode==='local'){for(const [id,key] of [['local-max-cores','max_cores'],['local-max-batches','max_parallel_batches'],['local-memory','memory_mib'],['local-tptp-root','tptp_root']])$('#'+id).value=value[key];text('#connection-status','');return;}$('#connection-mode').value=value.mode;$('#connection-url').value=value.url;$('#connection-version').value=value.version;connectionFields();text('#connection-status','');}catch(error){text('#connection-status',error.message);}
 });
 function connectionFields(){$('#connection-api-fields').hidden=$('#connection-mode').value!=='rest';}

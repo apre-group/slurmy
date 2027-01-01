@@ -39,7 +39,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
    if(!data.tasks.length)body.append(tableRow(['No solver-problem pairs in this batch.','','','','','']));
    const controls=el('div',undefined,'pagination');pager(controls,pageNumber,data.total,perPage,page=>loadPairs(details,content,batch,page),`Go to pair page in batch ${batch.id}`,size=>{pairSizes.set(batch.id,size);loadPairs(details,content,batch,0);},'Solver-problem pairs per page');
    content.replaceChildren(el('p',freshness(data),'muted'),scroll,controls);
-  }catch(error){if(content.dataset.request!==request||!details.isConnected)return;content.replaceChildren(el('p',error.message,'error'),button('Retry',()=>loadPairs(details,content,batch,pageNumber)));}
+  }catch(error){if(content.dataset.request!==request||!details.isConnected)return;content.replaceChildren(el('p',error.message,'error'),button('Refresh',()=>loadPairs(details,content,batch,pageNumber)));}
  }
  async function loadList(){
   clearTimeout(retryTimer);retryTimer=null;
@@ -69,7 +69,7 @@ if(['job','workflow'].includes(document.body.dataset.page)&&document.querySelect
    list.replaceChildren(...children);pager(pagination,batchPage,data.total,perPage,page=>{expanded.clear();batchPage=page;loadList();},'Go to batches page');
    if(focusBatch!==null){document.getElementById(`job-batch-${focusBatch}`)?.scrollIntoView({behavior:'smooth',block:'start'});focusBatch=null;}
    if(data.refresh?.refreshing)retryTimer=setTimeout(loadList,1000);
-  }catch(error){if(request!==listRequest)return;text('#batch-freshness',`Could not update batches: ${error.message}`);if(!list.querySelector('details'))list.replaceChildren(button('Retry',loadList));}
+  }catch(error){if(request!==listRequest)return;text('#batch-freshness',`Could not update batches: ${error.message}`);if(!list.querySelector('details'))list.replaceChildren(button('Refresh',loadList));}
  }
  $('#batches-page-size').addEventListener('change',event=>{event.currentTarget.value=pageSize('#batches-page-size');batchPage=0;expanded.clear();focusBatch=null;loadList();});
  panel.addEventListener('toggle',()=>{if(panel.open)loadList();else{++listRequest;clearTimeout(retryTimer);retryTimer=null;}});

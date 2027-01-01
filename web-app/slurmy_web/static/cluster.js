@@ -382,7 +382,7 @@ function clusterTasksForUser(data) {
     const waiting = setInterval(() => {
       const seconds = Math.round((Date.now() - started) / 1000);
       if (seconds < 5) return;
-      const text = `${hostName} has not answered yet (${seconds} s). The cluster or the network may be slow.`;
+      const text = `${hostName[0].toUpperCase()}${hostName.slice(1)} has not answered yet (${seconds} s). The cluster or the network may be slow.`;
       message.textContent = `${text}${status ? ' Previously loaded data remains visible.' : ''}`; message.title = message.textContent;
       if (!status) find('#cluster-core-chart-status').textContent = text;
     }, 1000);
